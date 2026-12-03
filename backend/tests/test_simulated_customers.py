@@ -87,3 +87,27 @@ def test_phone_first_then_choose(runs):
 def test_only_take_one(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Chọn 2 rồi chỉ lấy 1"]))
     assert "áo 47, 180k" in reply["chỉ lấy 47 thôi"]
+
+
+def test_kyle_real_chat_2026_12_04(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Chat thật của anh Kyle 04/12: chốt đơn xong vẫn hỏi, mẫu 8, 120kg"]))
+    imgs = dict((t, i) for t, _, i in _all(runs["Chat thật của anh Kyle 04/12: chốt đơn xong vẫn hỏi, mẫu 8, 120kg"]))
+    # Chốt đơn xong: cảm ơn, không hỏi thêm
+    order = reply["27 le loi soc trang"]
+    assert "lên đơn cho anh rồi" in order and "4 món, tổng 530k" in order and "?" not in order
+    assert "?" not in reply["Ko e"]
+    # Mẫu 8 có thật: gửi đúng ảnh mẫu 8
+    assert "không có" not in reply["Cho a xem mẫu 8 đi e"] and "mẫu 8" in reply["Cho a xem mẫu 8 đi e"]
+    assert imgs["Cho a xem mẫu 8 đi e"] == ["nhom_2.jpg"]
+    # 1m60 120kg: không có size, không xin thông tin giao hàng
+    big = reply["M6 120kg có size k e"]
+    assert "chật" in big and "có ạ" not in big.lower() and "giao hàng" not in big and "SĐT" not in big
+    # "quàn 2" gõ sai dấu vẫn là quần Q2
+    assert "U1" in reply["U1 quàn 2 đi e"] and "quần Q2" in reply["U1 quàn 2 đi e"]
+
+
+def test_size_over_limit_and_typo():
+    from app.tools.business_rules import tinh_size, phan_tich_ma_chon
+    assert tinh_size(120, 1.6).get("het_size")
+    assert not tinh_size(105, 1.8).get("het_size")
+    assert phan_tich_ma_chon("quàn 2")["quan"] == ["Q2"]

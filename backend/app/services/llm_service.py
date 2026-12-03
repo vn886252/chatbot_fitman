@@ -223,7 +223,7 @@ def next_cart_question(info: Dict[str, Any], known_size: Optional[str], has_meas
         return "Anh cho em xin SĐT nhận hàng nha?"
     if not info.get("dia_chi"):
         return "Anh cho em xin địa chỉ nhận hàng (số nhà, đường, phường, quận/tỉnh) nha?"
-    return "Anh cần em tư vấn thêm mẫu nào nữa không ạ?"
+    return ""  # đủ thông tin rồi: không hỏi gì thêm (yêu cầu chủ shop)
 
 
 def build_order_items(cart: Dict[str, Any], size_ao: Optional[str], size_quan: Optional[str]) -> List[str]:
@@ -235,6 +235,20 @@ def build_order_items(cart: Dict[str, Any], size_ao: Optional[str], size_quan: O
             n = ds.count(c)
             items.append(f"{n} {loai} {c}" + (f" size {sz}" if sz else "") if n > 1 else f"{loai} {c}" + (f" size {sz}" if sz else ""))
     return items
+
+
+def _code_images(selection: Dict[str, Any]) -> List[str]:
+    """Ảnh đúng các mã khách hỏi xem (mỗi mã 1 ảnh, bỏ trùng). Mã nào không có ảnh thì trả rỗng để AI xử lý."""
+    from app.tools.business_rules import tim_anh_san_pham
+    imgs: List[str] = []
+    for code in list(dict.fromkeys(selection.get("ao", []))) + list(dict.fromkeys(selection.get("quan", []))):
+        found = (tim_anh_san_pham(code) or {}).get("image_urls") or []
+        if not found:
+            return []
+        for img in found[:1]:
+            if img not in imgs:
+                imgs.append(img)
+    return imgs
 
 
 def merge_cart(profile: Optional[Dict[str, Any]], selection: Dict[str, Any], lower_msg: str) -> Dict[str, Any]:
@@ -301,8 +315,10 @@ def build_selection_reply(chon: Dict[str, Any], known_size: Optional[str], has_m
     else:
         first = f"Dạ anh chọn {items} = {n} món, tổng {tong} freeship ạ."
     q = next_cart_question(info or {}, known_size, has_measurements)
-    if known_size:
+    if known_size and q:
         q = f"Anh mặc size {known_size} nha, {q[0].lower()}{q[1:]}"
+    elif known_size:
+        q = f"Anh mặc size {known_size} nha."
     return f"{first}\n{q}"
 
 
@@ -332,7 +348,7 @@ async def generate_response(
                 known_weight = w
             if h and not known_height:
                 known_height = h
-            sz_m = re.search(r'(?:size|sz|mặc size)\s*\*{0,2}([SMLXL]+)\*{0,2}', c, re.IGNORECASE)
+            sz_m = re.search(r'(?:size|sz|mặc size)\s*\*{0,2}([SMLX]{1,3})\b\*{0,2}', c, re.IGNORECASE)
             if sz_m and not known_size:
                 known_size = sz_m.group(1).upper()
 
@@ -341,6 +357,8 @@ async def generate_response(
         try:
             from app.tools.business_rules import tinh_size
             res_sz = tinh_size(known_weight, known_height)
+            if res_sz.get("het_size"):
+                raise ValueError("het size")
             ao_m = re.search(r'Áo\s*([SMLXL]+)', res_sz.get("size", ""), re.IGNORECASE)
             if ao_m:
                 known_size = ao_m.group(1).upper()
@@ -384,7 +402,7 @@ async def generate_response(
                 f"\n\n⚠️ LƯU Ý ĐẶC BIỆT VỀ KHÁCH NÀY:\n"
                 f"- Khách ĐÃ CÓ thông tin số đo / size: {info_str}.\n"
                 f"- ❌ TUYỆT ĐỐI CẤM hỏi lại 'chiều cao cân nặng'! CẤM hỏi câu 'cho em xin chiều cao và cân nặng'!\n"
-                f"- ✅ BẮT BUỘC: Nhắc nhẹ size của khách (size {known_size or 'chuẩn'}) và hỏi MẪU khách thích hoặc THÔNG TIN GIAO HÀNG!"
+                f"- ✅ BẮT BUỘC: Nhắc nhẹ size của khách (size {known_size or 'chuẩn'}) và hỏi khách ưng MẪU nào. Chỉ xin SĐT + địa chỉ khi khách ĐÃ chọn mẫu."
             )
         full_messages.insert(0, {"role": "system", "content": sys_prompt})
 
@@ -974,7 +992,7 @@ async def generate_response(
             lam = "cập nhật đơn" if info["da_len_don"] else "lên đơn"
             auto_order_text = (
                 f"Dạ em {lam} cho anh rồi ạ: {mo_ta_ma_chon(cart)} ({sz_txt}) = {cart['so_luong']} món, tổng {cart_total_k}k, "
-                f"giao {info['dia_chi']}, SĐT {info['sdt']}.\nAnh cần em tư vấn thêm mẫu nào nữa không ạ?"
+                f"giao {info['dia_chi']}, SĐT {info['sdt']}. Em cảm ơn anh ạ 💪"
             )
 
     if auto_order_text:
@@ -998,6 +1016,7 @@ async def generate_response(
         if cart["so_luong"]:
             reply_text = f"Dạ em ghi {da_ghi} rồi ạ, đơn của anh: {mo_ta_ma_chon(cart)} = {cart['so_luong']} món, tổng {cart_total_k}k.\n" \
                          f"{next_cart_question(info, known_size, has_measure)}"
+            reply_text = reply_text.strip()
         else:
             reply_text = f"Dạ em ghi {da_ghi} rồi ạ.\nAnh lấy mẫu nào để em lên đơn luôn ạ?"
         suggested_images = []
@@ -1010,6 +1029,14 @@ async def generate_response(
             q = "Anh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
         reply_text = f"Dạ {ten} bên em còn hàng đủ size ạ.\n{q}"
         suggested_images = []
+    elif not order_ok and is_view_request(_sel_low) and (selection["ao"] or selection["quan"]) and _code_images(selection):
+        # "cho a xem mẫu 8": gửi đúng ảnh mẫu 8, không gửi album chung
+        suggested_images = _code_images(selection)
+        ten = mo_ta_ma_chon({"ao": list(dict.fromkeys(selection["ao"])), "quan": list(dict.fromkeys(selection["quan"]))}).replace("áo ", "mẫu ")
+        q = f"anh lấy size {known_size} luôn không ạ?" if known_size else "anh cao nặng bao nhiêu để em chọn size ạ?"
+        reply_text = f"Dạ em gửi anh {ten} ạ, {q}"
+        if selection["khong_ro"]:
+            reply_text = f"Dạ bên em không có {', '.join(selection['khong_ro'])} ạ. " + reply_text[4:]
     elif not is_selection and not order_ok and is_missing_photos_complaint(_lower_msg):
         # Khách báo không thấy ảnh: gửi lại đúng ảnh lần trước
         last_imgs = (customer_profile or {}).get("anh_gan_nhat") or []
@@ -1019,10 +1046,19 @@ async def generate_response(
     elif not is_selection and not order_ok:
         # Khách chỉ gửi số đo ("m8 80kg", "1m75 70"): trả size bằng code, không để AI đoán thành mã mẫu
         msg_w, msg_h = extract_body_measurements_from_text(normalized_user_message)
-        only_measure = bool(msg_w) and is_measurement_only(_lower_msg)
-        if only_measure:
-            from app.tools.business_rules import tinh_size
-            sz = tinh_size(msg_w, msg_h)
+        only_measure = bool(msg_w) and (
+            is_measurement_only(_lower_msg)
+            or bool(re.search(r"\bsize\b|\bsai\b|\bsz\b|vừa (?:ko|không|k)\b|mặc (?:được|đc|dc|vừa)", _lower_msg))
+        )
+        from app.tools.business_rules import tinh_size, MAX_CAN_NANG_KG
+        sz = tinh_size(msg_w, msg_h) if only_measure else {}
+        if only_measure and sz.get("het_size"):
+            # Quá size lớn nhất: nói thật, không nói "có ạ", không xin SĐT
+            h_txt = f"{('%.2f' % msg_h).replace('1.', '1m')} " if msg_h else ""
+            reply_text = (f"Dạ với {h_txt}{int(msg_w)}kg thì size lớn nhất bên em (XL, vừa tới {MAX_CAN_NANG_KG}kg) anh mặc sẽ bị chật ạ, em xin lỗi anh.\n"
+                          f"Anh có mua cho người thân hay bạn bè không ạ?")
+            suggested_images = []
+        elif only_measure:
             ao_sz = re.search(r'Áo\s*([SMLX]+)', sz.get("size", ""))
             quan_sz = re.search(r'Quần\s*([SMLX]+)', sz.get("size", ""))
             h_txt = f"cao {('%.2f' % msg_h).replace('1.', '1m')} " if msg_h else ""
@@ -1030,7 +1066,7 @@ async def generate_response(
             saved_cart = merge_cart(customer_profile, {"ao": [], "quan": []}, "")
             if saved_cart["ao"] or saved_cart["quan"]:
                 _nq = next_cart_question(info, 'x', True)
-                q = f"Em giữ size {ao_sz.group(1) if ao_sz else ''} cho {mo_ta_ma_chon(saved_cart)}, {_nq[0].lower()}{_nq[1:]}"
+                q = f"Em giữ size {ao_sz.group(1) if ao_sz else ''} cho {mo_ta_ma_chon(saved_cart)}" + (f", {_nq[0].lower()}{_nq[1:]}" if _nq else " ạ.")
             else:
                 q = "Anh ưng mẫu nào để em giữ size cho mình ạ?"
             reply_text = f"Dạ anh {h_txt}nặng {int(msg_w)}kg mặc {size_txt} là vừa đẹp ạ.\n{q}"
@@ -1114,7 +1150,7 @@ async def generate_response(
             if keep_txt and "?" in keep_txt:
                 reply_text = f"{gio}\n{keep_txt}"
             else:
-                reply_text = f"{(keep_txt + ' ') if keep_txt else 'Dạ, '}{gio if keep_txt else gio[0].lower() + gio[1:]}\n{next_cart_question(info, known_size, has_measure)}"
+                reply_text = f"{(keep_txt + ' ') if keep_txt else 'Dạ, '}{gio if keep_txt else gio[0].lower() + gio[1:]}\n{next_cart_question(info, known_size, has_measure)}".strip()
 
     if not follow_up_text and not is_selection:
         # BẢO VỆ 2 LỚP: Nếu đã biết số đo / size mà bot lỡ hỏi lại chiều cao cân nặng
@@ -1128,7 +1164,9 @@ async def generate_response(
                 has_order_verb = any(w in lower_user for w in ["lấy", "lay", "đặt", "dat", "mua", "chốt", "chot"])
                 has_digits = bool(re.search(r'\d+', user_message))
                 if cart["so_luong"]:
-                    reply_text += "\n" + next_cart_question(info, known_size, True)
+                    _nq = next_cart_question(info, known_size, True)
+                    if _nq:
+                        reply_text += "\n" + _nq
                 elif has_order_verb and has_digits:
                     reply_text += "\nAnh cho em xin SĐT và địa chỉ để em lên đơn nha? 📦"
                 else:
@@ -1138,9 +1176,18 @@ async def generate_response(
     # LƯỚI AN TOÀN ĐỘ DÀI: cắt bớt nếu bot vẫn nói dài
     reply_text = enforce_brevity(reply_text)
 
+    # ĐƠN ĐÃ CHỐT (hoặc đủ thông tin): cảm ơn, KHÔNG hỏi thêm gì (yêu cầu chủ shop)
+    order_done = order_ok or bool(cart["so_luong"] and info.get("da_len_don") and info["da_len_don"] == cart_signature(cart))
+    if order_done and reply_text:
+        reply_text = re.sub(
+            r'(?i)\s*(?:anh|chị|bạn)?\s*(?:cần|muốn|có cần|có muốn)\s*(?:em)?\s*(?:gửi|tư vấn|xem|chọn|lấy)?\s*(?:thêm)?[^?\n]*(?:nữa|thêm)[^?\n]*\?\s*(?:💪|🔥)?',
+            '', reply_text).strip()
+        if "?" not in reply_text and "cảm ơn" not in reply_text.lower():
+            reply_text = f"{reply_text} Em cảm ơn anh ạ 💪".strip()
+
     # LUẬT CHỦ SHOP: MỌI tin nhắn phải kết thúc bằng 1 câu hỏi để giữ tương tác với khách
     # (tin báo giá thì câu hỏi nằm ở follow_up_text gửi ngay sau ảnh)
-    if reply_text and not follow_up_text and "?" not in reply_text:
+    if reply_text and not follow_up_text and "?" not in reply_text and not order_done:
         order_created = "tao_don_hang" in tool_calls_made and any(
             k in reply_text.lower() for k in ["chốt đơn", "lên đơn", "cảm ơn"]
         )
@@ -1148,7 +1195,7 @@ async def generate_response(
         has_digits = bool(re.search(r'\d+', user_message))
         if order_created:
             question = "Anh cần em gửi thêm mẫu nào nữa không ạ?"
-        elif cart["so_luong"]:
+        elif cart["so_luong"] and next_cart_question(info, known_size, has_measure):
             question = next_cart_question(info, known_size, has_measure)
         elif not (known_weight or known_size):
             question = "Anh cho em xin chiều cao cân nặng để chọn size nha?"

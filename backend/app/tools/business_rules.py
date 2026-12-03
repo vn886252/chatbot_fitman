@@ -56,7 +56,7 @@ def chuan_hoa_ma_quan(text: str) -> str:
 
 _MA_QUAN_HOP_LE = {"1", "2", "3", "4", "6", "7"}
 _TU_AO = {"áo", "ao", "mẫu", "mau", "mã", "ma", "aó"}
-_TU_QUAN = {"quần", "quan", "short", "đùi", "dui", "qd", "quần đùi"}
+_TU_QUAN = {"quần", "quan", "short", "đùi", "dui", "qd", "quần đùi", "quàn", "quầm", "qần", "qan"}
 _TU_DEM = {"cái", "cai", "món", "mon", "bộ", "bo", "chiếc", "chiec"}
 # Các từ nối được phép nằm giữa danh sách mã ("áo 1, 6 và 15")
 _TU_NOI = {"và", "va", "với", "voi", "số", "so", "+", "&", ",", "-", "/", "lun", "luôn"}
@@ -502,6 +502,10 @@ def tim_anh_san_pham(ma_san_pham_hoac_tu_khoa: str) -> Dict[str, Any]:
     }
 
 
+# Size lớn nhất XL mặc được tới 105kg (theo chính sách shop). Nặng hơn thì báo khách KHÔNG có size, không ép XL.
+MAX_CAN_NANG_KG = 105
+
+
 def tinh_size(can_nang: float, chieu_cao: Optional[float] = None, loai_san_pham: str = "cả hai") -> dict:
     if can_nang <= 0:
         raise ValueError("Cân nặng phải lớn hơn 0")
@@ -552,6 +556,15 @@ def tinh_size(can_nang: float, chieu_cao: Optional[float] = None, loai_san_pham:
         final_size = f"Quần {quan}"
     else:
         final_size = f"Áo {ao}, Quần {quan}"
+
+    if can_nang > MAX_CAN_NANG_KG:
+        return {
+            "size": "Không có size",
+            "het_size": True,
+            "can_nang": can_nang,
+            "chieu_cao": chieu_cao if has_height else 1.70,
+            "ly_do": f"Size lớn nhất XL chỉ mặc vừa tới {MAX_CAN_NANG_KG}kg. KHÔNG có size cho {can_nang}kg: báo khách thật lòng, KHÔNG nói 'có ạ', KHÔNG xin SĐT/địa chỉ."
+        }
 
     return {
         "size": final_size,

@@ -51,6 +51,9 @@ SCENARIOS = [
         "lấy áo 30 quần 2", "nặng 72", "sdt 0987654321 giao 88 nguyễn trãi thanh xuân hà nội"]),
     ("Khách lửng lơ", ["hi", "để a suy nghĩ đã", "ok"]),
     ("Hỏi thứ shop không bán, gõ mã không có", ["shop có bán giày ko", "lấy mẫu 99", "lấy m8"]),
+    ("Chat thật của anh Kyle 04/12: chốt đơn xong vẫn hỏi, mẫu 8, 120kg", [
+        "lấy áo 1 2 3 quần 6", "nặng 90", "0794763225", "27 le loi soc trang", "Ko e",
+        "Cho a xem mẫu 8 đi e", "M6 120kg có size k e", "U1 quàn 2 đi e"]),
 ]
 
 
@@ -129,7 +132,7 @@ def find_issues(text, replies, images):
     issues = []
     if not reply.strip():
         return ["bot không trả lời"]
-    if not replies[-1].rstrip().rstrip("💪🔥📦 ").endswith("?"):
+    if not replies[-1].rstrip().rstrip("💪🔥📦 ").endswith("?") and "cảm ơn" not in reply.lower():
         issues.append("tin cuối không kết thúc bằng câu hỏi")
     if "hệ thống đang bận" in reply:
         issues.append("báo bận")
