@@ -259,3 +259,54 @@ def test_register_into_video_bot():
     cmds = {c for h in app.handlers[-1] for c in getattr(h, "commands", [])}
     assert {"baiviet", "tudong", "lichsu"} <= cmds
     assert app.post_init is not None
+
+
+def test_telegram_network_error_is_retried(env, monkeypatch):
+    """Lỗi kyle gặp: httpx NetworkError khi gửi tin chờ -> phải thử lại và vẫn ra bản nháp."""
+    from telegram.error import NetworkError
+
+    async def no_sleep(_):
+        pass
+    monkeypatch.setattr(fa.asyncio, "sleep", no_sleep)
+
+    bot = FakeBot()
+    fails = {"reply": 2, "photo": 1}
+
+    class FlakyMsg(FakeMsg):
+        async def reply_text(self, text, **kw):
+            if fails["reply"]:
+                fails["reply"] -= 1
+                raise NetworkError("httpx.ConnectError: ")
+            return await super().reply_text(text, **kw)
+
+    orig_photo = bot.send_photo
+
+    async def flaky_photo(**kw):
+        if fails["photo"]:
+            fails["photo"] -= 1
+            raise NetworkError("httpx.ReadError: ")
+        return await orig_photo(**kw)
+    bot.send_photo = flaky_photo
+
+    upd = Obj(effective_chat=Obj(id=42), message=FlakyMsg(bot), callback_query=None)
+    asyncio.run(fa.cmd_baiviet(upd, Obj(bot=bot, args=["B1"])))
+    assert any("Đang chọn mẫu" in s[1] for s in bot.sent if s[0] == "text")
+    assert any(s[0] == "photo" for s in bot.sent)
+    assert any(s[0] == "text" and "BÀI NHÁP" in s[1] for s in bot.sent)
+
+
+def test_status_message_down_still_makes_draft(env, monkeypatch):
+    from telegram.error import NetworkError
+
+    async def no_sleep(_):
+        pass
+    monkeypatch.setattr(fa.asyncio, "sleep", no_sleep)
+    bot = FakeBot()
+
+    class DeadMsg(FakeMsg):
+        async def reply_text(self, text, **kw):
+            raise NetworkError("httpx.ConnectTimeout: ")
+
+    upd = Obj(effective_chat=Obj(id=42), message=DeadMsg(bot), callback_query=None)
+    asyncio.run(fa.cmd_baiviet(upd, Obj(bot=bot, args=["B1"])))
+    assert any(s[0] == "text" and "BÀI NHÁP" in s[1] for s in bot.sent)

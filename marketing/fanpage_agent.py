@@ -432,15 +432,38 @@ def _allowed(chat_id: int) -> bool:
     return st["owner_chat_id"] == chat_id
 
 
+async def _tg(func, *args, **kwargs):
+    """Gọi API Telegram, mạng chập chờn thì thử lại tối đa 4 lần (2s, 4s, 8s)."""
+    from telegram.error import NetworkError, TimedOut, BadRequest
+    delay = 2
+    for attempt in range(4):
+        try:
+            return await func(*args, **kwargs)
+        except BadRequest:
+            raise
+        except (NetworkError, TimedOut) as e:
+            if attempt == 3:
+                raise
+            logger.warning(f"Telegram lỗi mạng ({e}), thử lại sau {delay}s...")
+            await asyncio.sleep(delay)
+            delay *= 2
+
+
+def _photo(img: bytes):
+    b = io.BytesIO(img)
+    b.name = "fitman.jpg"
+    return b
+
+
 async def _send_draft(bot, chat_id: int, d: dict):
-    await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(d["image"]))
-    await bot.send_message(chat_id=chat_id, text=_draft_text(d)[:4000], reply_markup=_keyboard(d["id"]))
+    await _tg(bot.send_photo, chat_id=chat_id, photo=_photo(d["image"]))
+    await _tg(bot.send_message, chat_id=chat_id, text=_draft_text(d)[:4000], reply_markup=_keyboard(d["id"]))
 
 
 async def cmd_baiviet(update, context):
     chat_id = update.effective_chat.id
     if not _allowed(chat_id):
-        await update.message.reply_text("⛔ Bạn không có quyền đăng bài fanpage.")
+        await _tg(update.message.reply_text, "⛔ Bạn không có quyền đăng bài fanpage.")
         return
     args = context.args or []
     code, idea = None, ""
@@ -450,20 +473,25 @@ async def cmd_baiviet(update, context):
             code, idea = args[0], " ".join(args[1:])
         else:
             idea = " ".join(args)
-    status = await update.message.reply_text("🧠 Đang chọn mẫu, viết bài và tạo ảnh Qwen (khoảng 1-3 phút)...")
+    try:
+        await _tg(update.message.reply_text, "🧠 Đang chọn mẫu, viết bài và tạo ảnh Qwen (khoảng 1-3 phút)...")
+    except Exception as e:
+        logger.warning(f"Không gửi được tin chờ, vẫn làm tiếp: {e}")
     try:
         d = await asyncio.to_thread(create_draft, code, idea)
-        await status.delete()
         await _send_draft(context.bot, chat_id, d)
     except Exception as e:
         logger.error("baiviet lỗi", exc_info=True)
-        await status.edit_text(f"❌ {e}")
+        try:
+            await _tg(context.bot.send_message, chat_id=chat_id, text=f"❌ {e}")
+        except Exception:
+            pass
 
 
 async def cmd_tudong(update, context):
     chat_id = update.effective_chat.id
     if not _allowed(chat_id):
-        await update.message.reply_text("⛔ Bạn không có quyền.")
+        await _tg(update.message.reply_text, "⛔ Bạn không có quyền.")
         return
     args = [a.lower() for a in (context.args or [])]
     st = load_state()
@@ -484,7 +512,7 @@ async def cmd_tudong(update, context):
             auto["times"], auto["mode"], auto["chat_id"] = parse_times(args), mode, chat_id
             auto["done"] = {}
     except ValueError as e:
-        await update.message.reply_text(f"❌ {e}")
+        await _tg(update.message.reply_text, f"❌ {e}")
         return
     save_state(st)
     if not auto["times"]:
@@ -493,7 +521,7 @@ async def cmd_tudong(update, context):
     else:
         how = "TỰ ĐĂNG luôn" if auto["mode"] == "dang" else "gửi bài nháp để anh duyệt"
         text = f"⏰ Mỗi ngày lúc {', '.join(auto['times'])}: {how}.\nTắt: /tudong tat"
-    await update.message.reply_text(text)
+    await _tg(update.message.reply_text, text)
 
 
 async def cmd_lichsu(update, context):
@@ -501,40 +529,43 @@ async def cmd_lichsu(update, context):
         return
     hist = load_state()["history"][-5:]
     if not hist:
-        await update.message.reply_text("Chưa đăng bài nào qua agent.")
+        await _tg(update.message.reply_text, "Chưa đăng bài nào qua agent.")
         return
     lines = [f"• {h['time']} – {h['product_id']} – {post_link(h.get('post_id',''))}" for h in reversed(hist)]
-    await update.message.reply_text("🗂 5 bài gần nhất:\n" + "\n".join(lines), disable_web_page_preview=True)
+    await _tg(update.message.reply_text, "🗂 5 bài gần nhất:\n" + "\n".join(lines), disable_web_page_preview=True)
 
 
 async def on_button(update, context):
     from telegram.ext import ApplicationHandlerStop
     q = update.callback_query
-    await q.answer()
+    try:
+        await _tg(q.answer)
+    except Exception:
+        pass
     try:
         action, draft_id = q.data.split(":", 1)
         d = drafts.get(draft_id)
         if not _allowed(update.effective_chat.id):
             pass
         elif not d:
-            await q.edit_message_text("⚠️ Bản nháp này đã hết hạn (bot vừa khởi động lại). Gõ /baiviet để tạo bài mới.")
+            await _tg(q.edit_message_text, "⚠️ Bản nháp này đã hết hạn (bot vừa khởi động lại). Gõ /baiviet để tạo bài mới.")
         elif action == "fp_cancel":
             drafts.pop(draft_id, None)
-            await q.edit_message_text("❌ Đã bỏ bài nháp.")
+            await _tg(q.edit_message_text, "❌ Đã bỏ bài nháp.")
         elif action == "fp_post":
-            await q.edit_message_text(_draft_text(d)[:3900] + "\n\n⏳ Đang đăng...")
+            await _tg(q.edit_message_text, _draft_text(d)[:3900] + "\n\n⏳ Đang đăng...")
             try:
                 post_id = await asyncio.to_thread(publish_draft, d)
-                await q.edit_message_text(_draft_text(d)[:3700] + f"\n\n✅ ĐÃ ĐĂNG: {post_link(post_id)}")
+                await _tg(q.edit_message_text, _draft_text(d)[:3700] + f"\n\n✅ ĐÃ ĐĂNG: {post_link(post_id)}")
             except Exception as e:
-                await q.edit_message_text(_draft_text(d)[:3700] + f"\n\n❌ {e}", reply_markup=_keyboard(draft_id))
+                await _tg(q.edit_message_text, _draft_text(d)[:3700] + f"\n\n❌ {e}", reply_markup=_keyboard(draft_id))
         elif action == "fp_img":
-            await q.edit_message_text("🖼 Đang tạo ảnh khác...")
+            await _tg(q.edit_message_text, "🖼 Đang tạo ảnh khác...")
             img, note = await asyncio.to_thread(render_image, d["product"], d["scene"], random.randint(1, 10**14))
             d["image"], d["image_note"] = img, note
             await _send_draft(context.bot, update.effective_chat.id, d)
         elif action == "fp_text":
-            await q.edit_message_text("✍️ Đang viết lại bài...")
+            await _tg(q.edit_message_text, "✍️ Đang viết lại bài...")
             recent = [h.get("caption", "") for h in load_state()["history"][-3:]] + [d["caption"]]
             post = await asyncio.to_thread(write_post, d["product"], d["idea"], recent)
             d.update(caption=post["caption"], ai_error=post["ai_error"])
@@ -555,15 +586,15 @@ async def run_scheduled_slot(bot, auto: dict, slot: str):
         if auto.get("mode") == "dang":
             post_id = await asyncio.to_thread(publish_draft, d)
             if chat_id:
-                await bot.send_photo(chat_id=chat_id, photo=io.BytesIO(d["image"]),
+                await _tg(bot.send_photo, chat_id=chat_id, photo=_photo(d["image"]),
                                      caption=f"✅ Tự đăng lúc {slot}: {post_link(post_id)}"[:1000])
         elif chat_id:
-            await bot.send_message(chat_id=chat_id, text=f"⏰ Bài hẹn giờ {slot}, anh duyệt nhé:")
+            await _tg(bot.send_message, chat_id=chat_id, text=f"⏰ Bài hẹn giờ {slot}, anh duyệt nhé:")
             await _send_draft(bot, chat_id, d)
     except Exception as e:
         logger.error("Hẹn giờ lỗi", exc_info=True)
         if chat_id:
-            await bot.send_message(chat_id=chat_id, text=f"❌ Bài hẹn giờ {slot} lỗi: {e}")
+            await _tg(bot.send_message, chat_id=chat_id, text=f"❌ Bài hẹn giờ {slot} lỗi: {e}")
 
 
 async def scheduler_loop(bot):
