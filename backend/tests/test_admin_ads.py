@@ -220,3 +220,28 @@ def test_quick_order_from_web_ad_is_attributed_per_campaign_and_ad(admin, tmp_pa
     assert customers["Trần Hoàng Phúc"]["channel"] == "website"
     assert customers["Trần Hoàng Phúc"]["ad_name"] == "Video 46"
     assert customers["Lê Minh Khang"]["channel"] == "messenger"
+
+
+@pytest.mark.asyncio
+async def test_meta_purchases_from_inbox_orders_are_read_per_ad(admin, monkeypatch):
+    """Đơn kyle tạo trong hộp thư Meta Business Suite -> Meta báo lượt mua theo từng quảng cáo."""
+    payload = {"data": [{
+        "campaign_id": "c1", "campaign_name": "Bóng rổ", "adset_id": "s1", "adset_name": "Nam",
+        "ad_id": "a1", "ad_name": "Video B1", "spend": "200000", "impressions": "5000", "clicks": "90",
+        "actions": [{"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "20"},
+                    {"action_type": "onsite_conversion.purchase", "value": "4"}],
+        "action_values": [{"action_type": "onsite_conversion.purchase", "value": "1600000"}],
+    }]}
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        mock_get.return_value = _resp(payload)
+        rows = await ads.fetch_ad_insights("2026-12-01", "2026-12-03")
+    assert "action_values" in mock_get.call_args[1]["params"]["fields"]
+    assert rows[0]["meta_purchases"] == 4 and rows[0]["meta_purchase_value"] == 1600000
+
+    async def fake_insights(since, until):
+        return rows
+    monkeypatch.setattr(ads, "fetch_ad_insights", fake_insights)
+    d = client.get("/api/admin/ads/attribution?period=today", headers=admin).json()
+    a = {x["ad_id"]: x for x in d["ads"]}["a1"]
+    assert a["meta_purchases"] == 4 and a["meta_cpa"] == 50000
+    assert d["totals"]["meta_purchases"] == 4

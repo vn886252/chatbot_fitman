@@ -295,7 +295,7 @@ async function loadPerformance() {
     $('pRoas').textContent = ratio(t.roas);
     if (d.meta_error) showMsg($('mainMsg'), 'Chưa lấy được chi phí từ Facebook: ' + d.meta_error);
 
-    const head = '<th>Tên</th><th class="num">Chi phí</th><th class="num">Tin nhắn</th><th class="num">Đơn</th><th class="num">Tỉ lệ chốt</th><th class="num">Doanh thu</th><th class="num">Chi phí/đơn</th><th class="num">ROAS</th>';
+    const head = '<th>Tên</th><th class="num">Chi phí</th><th class="num">Tin nhắn</th><th class="num">Đơn</th><th class="num">Tỉ lệ chốt</th><th class="num">Doanh thu</th><th class="num">Chi phí/đơn</th><th class="num">ROAS</th><th class="num" title="Đơn anh tạo trong hộp thư Meta, Meta tự gắn vào quảng cáo">Mua (Meta)</th><th class="num">Chi phí/mua (Meta)</th>';
     const row = r => `<tr>
         <td class="name">${esc(r.ad_name !== undefined ? r.ad_name : r.campaign_name)}${r.ad_name !== undefined && r.campaign_name ? `<div class="muted">${esc(r.campaign_name)}</div>` : ''}</td>
         <td class="num">${money(r.spend)}</td>
@@ -305,6 +305,8 @@ async function loadPerformance() {
         <td class="num">${money(r.revenue)}</td>
         <td class="num">${r.cpa ? money(r.cpa) : '–'}</td>
         ${roasCell(r.roas)}
+        <td class="num">${num(r.meta_purchases || 0)}</td>
+        <td class="num">${r.meta_cpa ? money(r.meta_cpa) : '–'}</td>
       </tr>`;
     renderRows($('campTable'), head, d.campaigns.map(c => row({ ...c, ad_name: undefined })).join(''), 'Chưa có dữ liệu chiến dịch trong kỳ này.');
     renderRows($('adTable'), head, d.ads.map(row).join(''), 'Chưa có dữ liệu quảng cáo trong kỳ này.');
@@ -324,13 +326,13 @@ function buildReportText(d) {
   const lines = [];
   const t = d.totals;
   lines.push(`BÁO CÁO QUẢNG CÁO FITMAN ${d.start_date} → ${d.end_date}`);
-  lines.push(`Tổng: ${t.orders} đơn, ${money(t.revenue)}. Từ ads: ${t.ad_orders} đơn, ${money(t.ad_revenue)}. Chi ads: ${money(t.ad_spend)}. CPA: ${t.cpa ? money(t.cpa) : '–'}. ROAS: ${ratio(t.roas)}.`);
+  lines.push(`Tổng: ${t.orders} đơn, ${money(t.revenue)}. Từ ads: ${t.ad_orders} đơn, ${money(t.ad_revenue)}. Chi ads: ${money(t.ad_spend)}. CPA: ${t.cpa ? money(t.cpa) : '–'}. ROAS: ${ratio(t.roas)}. Meta ghi nhận ${t.meta_purchases || 0} lượt mua (${money(t.meta_purchase_value || 0)}).`);
   lines.push('');
-  lines.push('THEO CHIẾN DỊCH (tên | chi | tin nhắn | đơn | doanh thu | CPA | ROAS):');
-  d.campaigns.forEach(c => lines.push(`- ${c.campaign_name} | ${money(c.spend)} | ${c.messages} | ${c.orders} | ${money(c.revenue)} | ${c.cpa ? money(c.cpa) : '–'} | ${ratio(c.roas)}`));
+  lines.push('THEO CHIẾN DỊCH (tên | chi | tin nhắn | đơn | doanh thu | CPA | ROAS | mua theo Meta | chi phí/mua Meta):');
+  d.campaigns.forEach(c => lines.push(`- ${c.campaign_name} | ${money(c.spend)} | ${c.messages} | ${c.orders} | ${money(c.revenue)} | ${c.cpa ? money(c.cpa) : '–'} | ${ratio(c.roas)} | ${c.meta_purchases || 0} | ${c.meta_cpa ? money(c.meta_cpa) : '–'}`));
   lines.push('');
-  lines.push('THEO QUẢNG CÁO (tên | chiến dịch | chi | tin nhắn | đơn | doanh thu | CPA | ROAS):');
-  d.ads.forEach(a => lines.push(`- ${a.ad_name} | ${a.campaign_name} | ${money(a.spend)} | ${a.messages} | ${a.orders} | ${money(a.revenue)} | ${a.cpa ? money(a.cpa) : '–'} | ${ratio(a.roas)}`));
+  lines.push('THEO QUẢNG CÁO (tên | chiến dịch | chi | tin nhắn | đơn | doanh thu | CPA | ROAS | mua theo Meta | chi phí/mua Meta):');
+  d.ads.forEach(a => lines.push(`- ${a.ad_name} | ${a.campaign_name} | ${money(a.spend)} | ${a.messages} | ${a.orders} | ${money(a.revenue)} | ${a.cpa ? money(a.cpa) : '–'} | ${ratio(a.roas)} | ${a.meta_purchases || 0} | ${a.meta_cpa ? money(a.meta_cpa) : '–'}`));
   return lines.join('\n');
 }
 

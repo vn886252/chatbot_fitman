@@ -80,6 +80,30 @@ def _count_messages(actions: Optional[List[Dict[str, Any]]]) -> int:
     return 0
 
 
+# Lượt mua mà Meta ghi nhận (vd. đơn anh tạo trong hộp thư Business Suite cho khách đến từ quảng cáo tin nhắn)
+PURCHASE_ACTIONS = ("omni_purchase", "onsite_conversion.purchase", "purchase", "offsite_conversion.fb_pixel_purchase")
+
+
+def _count_purchases(actions: Optional[List[Dict[str, Any]]], values: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """Số lượt mua + giá trị mua theo Meta. Lấy loại ưu tiên đầu tiên có trong báo cáo (không cộng trùng)."""
+    by_type = {a.get("action_type"): a.get("value") for a in actions or []}
+    val_by_type = {a.get("action_type"): a.get("value") for a in values or []}
+    key = next((k for k in PURCHASE_ACTIONS if k in by_type), None)
+    if key is None:
+        # Loại khác có chữ purchase (Meta đổi tên theo thời gian)
+        key = next((k for k in by_type if k and "purchase" in k), None)
+    def _num(v):
+        try:
+            return int(float(v or 0))
+        except (TypeError, ValueError):
+            return 0
+    return {
+        "meta_purchases": _num(by_type.get(key)) if key else 0,
+        "meta_purchase_value": _num(val_by_type.get(key)) if key else 0,
+        "purchase_action": key or "",
+    }
+
+
 def _summarize_insight(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     row = ((raw or {}).get("data") or [{}])[0] if raw else {}
     spend = int(float(row.get("spend", 0) or 0))
@@ -231,7 +255,7 @@ async def fetch_ad_insights(since: str, until: str) -> List[Dict[str, Any]]:
     rows: List[Dict[str, Any]] = []
     params: Optional[Dict[str, Any]] = {
         "level": "ad",
-        "fields": "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,actions",
+        "fields": "campaign_id,campaign_name,adset_id,adset_name,ad_id,ad_name,spend,impressions,clicks,actions,action_values",
         "time_range": f'{{"since":"{since}","until":"{until}"}}',
         "limit": 200,
     }
@@ -250,6 +274,7 @@ async def fetch_ad_insights(since: str, until: str) -> List[Dict[str, Any]]:
                 "impressions": int(r.get("impressions", 0) or 0),
                 "clicks": int(r.get("clicks", 0) or 0),
                 "messages": _count_messages(r.get("actions")),
+                **_count_purchases(r.get("actions"), r.get("action_values")),
             })
         after = ((data.get("paging") or {}).get("cursors") or {}).get("after")
         if not after or not (data.get("paging") or {}).get("next"):

@@ -43,7 +43,8 @@ async def build_attribution(period: str = "week") -> Dict[str, Any]:
         k = _key(cid, cname)
         if k not in campaigns:
             campaigns[k] = {"campaign_id": cid, "campaign_name": cname or "Không rõ chiến dịch",
-                            "spend": 0, "messages": 0, "orders": 0, "revenue": 0}
+                            "spend": 0, "messages": 0, "orders": 0, "revenue": 0,
+                            "meta_purchases": 0, "meta_purchase_value": 0}
         elif cname and campaigns[k]["campaign_name"] == "Không rõ chiến dịch":
             campaigns[k]["campaign_name"] = cname
         return campaigns[k]
@@ -54,7 +55,8 @@ async def build_attribution(period: str = "week") -> Dict[str, Any]:
             ads_map[k] = {"ad_id": aid, "ad_name": info.get("ad_name") or "(không rõ tên)",
                           "adset_name": info.get("adset_name", ""), "campaign_name": info.get("campaign_name", ""),
                           "campaign_id": info.get("campaign_id", ""),
-                          "spend": 0, "messages": 0, "orders": 0, "revenue": 0}
+                          "spend": 0, "messages": 0, "orders": 0, "revenue": 0,
+                          "meta_purchases": 0, "meta_purchase_value": 0}
         return ads_map[k]
 
     for r in ad_rows:
@@ -64,6 +66,9 @@ async def build_attribution(period: str = "week") -> Dict[str, Any]:
         a = ad_bucket(r["ad_id"], r)
         a["spend"] += r["spend"]
         a["messages"] += r["messages"]
+        for b in (c, a):
+            b["meta_purchases"] += r.get("meta_purchases", 0)
+            b["meta_purchase_value"] += r.get("meta_purchase_value", 0)
 
     # 2. Gắn từng đơn có nguồn quảng cáo vào chiến dịch / quảng cáo
     attributed_orders: List[Dict[str, Any]] = []
@@ -112,6 +117,8 @@ async def build_attribution(period: str = "week") -> Dict[str, Any]:
             r["roas"] = round(r["revenue"] / r["spend"], 2) if r["spend"] else None
             r["cost_per_message"] = round(r["spend"] / r["messages"]) if r["messages"] else None
             r["close_rate"] = round(100 * r["orders"] / r["messages"], 1) if r["messages"] else None
+            # Theo số mua Meta ghi nhận (đơn tạo trong hộp thư Business Suite)
+            r["meta_cpa"] = round(r["spend"] / r["meta_purchases"]) if r.get("meta_purchases") else None
         return sorted(rows, key=lambda x: (-x["revenue"], -x["spend"]))
 
     total_spend = sum(c["spend"] for c in campaigns.values())
@@ -134,6 +141,8 @@ async def build_attribution(period: str = "week") -> Dict[str, Any]:
             "ad_spend": total_spend,
             "cpa": round(total_spend / len(attributed_orders)) if attributed_orders and total_spend else None,
             "roas": round(ad_revenue / total_spend, 2) if total_spend else None,
+            "meta_purchases": sum(c["meta_purchases"] for c in campaigns.values()),
+            "meta_purchase_value": sum(c["meta_purchase_value"] for c in campaigns.values()),
         },
         "campaigns": finish(list(campaigns.values())),
         "ads": finish(list(ads_map.values())),
