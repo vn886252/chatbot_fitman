@@ -199,9 +199,11 @@ def save_order(order_data: dict) -> dict:
                 post_id = str(prof.get("ad_post_id") or prof.get("post_id") or "").strip()
                 ad_source = {
                     "channel": "messenger",
-                    "campaign": prof.get("ad_campaign_name") or "Quảng cáo Facebook",
+                    "campaign": prof.get("meta_campaign_name") or prof.get("ad_campaign_name") or "Quảng cáo Facebook",
                     "post_id": post_id,
                     "ad_id": prof.get("ad_id", ""),
+                    "ad_name": prof.get("ad_name", ""),
+                    "adset_name": prof.get("adset_name", ""),
                     "ad_ref": prof.get("ad_ref", ""),
                     "ad_models": prof.get("ad_models", [])
                 }

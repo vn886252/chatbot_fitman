@@ -17,6 +17,7 @@ from app.services.handover_service import (
     record_last_customer
 )
 from app.services.telegram_service import send_handover_alert
+from app.services.inbox_label_service import build_ad_label, label_customer
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -51,6 +52,18 @@ ERROR_SUPPRESS_WINDOW = 60.0
 
 _GET_STARTED_PAYLOADS = {"GET_STARTED", "GET_STARTED_PAYLOAD", "GETSTARTED", "BAT_DAU", "START", "<POSTBACK_PAYLOAD>"}
 _GET_STARTED_TEXTS = {"bắt đầu", "bat dau", "get started", "bắt đầu.", "start"}
+
+
+async def resolve_ad_names(campaign: dict) -> dict:
+    """Tra tên quảng cáo, nhóm quảng cáo, chiến dịch từ ad_id qua Marketing API (nếu đã cấu hình)."""
+    from app.services import meta_ads_service as ads
+    ad_id = str(campaign.get("ad_id") or "").strip()
+    if not ad_id or not ads.is_configured():
+        return {}
+    try:
+        return await ads.lookup_ad(ad_id)
+    except Exception:
+        return {}
 
 
 def is_get_started(postback: dict, message: dict) -> bool:
@@ -260,6 +273,17 @@ async def handle_webhook(request: Request):
                             first_ad_click_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                         )
 
+                        # Tên thật của quảng cáo / nhóm / chiến dịch (cần FB_ADS_ACCESS_TOKEN), rồi gắn nhãn vào cuộc chat
+                        ad_info = await resolve_ad_names(campaign)
+                        if ad_info.get("ad_name") or ad_info.get("adset_name"):
+                            save_customer_profile(sender_id, ad_name=ad_info.get("ad_name", ""),
+                                                  adset_name=ad_info.get("adset_name", ""),
+                                                  meta_campaign_name=ad_info.get("campaign_name", ""))
+                        label = build_ad_label(ad_info.get("ad_name", ""), ad_info.get("adset_name", ""),
+                                               fallback=campaign.get("ad_title") or campaign.get("name") or "")
+                        if label:
+                            await label_customer(sender_id, label)
+
                         # Gửi thông báo đến Telegram cho chủ shop
                         try:
                             customer_name = await get_customer_name(sender_id)
@@ -272,7 +296,10 @@ async def handle_webhook(request: Request):
                                 model_codes=campaign.get("model_codes", []),
                                 ad_title=campaign.get("ad_title", ""),
                                 photo_url=campaign.get("photo_url"),
-                                post_id=campaign.get("post_id", "")
+                                post_id=campaign.get("post_id", ""),
+                                ad_name=ad_info.get("ad_name", ""),
+                                adset_name=ad_info.get("adset_name", ""),
+                                meta_campaign_name=ad_info.get("campaign_name", ""),
                             )
                         except Exception as alert_ex:
                             logger.warning(f"Error sending ad referral alert: {alert_ex}")

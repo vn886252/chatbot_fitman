@@ -508,7 +508,10 @@ async def send_ad_referral_alert(
     model_codes: Optional[List[str]] = None,
     ad_title: str = "",
     photo_url: Optional[str] = None,
-    post_id: str = ""
+    post_id: str = "",
+    ad_name: str = "",
+    adset_name: str = "",
+    meta_campaign_name: str = "",
 ) -> bool:
     """
     Gửi thông báo Telegram khi có khách hàng mới bấm vào từ bài quảng cáo Facebook.
@@ -522,6 +525,11 @@ async def send_ad_referral_alert(
     models_txt = html.escape(', '.join(model_codes)) if model_codes else "Mẫu mới"
 
     post_line = f"\n📝 <b>Post ID bài viết:</b> <code>{pid_txt}</code>" if pid_txt else ""
+    if meta_campaign_name:
+        camp = html.escape(meta_campaign_name)
+    if ad_name or adset_name:
+        post_line += (f"\n🎬 <b>Quảng cáo:</b> <b>{html.escape(ad_name or '?')}</b>"
+                      f"\n👥 <b>Nhóm quảng cáo:</b> {html.escape(adset_name or '?')}")
 
     msg = f"""🎯 <b>KHÁCH HÀNG VÀO TỪ QUẢNG CÁO FACEBOOK!</b>
 👤 <b>Khách hàng:</b> {c_name}
