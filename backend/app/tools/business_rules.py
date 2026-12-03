@@ -57,29 +57,74 @@ def chuan_hoa_ma_quan(text: str) -> str:
 _MA_QUAN_HOP_LE = {"1", "2", "3", "4", "6", "7"}
 _TU_AO = {"áo", "ao", "mẫu", "mau", "mã", "ma", "aó"}
 _TU_QUAN = {"quần", "quan", "short", "đùi", "dui", "qd", "quần đùi"}
+_TU_DEM = {"cái", "cai", "món", "mon", "bộ", "bo", "chiếc", "chiec"}
 # Các từ nối được phép nằm giữa danh sách mã ("áo 1, 6 và 15")
 _TU_NOI = {"và", "va", "với", "voi", "số", "so", "thêm", "them", "+", "&", ",", "-", "/", "lấy", "lay", "lun", "luôn"}
+
+
+def _ma_ao_hop_le() -> set:
+    """Mã áo shop có thật: theo ảnh nhóm, catalog web và mẫu mới thêm qua Telegram ('46', 'W1', 'B2', 'M1'...)."""
+    import json as _json
+    import os as _os
+    codes = {k.upper() for k in ANH_THEO_MA if not k.upper().startswith("Q") and re.fullmatch(r"[A-Za-z]{0,2}\d{1,2}", k)}
+    base = _os.path.join(_os.path.dirname(_os.path.dirname(__file__)), "data")
+    try:
+        with open(_os.path.join(base, "catalog_individual.json"), encoding="utf-8") as f:
+            for sp in _json.load(f):
+                sid = str(sp.get("id", "")).upper()
+                m = re.fullmatch(r"(?:CBUM|WOLVES)_(\d+)(?:_\w+)?", sid)
+                if m:
+                    codes.add(str(int(m.group(1))))
+                elif re.fullmatch(r"[A-Z]{1,2}\d{1,2}", sid):
+                    codes.add(sid)
+    except Exception:
+        pass
+    try:
+        from app.services.new_models_service import get_new_models, get_old_models
+        for mdl in list(get_new_models()) + list(get_old_models()):
+            mid = str(mdl.get("id", "")).upper()
+            if mid:
+                codes.add(mid)
+    except Exception:
+        pass
+    return codes
+
+
+# Tên gọi mẫu theo chữ -> mã ("2 mẫu bóng rổ trắng đen" -> B2, B1)
+# Theo ảnh bot gửi khách (static/products/new_models): B1 trắng, B2 đen
+_TEN_MAU = [
+    (r"bóng rổ|bong ro|basketball", {"trắng": "B1", "trang": "B1", "đen": "B2", "den": "B2"}),
+]
 
 
 def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
     """
     Đọc chính xác các mã khách chọn trong tin nhắn — KHÔNG để AI tự đếm (AI hay đếm sai).
     Ví dụ:
-      "mẫu 1 6 quần 4"          -> áo 1, áo 6, quần Q4  = 3 món
-      "lấy áo 30 31 quần 124"   -> áo 30, áo 31, Q1, Q2, Q4 = 5 món
-      "áo W1, B2 và q6"         -> áo W1, áo B2, quần Q6 = 3 món
-      "mẫu 1 mẫu 6 quần mẫu 4"  -> áo 1, áo 6, quần Q4  = 3 món
+      "mẫu 1 6 quần 4"            -> áo 1, áo 6, quần Q4  = 3 món
+      "mẫu 1 mẫu 6 quần mẫu 4"    -> áo 1, áo 6, quần Q4  = 3 món
+      "lấy áo 30 31 quần 124"     -> áo 30, áo 31, Q1, Q2, Q4 = 5 món
+      "áo W1, B2 và q6"           -> áo B2, quần Q6 (W1 không có -> khong_ro)
+      "2 mẫu bóng rổ trắng đen, quần 4" -> áo B2, áo B1, quần Q4 = 3 món
+    Trả thêm:
+      khong_ro:  mã khách gõ nhưng shop không có (ví dụ "M8") -> phải hỏi lại khách
+      so_mon_noi: số món khách nói ("lấy 2 áo") -> nếu nhiều hơn số mã đọc được thì hỏi lại mẫu nào
     Số đứng một mình không có chữ "áo/mẫu/quần" phía trước thì bỏ qua (có thể là cân nặng, số lượng...).
     """
-    result: Dict[str, Any] = {"ao": [], "quan": [], "so_luong": 0}
+    result: Dict[str, Any] = {"ao": [], "quan": [], "so_luong": 0, "khong_ro": [], "so_ao_noi": 0, "so_quan_noi": 0}
     if not text:
         return result
     low = text.lower()
     # Bỏ các cụm số đo / tiền / SĐT để không đọc nhầm thành mã
+    # "m8 80kg" = cao 1m80 nặng 80kg, không phải mẫu M8
+    co_so_do = bool(re.search(r"\d\s*(?:kg|kí|ký|ki|cân|can)\b|nặng|nang|\bcao\b", low) or re.search(r"\bm\d{1,2}\s+\d{2,3}\b", low))
     low = re.sub(r"\d+(?:[.,]\d+)?\s*(?:kg|kí|ký|ki|cân|can|cm|m\d*|k|tr|đ|d|nghìn|ngàn|lít)\b", " ", low)
     low = re.sub(r"\b1m\d{1,2}\b", " ", low)
+    if co_so_do:
+        low = re.sub(r"\bm\d{1,2}\b", " ", low)
     low = re.sub(r"\b0\d{8,10}\b", " ", low)
     tokens = re.findall(r"[a-zà-ỹđ]+\d*|\d+|[,+&/-]", low)
+    ma_ao_co = _ma_ao_hop_le()
 
     def add(lst: List[str], code: str) -> None:
         if code not in lst:
@@ -87,10 +132,13 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
 
     mode: Optional[str] = None
     just_said_quan = False  # "quần mẫu 4" = quần Q4, không phải áo 4
-    for tok in tokens:
+    after_qty = False       # vừa đọc "2 áo": số kế tiếp đứng trước "quần/áo" vẫn là số lượng ("2 áo 1 quần")
+    for i, tok in enumerate(tokens):
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        prev_is_qty = i > 0 and tokens[i - 1].isdigit() and after_qty
         if tok in _TU_QUAN:
             mode = "quan"
-            just_said_quan = True
+            just_said_quan = not prev_is_qty  # "1 quần mẫu 46": "mẫu" mở danh sách áo
             continue
         if tok in _TU_AO:
             if not (just_said_quan and tok not in {"áo", "ao", "aó"}):
@@ -98,32 +146,68 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
             just_said_quan = False
             continue
         just_said_quan = False
-        m_q = re.fullmatch(r"q([1-7])", tok)
+        m_q = re.fullmatch(r"q(\d)", tok)
         if m_q:
             if m_q.group(1) in _MA_QUAN_HOP_LE:
                 add(result["quan"], f"Q{m_q.group(1)}")
+            else:
+                add(result["khong_ro"], tok.upper())
             mode = "quan"
             continue
-        if re.fullmatch(r"(?:w|r|b|m)\d{1,2}|yl\d{1,2}", tok):
-            add(result["ao"], tok.upper())
+        if re.fullmatch(r"[a-z]{1,2}\d{1,2}", tok):
+            # Mã chữ + số (B1, W7, R3, YL10, M1). Không có trong shop thì phải hỏi lại, không được bịa
+            add(result["ao"] if tok.upper() in ma_ao_co else result["khong_ro"], tok.upper())
             mode = "ao"
             continue
         if tok.isdigit():
+            # "2 áo", "2 mẫu", "3 cái", "1 quần" = SỐ LƯỢNG, không phải mã
+            if (mode is None or after_qty) and len(tok) == 1 and (nxt in _TU_AO or nxt in _TU_QUAN or nxt in _TU_DEM):
+                if nxt in _TU_QUAN:
+                    result["so_quan_noi"] += int(tok)
+                else:
+                    result["so_ao_noi"] += int(tok)
+                after_qty = True
+                continue
+            after_qty = False
             if mode == "quan":
                 if all(ch in _MA_QUAN_HOP_LE for ch in tok) and 1 <= len(tok) <= 4:
                     for ch in tok:
                         add(result["quan"], f"Q{ch}")
+                else:
+                    add(result["khong_ro"], f"quần {tok}")
             elif mode == "ao":
-                if 1 <= int(tok) <= 99 and len(tok) <= 2:
+                if len(tok) <= 2 and str(int(tok)) in ma_ao_co:
                     add(result["ao"], str(int(tok)))
+                else:
+                    add(result["khong_ro"], f"mẫu {tok}")
             continue
-        if tok in _TU_NOI:
+        if tok in _TU_NOI or tok in _TU_DEM:
             continue
         # Gặp từ khác (ví dụ "size", "nặng", "giao") thì kết thúc danh sách mã
         mode = None
 
+    # Mẫu gọi theo tên ("bóng rổ trắng đen")
+    for pattern, mau_theo_mau_sac in _TEN_MAU:
+        m = re.search(pattern, low)
+        if not m:
+            continue
+        sau = low[m.end():m.end() + 25]
+        chon = []
+        for mau_sac, code in mau_theo_mau_sac.items():
+            idx = sau.find(mau_sac)
+            if idx >= 0 and code not in chon:
+                chon.append((idx, code))
+        for _, code in sorted(chon):
+            add(result["ao"], code)
+
     result["so_luong"] = len(result["ao"]) + len(result["quan"])
     return result
+
+
+def mon_con_thieu(chon: Dict[str, Any]) -> int:
+    """Số món khách nói mà chưa rõ mẫu nào (khách nói 2 áo nhưng chỉ đọc được 1 mã áo)."""
+    return max(0, chon.get("so_ao_noi", 0) - len(chon.get("ao", []))) + \
+        max(0, chon.get("so_quan_noi", 0) - len(chon.get("quan", [])))
 
 
 def mo_ta_ma_chon(chon: Dict[str, Any]) -> str:

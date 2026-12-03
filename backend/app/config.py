@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     FB_AD_ACCOUNT_ID: str = Field(default="")
     FB_ADS_ACCESS_TOKEN: str = Field(default="")
     ADMIN_PASSWORD: str = Field(default="")
+    # Câu chào khi khách bấm "Bắt đầu" (đổi được trên Render mà không cần sửa code)
+    WELCOME_TEXT: str = Field(default=(
+        "Dạ chào anh, bên em đang có combo 3 món 400k freeship 🔥\n"
+        "Anh cao nặng bao nhiêu để em chọn size chuẩn cho mình ạ?"
+    ))
     BANK_BIN: str = Field(default="TCB")
     BANK_ACCOUNT_NO: str = Field(default="3386111168")
     BANK_ACCOUNT_NAME: str = Field(default="HO KINH DOANH CUA HANG FITMAN")

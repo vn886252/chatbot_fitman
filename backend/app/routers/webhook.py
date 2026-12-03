@@ -48,6 +48,33 @@ _last_error_sent: dict[str, float] = {}
 ERROR_SUPPRESS_WINDOW = 60.0
 
 
+
+_GET_STARTED_PAYLOADS = {"GET_STARTED", "GET_STARTED_PAYLOAD", "GETSTARTED", "BAT_DAU", "START", "<POSTBACK_PAYLOAD>"}
+_GET_STARTED_TEXTS = {"bắt đầu", "bat dau", "get started", "bắt đầu.", "start"}
+
+
+def is_get_started(postback: dict, message: dict) -> bool:
+    """Khách bấm nút "Bắt đầu" lần đầu vào chat (postback) hoặc gõ đúng chữ "Bắt đầu"."""
+    payload = str((postback or {}).get("payload") or "").strip().upper()
+    title = str((postback or {}).get("title") or "").strip().lower()
+    text = str((message or {}).get("text") or "").strip().lower()
+    return payload in _GET_STARTED_PAYLOADS or title in _GET_STARTED_TEXTS or text in _GET_STARTED_TEXTS
+
+
+async def send_welcome(sender_id: str, user_text: str = "") -> None:
+    from app.services.customer_service import save_customer_profile
+    from app.services.new_models_service import get_new_models
+    welcome = settings.WELCOME_TEXT
+    await send_text_message(sender_id, welcome)
+    images = [m.get("image_url") for m in get_new_models()[:2] if m.get("image_url")]
+    if not images:
+        images = ["/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"]
+    for img in images:
+        await send_image_message(sender_id, img, notification_type="SILENT_PUSH")
+    save_customer_profile(sender_id, has_sent_product_photos=True)
+    _conversation_history[sender_id].append({"role": "user", "content": user_text or "Bắt đầu"})
+    _conversation_history[sender_id].append({"role": "assistant", "content": f"{welcome}\n[Đã gửi 2 ảnh mẫu mới]"})
+
 def is_mid_duplicate(mid: str) -> bool:
     """Kiểm tra và ghi nhận mid. Trả về True nếu mid đã từng được xử lý trong cache."""
     if not mid:
@@ -194,10 +221,18 @@ async def handle_webhook(request: Request):
                 # -------------------------------------------------------------
                 postback = event.get("postback", {})
                 referral = event.get("referral") or message.get("referral") or postback.get("referral")
-                if not referral and postback.get("payload"):
+                start_clicked = is_get_started(postback, message)
+                if not referral and postback.get("payload") and not start_clicked:
                     p_load = str(postback.get("payload") or "").strip()
                     if p_load:
                         referral = {"ref": p_load, "source": "ADS"}
+
+                # Khách bấm "Bắt đầu" (không đến từ quảng cáo): chào ngắn + hỏi ngay chiều cao cân nặng + 2 mẫu mới
+                if sender_id and start_clicked and not referral:
+                    paused, _ = is_bot_paused(sender_id)
+                    if not paused:
+                        await send_welcome(sender_id, message.get("text"))
+                    continue
 
                 if sender_id and referral:
                     from app.services.ad_service import resolve_ad_campaign

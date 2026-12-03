@@ -76,7 +76,9 @@ def save_customer_profile(sender_id: str, data_dict: Optional[Dict[str, Any]] = 
         "ad_campaign_name",
         "ad_models",
         "ad_photo_url",
-        "first_ad_click_at"
+        "first_ad_click_at",
+        "gio_hang",
+        "has_sent_product_photos"
     ]
 
     for field in valid_fields:

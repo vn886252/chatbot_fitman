@@ -5,6 +5,7 @@ import asyncio
 import logging
 from typing import List, Dict, Optional, Any
 import httpx
+from datetime import datetime, timedelta
 from app.config import settings
 from app.prompts.system_prompt import get_system_prompt
 from app.tools.schemas import FITMAN_TOOLS, AVAILABLE_FUNCTIONS
@@ -62,6 +63,13 @@ def extract_body_measurements_from_text(text: str) -> tuple[Optional[float], Opt
     h_m2 = re.search(r'\b1\.\d{1,2}\s*m?\b', text)
     h_m3 = re.search(r'\b(1\d{2})\s*cm\b', text)
     h_m4 = re.search(r'(?:cao|chieu cao|chiều cao)\s*(1[4-9]\d)\b', text, re.IGNORECASE)
+    # Kiểu nói tắt "m8 80kg", "m75 70": m8 = 1m80
+    h_m5 = re.search(r'(?<![\w.])[mM](\d{1,2})\b', text) if (weight or re.search(r'(?:cao|chiều cao)', text, re.IGNORECASE)) else None
+    if not weight:
+        bare = re.search(r'\b1?[mM]\d{1,2}\s+(\d{2,3})\b', text)
+        if bare and 40 <= int(bare.group(1)) <= 150:
+            weight = float(bare.group(1))
+            h_m5 = h_m5 or re.search(r'(?<![\w.])[mM](\d{1,2})\b', text)
 
     height = None
     if h_m1:
@@ -74,6 +82,10 @@ def extract_body_measurements_from_text(text: str) -> tuple[Optional[float], Opt
         height = float(h_m3.group(1)) / 100.0
     elif h_m4:
         height = float(h_m4.group(1)) / 100.0
+    elif h_m5:
+        d = h_m5.group(1)
+        h5 = float("1." + (d if len(d) == 2 else d + "0"))
+        height = h5 if 1.4 <= h5 <= 1.99 else None  # "M1" là mã mẫu, không phải 1m10
 
     return weight, height
 
@@ -89,6 +101,63 @@ _AVAILABILITY_KEYWORDS = ["còn ko", "còn không", "con ko", "con khong", "còn
 def is_view_request(text_lower: str) -> bool:
     """Khách có đang chủ động xin xem ảnh / xem mẫu không."""
     return any(k in text_lower for k in _VIEW_KEYWORDS)
+
+
+_CART_RESET_WORDS = ["đổi", "doi mau", "thay", "bỏ", "không lấy", "ko lấy", "k lấy", "chỉ lấy", "chi lay", "lấy lại", "lay lai"]
+
+
+_MEASURE_FILLER = {"a", "anh", "em", "e", "dạ", "da", "ạ", "cao", "nặng", "nang", "kg", "kí", "ký", "ki", "cm", "cân",
+                   "mình", "minh", "nha", "nhé", "nhe", "shop", "s", "ok", "vâng", "ừ", "uh", "thì", "thi", "là", "la", "tầm", "tam", "khoảng"}
+
+
+def is_measurement_only(text_lower: str) -> bool:
+    """Tin nhắn chỉ có chiều cao / cân nặng ("a m8 80kg", "1m75 70 ký")."""
+    tokens = re.findall(r"[\wà-ỹđ.]+", text_lower)
+    if not tokens:
+        return False
+    for t in tokens:
+        if t in _MEASURE_FILLER or re.fullmatch(r"\d+(?:[.,]\d+)?(?:kg|kí|ký|ki|cm|m)?|1?m\d{1,2}|1m|\d", t):
+            continue
+        return False
+    return True
+
+
+def merge_cart(profile: Optional[Dict[str, Any]], selection: Dict[str, Any], lower_msg: str) -> Dict[str, Any]:
+    """Cộng mẫu mới vào giỏ cũ (trong 24h). Khách nói đổi/bỏ/chỉ lấy thì giỏ mới thay giỏ cũ."""
+    cart = {"ao": [], "quan": []}
+    old = (profile or {}).get("gio_hang") or {}
+    fresh = False
+    try:
+        fresh = bool(old.get("luc")) and datetime.now() - datetime.strptime(old["luc"], "%Y-%m-%d %H:%M:%S") < timedelta(hours=24)
+    except Exception:
+        fresh = False
+    if fresh and not any(w in lower_msg for w in _CART_RESET_WORDS):
+        cart = {"ao": list(old.get("ao") or []), "quan": list(old.get("quan") or [])}
+    for key in ("ao", "quan"):
+        for code in selection.get(key, []):
+            if code not in cart[key]:
+                cart[key].append(code)
+    return cart
+
+
+def build_unclear_selection_reply(selection: Dict[str, Any], cart: Dict[str, Any], missing: int) -> str:
+    """Khách nói số món nhiều hơn số mẫu đọc được, hoặc gõ mã shop không có: hỏi lại, không đoán."""
+    from app.tools.business_rules import mo_ta_ma_chon
+    known = mo_ta_ma_chon(cart)
+    if selection.get("khong_ro"):
+        bad = ", ".join(selection["khong_ro"])
+        first = f"Dạ bên em không có mẫu {bad} ạ" + (f", em đã ghi {known} rồi." if known else ".")
+        return f"{first}\nAnh xem lại giúp em số mẫu muốn lấy nha?"
+    thieu_ao = max(0, selection.get("so_ao_noi", 0) - len(selection.get("ao", [])))
+    thieu_quan = max(0, selection.get("so_quan_noi", 0) - len(selection.get("quan", [])))
+    parts = []
+    if thieu_ao:
+        parts.append(f"{thieu_ao} áo")
+    if thieu_quan:
+        parts.append(f"{thieu_quan} quần")
+    con = " và ".join(parts) or f"{missing} món"
+    first = f"Dạ em đã ghi {known} rồi ạ." if known else "Dạ em ghi nhận rồi ạ."
+    return f"{first}\nCòn {con} anh lấy mẫu số mấy ạ?"
 
 
 def build_selection_reply(chon: Dict[str, Any], known_size: Optional[str], has_measurements: bool = False) -> str:
@@ -198,26 +267,34 @@ async def generate_response(
     full_messages.append({"role": "user", "content": normalized_user_message})
 
     # ĐẾM MÃ BẰNG CODE (AI hay đếm sai, ví dụ "mẫu 1 6 quần 4" thành 6 món)
-    from app.tools.business_rules import phan_tich_ma_chon, mo_ta_ma_chon, tinh_gia
+    from app.tools.business_rules import phan_tich_ma_chon, mo_ta_ma_chon, tinh_gia, mon_con_thieu
     _lower_msg = normalized_user_message.lower()
     selection = phan_tich_ma_chon(normalized_user_message)
+    selection_missing = mon_con_thieu(selection)
     is_selection = (
-        selection["so_luong"] > 0
+        (selection["so_luong"] > 0 or selection_missing > 0 or bool(selection["khong_ro"]))
         and not is_view_request(_lower_msg)
         and not any(k in _lower_msg for k in _AVAILABILITY_KEYWORDS)
     )
+    # Giỏ hàng: cộng dồn các mẫu khách chọn qua nhiều tin ("quần 4" rồi "thêm áo 46" = 2 món)
+    cart = {"ao": list(selection["ao"]), "quan": list(selection["quan"])}
     if is_selection:
-        _gia = tinh_gia(selection["so_luong"])
-        full_messages.append({
-            "role": "system",
-            "content": (
-                f"HỆ THỐNG ĐÃ ĐẾM CHÍNH XÁC: khách chọn {mo_ta_ma_chon(selection)} = {selection['so_luong']} món, "
-                f"tổng {_gia['tong_tien']:,}đ. Dùng ĐÚNG số món và số tiền này. Không gửi ảnh."
-            ).replace(",", ".", 0)
-        })
+        cart = merge_cart(customer_profile, selection, _lower_msg)
+        cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
+        if cart["so_luong"] and not selection_missing and not selection["khong_ro"]:
+            _gia = tinh_gia(cart["so_luong"])
+            full_messages.append({
+                "role": "system",
+                "content": (
+                    f"HỆ THỐNG ĐÃ ĐẾM CHÍNH XÁC: giỏ hàng của khách là {mo_ta_ma_chon(cart)} = {cart['so_luong']} món, "
+                    f"tổng {_gia['tong_tien'] // 1000}k. Dùng ĐÚNG các mẫu, số món và số tiền này. Không gửi ảnh."
+                )
+            })
         if sender_id:
             try:
-                save_customer_profile(sender_id, mon_da_chon=mo_ta_ma_chon(selection), so_mon_da_chon=selection["so_luong"])
+                save_customer_profile(sender_id, gio_hang={
+                    "ao": cart["ao"], "quan": cart["quan"], "luc": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                })
             except Exception:
                 pass
 
@@ -700,8 +777,29 @@ async def generate_response(
 
     # Khách vừa chọn mã: trả lời bằng câu chuẩn do code tính (đúng số món, đúng giá), không gửi ảnh
     if is_selection and "tao_don_hang" not in tool_calls_made:
-        reply_text = build_selection_reply(selection, known_size, bool(known_weight or known_height))
+        if selection_missing or selection["khong_ro"]:
+            reply_text = build_unclear_selection_reply(selection, cart, selection_missing)
+        else:
+            reply_text = build_selection_reply(cart, known_size, bool(known_weight or known_height))
         suggested_images = []
+    elif not is_selection and "tao_don_hang" not in tool_calls_made:
+        # Khách chỉ gửi số đo ("m8 80kg", "1m75 70"): trả size bằng code, không để AI đoán thành mã mẫu
+        msg_w, msg_h = extract_body_measurements_from_text(normalized_user_message)
+        only_measure = bool(msg_w) and is_measurement_only(_lower_msg)
+        if only_measure:
+            from app.tools.business_rules import tinh_size
+            sz = tinh_size(msg_w, msg_h)
+            ao_sz = re.search(r'Áo\s*([SMLX]+)', sz.get("size", ""))
+            quan_sz = re.search(r'Quần\s*([SMLX]+)', sz.get("size", ""))
+            h_txt = f"cao {('%.2f' % msg_h).replace('1.', '1m')} " if msg_h else ""
+            size_txt = f"áo {ao_sz.group(1) if ao_sz else '?'}, quần {quan_sz.group(1) if quan_sz else '?'}"
+            saved_cart = merge_cart(customer_profile, {"ao": [], "quan": []}, "")
+            if saved_cart["ao"] or saved_cart["quan"]:
+                q = f"Em lên đơn {mo_ta_ma_chon(saved_cart)} cho anh, anh cho em xin SĐT và địa chỉ nha?"
+            else:
+                q = "Anh ưng mẫu nào để em giữ size cho mình ạ?"
+            reply_text = f"Dạ anh {h_txt}nặng {int(msg_w)}kg mặc {size_txt} là vừa đẹp ạ.\n{q}"
+            suggested_images = []
 
     follow_up_text = ""
 
@@ -796,6 +894,15 @@ async def generate_response(
             sz_txt = f"size {known_size} " if known_size else ""
             question = f"Anh ưng mẫu nào để em giữ {sz_txt}ạ?"
         reply_text = f"{reply_text}\n{question}"
+
+    # Đơn đã lên xong thì làm trống giỏ để lần mua sau đếm lại từ đầu
+    if sender_id and "tao_don_hang" in tool_calls_made and any(
+        k in reply_text.lower() for k in ["chốt đơn", "lên đơn thành công", "đã lên đơn", "cảm ơn"]
+    ):
+        try:
+            save_customer_profile(sender_id, gio_hang={"ao": [], "quan": [], "luc": ""})
+        except Exception:
+            pass
 
     # Lưu đúng câu đã gửi vào lịch sử (để bot không "học" lại câu dài của chính nó)
     if full_messages and full_messages[-1].get("role") == "assistant":
