@@ -110,7 +110,7 @@ async def test_availability_question_is_not_a_selection():
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = _llm("Dạ mẫu 46 còn đủ size ạ, anh cao nặng bao nhiêu ạ?")
         res = await generate_response(list(ALREADY_SENT), "mẫu 46 còn không shop")
-    assert "còn đủ size" in res["reply_text"]
+    assert "còn hàng đủ size" in res["reply_text"]
 
 
 # ---- Lỗi kyle báo lần 2 (2026-12-03) ----

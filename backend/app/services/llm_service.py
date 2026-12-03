@@ -132,6 +132,111 @@ def is_measurement_only(text_lower: str) -> bool:
     return True
 
 
+_PHONE_RE = re.compile(r"(?<![\d+])(?:\+?84|0)(?:[ .\-]?\d){9}(?!\d)")
+_ADDR_MARKER_RE = re.compile(
+    r"(?:địa chỉ|đia chỉ|dia chi|đ/c|\bđc\b|\bdc\b|giao hàng|giao|ship (?:về|tới|đến|ra|vô)|gửi về|nhận (?:ở|tại)|nhà ở)\s*(?:về|tới|đến|ở|tại|vô)?\s*:?\s*"
+)
+_ADDR_PLACE_RE = re.compile(
+    r"\b(?:quận|phường|huyện|xã|tỉnh|thị xã|thị trấn|thành phố|tp|tphcm|hcm|sài gòn|hà nội|đà nẵng|hải phòng|cần thơ|"
+    r"đường|ngõ|ngách|hẻm|kiệt|thôn|ấp|khu phố|kp|chung cư|kđt|kcn|tổ)\b"
+)
+_ADDR_SHORT_RE = re.compile(r"\b[pq]\.?\s?\d{1,2}\b")
+_HOUSE_NO_RE = re.compile(
+    r"^\s*(?:số\s*)?\d+[a-z]?(?:/\d+)*\s+"
+    r"(?!(?:áo|ao|quần|quan|cái|cai|mẫu|mau|bộ|món|con|chiếc|đen|trắng|size|kg|ký|kí|cân|cao|nặng|tuổi|với|và|còn|có|ko|không)\b)"
+    r"[^\W\d_]{2,}\s+[^\W\d_]{2,}"
+)
+_QUESTION_RE = re.compile(
+    r"\?|\b(?:ko|k|không|khong|hông|hok|hem|chưa|mấy|bao nhiêu|bao nhieu|bao lâu|sao|nào|gì|nhỉ|hả|hở)\s*(?:shop|e|em|ạ|a|s|vậy|v)?\s*[.!]*\s*$"
+)
+
+
+def is_question_msg(text_lower: str) -> bool:
+    """"mua 3 cái có bớt ko", "ship ra hà nội mất mấy ngày", "có cod ko e"."""
+    return bool(_QUESTION_RE.search((text_lower or "").strip())) or bool(
+        re.search(r"\b(?:mấy ngày|bao lâu|bao nhiêu|có .{1,20} (?:ko|không|k)\b)", text_lower or ""))
+
+
+def extract_phone(text: str) -> Optional[str]:
+    """SĐT 10 số (cho phép viết cách: 0901 234 567, 0901.234.567)."""
+    m = _PHONE_RE.search(text or "")
+    if not m:
+        return None
+    num = re.sub(r"\D", "", m.group(0))
+    return "0" + num[-9:] if not num.startswith("0") else num
+
+
+def extract_address(text: str, bot_asked_address: bool = False) -> tuple[Optional[str], str]:
+    """
+    Tách địa chỉ giao hàng khỏi tin nhắn. Trả (địa chỉ hoặc None, phần còn lại để đọc mã mẫu).
+    "12 lê lợi q1 hcm" -> địa chỉ, không phải quần Q1. "sdt 09.. giao 88 nguyễn trãi hà nội" -> "88 nguyễn trãi hà nội".
+    """
+    raw = text or ""
+    low = raw.lower()
+    if is_question_msg(low):
+        return None, _PHONE_RE.sub(" ", raw)
+    no_phone = _PHONE_RE.sub(" ", raw)
+    no_phone = re.sub(r"(?i)\b(?:sdt|sđt|số điện thoại|so dien thoai|đt|dt|phone)\s*:?", " ", no_phone)
+    no_phone = re.sub(r"\s+", " ", no_phone).strip(" ,.;:-")
+    lowp = no_phone.lower()
+    m = _ADDR_MARKER_RE.search(lowp)
+    if m:
+        addr = no_phone[m.end():].strip(" ,.;:-")
+        al = addr.lower()
+        if len(addr) >= 8 and re.search(r"[^\W\d_]{2,}", addr) and (
+                re.search(r"\d", addr) or _ADDR_PLACE_RE.search(al) or _ADDR_SHORT_RE.search(al)):
+            return addr, no_phone[:m.start()]
+    words = re.findall(r"[^\W\d_]+", lowp)
+    places = len(_ADDR_PLACE_RE.findall(lowp))
+    has_digit = bool(re.search(r"\d", lowp))
+    if len(words) >= 3 and (
+        (places and has_digit) or places >= 2
+        or (_HOUSE_NO_RE.search(lowp) and (_ADDR_SHORT_RE.search(lowp) or bot_asked_address))
+    ):
+        return no_phone, ""
+    return None, _PHONE_RE.sub(" ", raw)
+
+
+def cart_info(profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Thông tin giao hàng + đơn đã lên của giỏ hiện tại (giỏ còn hiệu lực 24h)."""
+    old = (profile or {}).get("gio_hang") or {}
+    try:
+        fresh = bool(old.get("luc")) and datetime.now() - datetime.strptime(old["luc"], "%Y-%m-%d %H:%M:%S") < timedelta(hours=24)
+    except Exception:
+        fresh = False
+    if not fresh:
+        return {"sdt": "", "dia_chi": "", "da_len_don": ""}
+    return {"sdt": old.get("sdt") or "", "dia_chi": old.get("dia_chi") or "", "da_len_don": old.get("da_len_don") or ""}
+
+
+def cart_signature(cart: Dict[str, Any]) -> str:
+    return "|".join(sorted(cart.get("ao") or [])) + "#" + "|".join(sorted(cart.get("quan") or []))
+
+
+def next_cart_question(info: Dict[str, Any], known_size: Optional[str], has_measurements: bool) -> str:
+    """Câu hỏi tiếp theo khi khách đã có giỏ: hỏi đúng thứ còn thiếu để lên đơn."""
+    if not known_size and not has_measurements:
+        return "Anh cho em xin chiều cao cân nặng để chọn size nha?"
+    if not info.get("sdt") and not info.get("dia_chi"):
+        return "Anh cho em xin SĐT và địa chỉ nhận hàng ạ?"
+    if not info.get("sdt"):
+        return "Anh cho em xin SĐT nhận hàng nha?"
+    if not info.get("dia_chi"):
+        return "Anh cho em xin địa chỉ nhận hàng (số nhà, đường, phường, quận/tỉnh) nha?"
+    return "Anh cần em tư vấn thêm mẫu nào nữa không ạ?"
+
+
+def build_order_items(cart: Dict[str, Any], size_ao: Optional[str], size_quan: Optional[str]) -> List[str]:
+    """['2 áo 46 size M', 'quần Q4 size L'] để gửi vào đơn."""
+    items = []
+    for loai, key, sz in (("áo", "ao", size_ao), ("quần", "quan", size_quan)):
+        ds = cart.get(key) or []
+        for c in dict.fromkeys(ds):
+            n = ds.count(c)
+            items.append(f"{n} {loai} {c}" + (f" size {sz}" if sz else "") if n > 1 else f"{loai} {c}" + (f" size {sz}" if sz else ""))
+    return items
+
+
 def merge_cart(profile: Optional[Dict[str, Any]], selection: Dict[str, Any], lower_msg: str) -> Dict[str, Any]:
     """Cộng mẫu mới vào giỏ cũ (trong 24h). Khách nói đổi/bỏ/chỉ lấy thì giỏ mới thay giỏ cũ."""
     cart = {"ao": [], "quan": []}
@@ -143,10 +248,18 @@ def merge_cart(profile: Optional[Dict[str, Any]], selection: Dict[str, Any], low
         fresh = False
     if fresh and not any(w in lower_msg for w in _CART_RESET_WORDS):
         cart = {"ao": list(old.get("ao") or []), "quan": list(old.get("quan") or [])}
+    adding = bool(re.search(r"\b(?:thêm|them|nữa|nua)\b", lower_msg))
     for key in ("ao", "quan"):
-        for code in selection.get(key, []):
-            if code not in cart[key]:
-                cart[key].append(code)
+        new = selection.get(key, [])
+        if adding:
+            # "thêm 46", "2 áo bóng rổ nữa": cộng thêm vào giỏ
+            cart[key].extend(new)
+            continue
+        # Không nói "thêm": khách nhắc lại / xác nhận mẫu -> chỉ bổ sung phần còn thiếu, không nhân đôi
+        for code in dict.fromkeys(new):
+            missing = new.count(code) - cart[key].count(code)
+            if missing > 0:
+                cart[key].extend([code] * missing)
     return cart
 
 
@@ -158,8 +271,8 @@ def build_unclear_selection_reply(selection: Dict[str, Any], cart: Dict[str, Any
         first = f"Dạ em đã ghi {known} rồi ạ." if known else "Dạ có ạ."
         return f"{first}\n{selection['hoi_mau'][0]}"
     if selection.get("khong_ro"):
-        bad = ", ".join(selection["khong_ro"])
-        first = f"Dạ bên em không có mẫu {bad} ạ" + (f", em đã ghi {known} rồi." if known else ".")
+        bad = ", ".join(x if x.startswith(("mẫu", "quần")) else f"mẫu {x}" for x in selection["khong_ro"])
+        first = f"Dạ bên em không có {bad} ạ" + (f", em đã ghi {known} rồi." if known else ".")
         return f"{first}\nAnh xem lại giúp em số mẫu muốn lấy nha?"
     thieu_ao = max(0, selection.get("so_ao_noi", 0) - len(selection.get("ao", [])))
     thieu_quan = max(0, selection.get("so_quan_noi", 0) - len(selection.get("quan", [])))
@@ -173,7 +286,8 @@ def build_unclear_selection_reply(selection: Dict[str, Any], cart: Dict[str, Any
     return f"{first}\nCòn {con} anh lấy mẫu số mấy ạ?"
 
 
-def build_selection_reply(chon: Dict[str, Any], known_size: Optional[str], has_measurements: bool = False) -> str:
+def build_selection_reply(chon: Dict[str, Any], known_size: Optional[str], has_measurements: bool = False,
+                          info: Optional[Dict[str, Any]] = None) -> str:
     """Câu trả lời chuẩn khi khách chọn mã: đúng số món, đúng giá, 1 câu hỏi cuối."""
     from app.tools.business_rules import tinh_gia, mo_ta_ma_chon
     n = chon["so_luong"]
@@ -186,13 +300,10 @@ def build_selection_reply(chon: Dict[str, Any], known_size: Optional[str], has_m
         first = f"Dạ anh chọn {items}, {tong} freeship ạ, thêm 1 món chỉ 100k nữa là combo 3 món 400k."
     else:
         first = f"Dạ anh chọn {items} = {n} món, tổng {tong} freeship ạ."
+    q = next_cart_question(info or {}, known_size, has_measurements)
     if known_size:
-        question = f"Anh mặc size {known_size} nha, anh cho em xin SĐT và địa chỉ để lên đơn được không ạ?"
-    elif has_measurements:
-        question = "Anh cho em xin SĐT và địa chỉ để lên đơn được không ạ?"
-    else:
-        question = "Anh cho em xin chiều cao cân nặng để chọn size nha?"
-    return f"{first}\n{question}"
+        q = f"Anh mặc size {known_size} nha, {q[0].lower()}{q[1:]}"
+    return f"{first}\n{q}"
 
 
 async def generate_response(
@@ -282,16 +393,29 @@ async def generate_response(
     # ĐẾM MÃ BẰNG CODE (AI hay đếm sai, ví dụ "mẫu 1 6 quần 4" thành 6 món)
     from app.tools.business_rules import phan_tich_ma_chon, mo_ta_ma_chon, tinh_gia, mon_con_thieu
     _lower_msg = normalized_user_message.lower()
-    selection = phan_tich_ma_chon(normalized_user_message)
+    # SĐT / địa chỉ khách gửi: tách ra trước để "12 lê lợi q1" không bị đọc thành quần Q1
+    _last_bot = next((str(m.get("content") or "") for m in reversed(messages) if m.get("role") == "assistant"), "")
+    msg_phone = extract_phone(normalized_user_message)
+    msg_addr, _sel_text = extract_address(normalized_user_message, "địa chỉ" in _last_bot.lower())
+    selection = phan_tich_ma_chon(_sel_text)
     selection_missing = mon_con_thieu(selection)
+    _sel_low = _sel_text.lower()
+    is_availability = any(k in _lower_msg for k in _AVAILABILITY_KEYWORDS)
     is_selection = (
         (selection["so_luong"] > 0 or selection_missing > 0 or bool(selection["khong_ro"]) or bool(selection.get("hoi_mau")))
-        and not is_view_request(_lower_msg)
-        and not any(k in _lower_msg for k in _AVAILABILITY_KEYWORDS)
+        and not is_view_request(_sel_low)
+        and not is_availability
+        # "mua 3 cái có bớt ko": hỏi giá, chưa chọn mẫu nào
+        and not (selection["so_luong"] == 0 and not selection["khong_ro"] and not selection.get("hoi_mau") and is_question_msg(_lower_msg))
     )
     # Giỏ hàng: cộng dồn các mẫu khách chọn qua nhiều tin ("quần 4" rồi "thêm áo 46" = 2 món)
-    cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _lower_msg if is_selection else "")
+    cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _sel_low if is_selection else "")
     cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
+    info = cart_info(customer_profile)
+    if msg_phone:
+        info["sdt"] = msg_phone
+    if msg_addr:
+        info["dia_chi"] = msg_addr
     if cart["so_luong"]:
         _gia = tinh_gia(cart["so_luong"])
         cart_total_k = _gia["tong_tien"] // 1000
@@ -315,13 +439,19 @@ async def generate_response(
                     f"tổng {_gia['tong_tien'] // 1000}k. Dùng ĐÚNG các mẫu, số món và số tiền này. Không gửi ảnh."
                 )
             })
-        if sender_id:
-            try:
-                save_customer_profile(sender_id, gio_hang={
-                    "ao": cart["ao"], "quan": cart["quan"], "luc": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                })
-            except Exception:
-                pass
+    if sender_id and (is_selection or msg_phone or msg_addr):
+        try:
+            save_customer_profile(sender_id, gio_hang={
+                "ao": cart["ao"], "quan": cart["quan"], "luc": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "sdt": info["sdt"], "dia_chi": info["dia_chi"], "da_len_don": info["da_len_don"],
+            })
+        except Exception:
+            pass
+    if info["sdt"] or info["dia_chi"]:
+        full_messages.append({
+            "role": "system",
+            "content": f"THÔNG TIN GIAO HÀNG KHÁCH ĐÃ GỬI: SĐT {info['sdt'] or '(chưa có)'}, địa chỉ {info['dia_chi'] or '(chưa có)'}."
+        })
 
     # Xác định endpoint và header
     if settings.USE_LOCAL_LLM or not settings.OPENAI_API_KEY:
@@ -476,6 +606,11 @@ async def generate_response(
                             })
                             continue
 
+                        if cart["so_luong"]:
+                            # AI hay đếm sai: đơn luôn lấy đúng giỏ hàng do code đếm
+                            f_args["danh_sach_mon"] = build_order_items(cart, known_size, None)
+                            f_args["so_luong"] = cart["so_luong"]
+                            f_args["tong_tien"] = tinh_gia(cart["so_luong"])["tong_tien"]
                         if customer_name and (not f_args.get("ten_khach_hang") or f_args.get("ten_khach_hang") == "Khách hàng"):
                             f_args["ten_khach_hang"] = customer_name
                         if sender_id and not f_args.get("sender_id"):
@@ -803,18 +938,78 @@ async def generate_response(
         if not promises_images(reply_text):
             reply_text += "\nEm gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?"
 
+    # TỰ LÊN ĐƠN: đã đủ giỏ + size + SĐT + địa chỉ thì code tự tạo đơn (không phụ thuộc AI có gọi tool hay không)
+    has_measure = bool(known_weight or known_height)
+    auto_order_text = ""
+    sel_clear = not (selection_missing or selection["khong_ro"] or selection.get("hoi_mau"))
+    if (not order_ok and cart["so_luong"] and sel_clear and known_size and info["sdt"] and info["dia_chi"]
+            and info["da_len_don"] != cart_signature(cart)):
+        size_quan = (customer_profile or {}).get("size_quan")
+        if not size_quan and known_weight:
+            try:
+                from app.tools.business_rules import tinh_size
+                _qm = re.search(r'Quần\s*([SMLX]+)', tinh_size(known_weight, known_height).get("size", ""))
+                size_quan = _qm.group(1) if _qm else None
+            except Exception:
+                size_quan = None
+        try:
+            from app.tools.business_rules import tao_don_hang
+            res_order = await tao_don_hang(
+                danh_sach_mon=build_order_items(cart, known_size, size_quan),
+                so_luong=cart["so_luong"],
+                tong_tien=tinh_gia(cart["so_luong"])["tong_tien"],
+                so_dien_thoai=info["sdt"],
+                dia_chi=info["dia_chi"],
+                ten_khach_hang=customer_name or "Khách hàng",
+                sender_id=sender_id or "",
+            )
+        except Exception as ex:
+            logger.error(f"Auto order failed: {ex}")
+            res_order = {"success": False}
+        if isinstance(res_order, dict) and res_order.get("success"):
+            order_ok = True
+            if "tao_don_hang" not in tool_calls_made:
+                tool_calls_made.append("tao_don_hang")
+            sz_txt = f"size {known_size}" + (f", quần {size_quan}" if size_quan and cart["quan"] and size_quan != known_size else "")
+            lam = "cập nhật đơn" if info["da_len_don"] else "lên đơn"
+            auto_order_text = (
+                f"Dạ em {lam} cho anh rồi ạ: {mo_ta_ma_chon(cart)} ({sz_txt}) = {cart['so_luong']} món, tổng {cart_total_k}k, "
+                f"giao {info['dia_chi']}, SĐT {info['sdt']}.\nAnh cần em tư vấn thêm mẫu nào nữa không ạ?"
+            )
+
+    if auto_order_text:
+        reply_text = auto_order_text
+        suggested_images = []
     # Khách vừa chọn mã: trả lời bằng câu chuẩn do code tính (đúng số món, đúng giá), không gửi ảnh
-    if is_selection and not order_ok:
+    elif is_selection and not order_ok:
         if selection_missing or selection["khong_ro"] or selection.get("hoi_mau"):
             reply_text = build_unclear_selection_reply(selection, cart, selection_missing)
         else:
-            reply_text = build_selection_reply(cart, known_size, bool(known_weight or known_height))
+            reply_text = build_selection_reply(cart, known_size, has_measure, info)
         suggested_images = []
         # "lấy bóng rổ trắng đen, có quần ko": trả giỏ + gửi ảnh quần để khách chọn thêm
         if not cart["quan"] and re.search(r"(?:có|co|còn|con|xem|thêm|them)\s*(?:quần|quan|short)|(?:quần|quan|short)\s*(?:nào|nao|gì|gi|ko|không|khong|k)\b", _lower_msg):
             first_line = reply_text.split("\n")[0]
             reply_text = f"{first_line}\nBên em có quần short, em gửi anh xem, anh ưng quần số mấy ạ?"
             suggested_images = list(ALL_ANH_QUAN)
+    elif not order_ok and (msg_phone or msg_addr):
+        # Khách gửi SĐT / địa chỉ: ghi nhận và hỏi đúng phần còn thiếu
+        da_ghi = " và ".join(x for x in [f"SĐT {info['sdt']}" if msg_phone else "", "địa chỉ" if msg_addr else ""] if x)
+        if cart["so_luong"]:
+            reply_text = f"Dạ em ghi {da_ghi} rồi ạ, đơn của anh: {mo_ta_ma_chon(cart)} = {cart['so_luong']} món, tổng {cart_total_k}k.\n" \
+                         f"{next_cart_question(info, known_size, has_measure)}"
+        else:
+            reply_text = f"Dạ em ghi {da_ghi} rồi ạ.\nAnh lấy mẫu nào để em lên đơn luôn ạ?"
+        suggested_images = []
+    elif not order_ok and is_availability and selection["so_luong"]:
+        # "mẫu 46 còn ko": trả lời còn hàng bằng code, không gửi ảnh, không cho vào giỏ
+        ten = mo_ta_ma_chon(selection).replace("áo ", "mẫu ")
+        if known_size:
+            q = f"Anh lấy {ten} size {known_size} luôn không ạ?"
+        else:
+            q = "Anh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
+        reply_text = f"Dạ {ten} bên em còn hàng đủ size ạ.\n{q}"
+        suggested_images = []
     elif not is_selection and not order_ok and is_missing_photos_complaint(_lower_msg):
         # Khách báo không thấy ảnh: gửi lại đúng ảnh lần trước
         last_imgs = (customer_profile or {}).get("anh_gan_nhat") or []
@@ -834,7 +1029,8 @@ async def generate_response(
             size_txt = f"áo {ao_sz.group(1) if ao_sz else '?'}, quần {quan_sz.group(1) if quan_sz else '?'}"
             saved_cart = merge_cart(customer_profile, {"ao": [], "quan": []}, "")
             if saved_cart["ao"] or saved_cart["quan"]:
-                q = f"Em lên đơn {mo_ta_ma_chon(saved_cart)} cho anh, anh cho em xin SĐT và địa chỉ nha?"
+                _nq = next_cart_question(info, 'x', True)
+                q = f"Em giữ size {ao_sz.group(1) if ao_sz else ''} cho {mo_ta_ma_chon(saved_cart)}, {_nq[0].lower()}{_nq[1:]}"
             else:
                 q = "Anh ưng mẫu nào để em giữ size cho mình ạ?"
             reply_text = f"Dạ anh {h_txt}nặng {int(msg_w)}kg mặc {size_txt} là vừa đẹp ạ.\n{q}"
@@ -910,7 +1106,15 @@ async def generate_response(
         amounts = {int(a) for a in re.findall(r'(\d{3})\s*k\b', reply_text.lower())}
         amounts |= {int(a) // 1000 for a in re.findall(r'(\d{3})\.000', reply_text)}
         if amounts and cart_total_k not in amounts:
-            reply_text = build_selection_reply(cart, known_size, bool(known_weight or known_height))
+            # Bỏ câu nói sai tiền, giữ phần AI trả lời câu hỏi của khách, rồi nhắc đúng giỏ + giá
+            keep = [x for x in re.split(r'(?<=[.!?])\s+|\n', reply_text)
+                    if x.strip() and not re.search(r'\d{3}\s*k\b|\d{3}\.000', x.lower())]
+            keep_txt = " ".join(keep).strip()
+            gio = f"Đơn của anh: {mo_ta_ma_chon(cart)} = {cart['so_luong']} món, tổng {cart_total_k}k ạ."
+            if keep_txt and "?" in keep_txt:
+                reply_text = f"{gio}\n{keep_txt}"
+            else:
+                reply_text = f"{(keep_txt + ' ') if keep_txt else 'Dạ, '}{gio if keep_txt else gio[0].lower() + gio[1:]}\n{next_cart_question(info, known_size, has_measure)}"
 
     if not follow_up_text and not is_selection:
         # BẢO VỆ 2 LỚP: Nếu đã biết số đo / size mà bot lỡ hỏi lại chiều cao cân nặng
@@ -923,7 +1127,9 @@ async def generate_response(
                 # Bổ sung câu hỏi tương tác phù hợp
                 has_order_verb = any(w in lower_user for w in ["lấy", "lay", "đặt", "dat", "mua", "chốt", "chot"])
                 has_digits = bool(re.search(r'\d+', user_message))
-                if has_order_verb and has_digits:
+                if cart["so_luong"]:
+                    reply_text += "\n" + next_cart_question(info, known_size, True)
+                elif has_order_verb and has_digits:
                     reply_text += "\nAnh cho em xin SĐT và địa chỉ để em lên đơn nha? 📦"
                 else:
                     sz_txt = f"size {known_size} " if known_size else ""
@@ -942,6 +1148,8 @@ async def generate_response(
         has_digits = bool(re.search(r'\d+', user_message))
         if order_created:
             question = "Anh cần em gửi thêm mẫu nào nữa không ạ?"
+        elif cart["so_luong"]:
+            question = next_cart_question(info, known_size, has_measure)
         elif not (known_weight or known_size):
             question = "Anh cho em xin chiều cao cân nặng để chọn size nha?"
         elif has_order_verb and has_digits:
@@ -951,10 +1159,13 @@ async def generate_response(
             question = f"Anh ưng mẫu nào để em giữ {sz_txt}ạ?"
         reply_text = f"{reply_text}\n{question}"
 
-    # Đơn đã lên xong thì làm trống giỏ để lần mua sau đếm lại từ đầu
+    # Đơn đã lên: ghi nhớ giỏ đã lên đơn (khách thêm món sau đó thì cập nhật đúng đơn này, không lên trùng)
     if sender_id and order_ok:
         try:
-            save_customer_profile(sender_id, gio_hang={"ao": [], "quan": [], "luc": ""})
+            save_customer_profile(sender_id, gio_hang={
+                "ao": cart["ao"], "quan": cart["quan"], "luc": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "sdt": info["sdt"], "dia_chi": info["dia_chi"], "da_len_don": cart_signature(cart),
+            })
         except Exception:
             pass
 

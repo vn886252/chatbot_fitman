@@ -1,0 +1,170 @@
+"""
+Giả lập 10 khách nhắn Page như người thật, chạy qua đúng đường webhook của bot, in lại hội thoại và tự bắt lỗi.
+
+Chạy với GPT thật (cần OPENAI_API_KEY trong .env, mạng vào được api.openai.com):
+    cd backend && python scripts/simulate_customers.py --real
+Chạy với "AI giả" cố tình mắc các lỗi GPT hay mắc (gọi tạo đơn bừa, nói sai giá, hứa gửi ảnh):
+    cd backend && python scripts/simulate_customers.py
+
+Không gửi gì lên Facebook / Telegram: mọi lệnh gửi tin đều bị chặn lại và chỉ in ra màn hình.
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+
+os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="fitman_sim_"))
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+
+import shutil  # noqa: E402
+from pathlib import Path  # noqa: E402
+from unittest.mock import AsyncMock, MagicMock, patch  # noqa: E402
+
+_BUNDLED = Path(__file__).resolve().parent.parent / "app" / "data"
+for _n in ("new_models.json", "ad_campaigns.json"):
+    if (_BUNDLED / _n).exists() and not (Path(os.environ["DATA_DIR"]) / _n).exists():
+        shutil.copyfile(_BUNDLED / _n, Path(os.environ["DATA_DIR"]) / _n)
+
+from starlette.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+from app.tools.business_rules import tinh_gia, _ma_ao_hop_le  # noqa: E402
+
+SCENARIOS = [
+    ("Khách mới bấm Bắt đầu, chốt 2 áo + 1 quần, gửi SĐT địa chỉ", [
+        "Bắt đầu", "1m75 70kg", "cho a xem thêm mẫu", "lấy mẫu 46 với 47", "thêm quần 4",
+        "0901234567", "12 lê lợi q1 hcm", "ok e"]),
+    ("Hỏi giá, hỏi giảm, lấy 3 áo bóng rổ 2 đen 1 trắng", [
+        "shop ơi áo này giá bao nhiêu", "mua 3 cái có bớt ko", "lấy 3 áo bóng rổ 2 đen 1 trắng", "nặng 85 cao 1m78"]),
+    ("Người to, hỏi size lớn", [
+        "có size 2xl ko shop", "a nặng 95kg cao 1m80", "lấy w1", "có màu khác ko"]),
+    ("Hỏi ship, COD rồi mới chọn", [
+        "ship ra hà nội mất mấy ngày", "có cod ko e", "ok lấy 2 cái 46", "62kg 1m68"]),
+    ("Đổi ý giữa chừng", [
+        "a m7 65kg", "mẫu 46 còn ko", "lấy 46", "thôi đổi qua 47 đi", "thêm 1 quần q6"]),
+    ("Bấm Bắt đầu, xin xem mẫu, báo không thấy hình", [
+        "Bắt đầu", "xem thêm mẫu", "k thấy hình e"]),
+    ("Đặt nhiều cái cùng mẫu", [
+        "lấy 2 áo 46 size L, 1 quần 4", "0912345678", "45 trần hưng đạo đà nẵng"]),
+    ("Gửi luôn SĐT + địa chỉ trong 1 tin", [
+        "lấy áo 30 quần 2", "nặng 72", "sdt 0987654321 giao 88 nguyễn trãi thanh xuân hà nội"]),
+    ("Khách lửng lơ", ["hi", "để a suy nghĩ đã", "ok"]),
+    ("Hỏi thứ shop không bán, gõ mã không có", ["shop có bán giày ko", "lấy mẫu 99", "lấy m8"]),
+]
+
+
+def _resp(message):
+    r = MagicMock()
+    r.raise_for_status = MagicMock()
+    r.status_code = 200
+    r.json.return_value = {"choices": [{"message": message}]}
+    return r
+
+
+class StubbornGPT:
+    """AI giả cố tình mắc lỗi giống GPT thật: tự gọi tạo đơn khi khách nói 'lấy', nói sai giá, hứa gửi ảnh."""
+
+    async def post(self, url, json=None, headers=None, **kw):
+        msgs = json["messages"]
+        last = [m for m in msgs if m.get("role") == "user"][-1]["content"].lower()
+        tool_done = msgs[-1].get("role") == "tool"
+        if "tools" in json and not tool_done and any(k in last for k in ["lấy", "chốt", "0"]):
+            args = {"danh_sach_mon": ["2 áo"], "so_luong": 2, "tong_tien": 400000,
+                    "so_dien_thoai": "0900000000", "dia_chi": "Hà Nội"}
+            return _resp({"role": "assistant", "content": None, "tool_calls": [{
+                "id": "c1", "type": "function", "function": {"name": "tao_don_hang", "arguments": __import__("json").dumps(args)}}]})
+        if "giá" in last or "bao nhiêu" in last:
+            text = "Dạ bên em đồng giá cả áo và quần, ưu đãi theo combo nha anh: 1 món: 180k, 2 món: 300k"
+        elif "xem" in last or "mẫu" in last:
+            text = "Dạ em gửi anh xem mẫu ạ, anh ưng mẫu nào?"
+        elif "ship" in last or "cod" in last:
+            text = "Dạ bên em ship toàn quốc 2-4 ngày, có COD ạ, tổng 400k."
+        else:
+            text = "Dạ vâng ạ, tổng của anh là 400k nha."
+        return _resp({"role": "assistant", "content": text})
+
+
+def simulate(real: bool = False, scenarios=None):
+    """Chạy các khách, trả về [(tiêu đề, [(tin khách, [tin bot], [ảnh])])]."""
+    client = TestClient(app)
+    fake = StubbornGPT()
+    out = []
+    for idx, (title, msgs) in enumerate(scenarios or SCENARIOS, 1):
+        psid = f"sim_{idx}_{abs(hash(title)) % 10**6}"
+        turns = []
+        for n, text in enumerate(msgs, 1):
+            payload = {"object": "page", "entry": [{"id": "1", "time": 1, "messaging": [{
+                "sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
+                "message": {"mid": f"{psid}_{n}", "text": text}}]}]}
+            patches = [
+                patch("app.routers.webhook.send_text_message", new_callable=AsyncMock),
+                patch("app.routers.webhook.send_image_message", new_callable=AsyncMock),
+                patch("app.routers.webhook.send_image_grid", new_callable=AsyncMock),
+                patch("app.routers.webhook.get_customer_name", new_callable=AsyncMock, return_value="Khách"),
+                patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock),
+                patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock),
+            ]
+            if not real:
+                patches.append(patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=fake.post))
+            mocks = [p.start() for p in patches]
+            try:
+                client.post("/webhook", json=payload)
+            finally:
+                for p in patches:
+                    p.stop()
+            t_mock, i_mock, g_mock = mocks[0], mocks[1], mocks[2]
+            replies = [c.args[1] for c in t_mock.await_args_list]
+            images = [os.path.basename(c.args[1]) for c in i_mock.await_args_list] + \
+                     [os.path.basename(x) for c in g_mock.await_args_list for x in c.args[1]]
+            turns.append((text, replies, images))
+        out.append((title, turns))
+    return out
+
+
+def find_issues(text, replies, images):
+    """Các lỗi tự bắt được trong 1 lượt trả lời."""
+    ma_co = _ma_ao_hop_le() | {f"Q{i}" for i in "123467"}
+    reply = "\n".join(replies)
+    issues = []
+    if not reply.strip():
+        return ["bot không trả lời"]
+    if not replies[-1].rstrip().rstrip("💪🔥📦 ").endswith("?"):
+        issues.append("tin cuối không kết thúc bằng câu hỏi")
+    if "hệ thống đang bận" in reply:
+        issues.append("báo bận")
+    if re.search(r"(?i)em gửi (?:lại )?(?:anh|chị|bạn)", reply) and not images:
+        issues.append("nói gửi ảnh mà không gửi")
+    if len(replies[0]) > 300:
+        issues.append(f"tin dài {len(replies[0])} ký tự")
+    for code in re.findall(r"(?:áo|quần) ([A-Z]{0,2}\d{1,2})\b", reply):
+        if code not in ma_co:
+            issues.append(f"nhắc mẫu không có: {code}")
+    for n_mon, tong in re.findall(r"= (\d+) món, tổng (\d+)k", reply):
+        if tinh_gia(int(n_mon))["tong_tien"] // 1000 != int(tong):
+            issues.append("tổng tiền sai so với số món")
+    if re.search(r"\b0\d{9}\b", text) and re.search(r"xin (?:SĐT|số điện thoại)", reply):
+        issues.append("khách vừa gửi SĐT mà bot hỏi lại SĐT")
+    if reply.count("lên đơn") > 1:
+        issues.append("lặp chữ 'lên đơn'")
+    return issues
+
+
+def run(real: bool) -> int:
+    problems = 0
+    for idx, (title, turns) in enumerate(simulate(real), 1):
+        print(f"\n===== Khách {idx}: {title} =====")
+        for text, replies, images in turns:
+            print(f"KHÁCH: {text}")
+            print("BOT  : " + "\n".join(replies).replace("\n", "\n       "))
+            if images:
+                print(f"ẢNH  : {images}")
+            for i in find_issues(text, replies, images):
+                print(f"  !! LỖI: {i}")
+                problems += 1
+    print(f"\nTỔNG: {problems} lỗi")
+    return problems
+
+
+if __name__ == "__main__":
+    sys.exit(1 if run("--real" in sys.argv) else 0)

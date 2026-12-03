@@ -59,7 +59,9 @@ _TU_AO = {"áo", "ao", "mẫu", "mau", "mã", "ma", "aó"}
 _TU_QUAN = {"quần", "quan", "short", "đùi", "dui", "qd", "quần đùi"}
 _TU_DEM = {"cái", "cai", "món", "mon", "bộ", "bo", "chiếc", "chiec"}
 # Các từ nối được phép nằm giữa danh sách mã ("áo 1, 6 và 15")
-_TU_NOI = {"và", "va", "với", "voi", "số", "so", "thêm", "them", "+", "&", ",", "-", "/", "lấy", "lay", "lun", "luôn"}
+_TU_NOI = {"và", "va", "với", "voi", "số", "so", "+", "&", ",", "-", "/", "lun", "luôn"}
+# Động từ chọn: số đứng ngay sau là mã áo ("lấy 46", "đổi qua 47", "chốt 30")
+_TU_CHON = {"lấy", "lay", "thêm", "them", "chốt", "chot", "đặt", "dat", "qua", "sang", "thành", "thanh"}
 
 
 def _ma_ao_hop_le() -> set:
@@ -135,9 +137,20 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
     tokens = re.findall(r"[a-zà-ỹđ]+\d*|\d+|[,+&/-]", low)
     ma_ao_co = _ma_ao_hop_le()
 
+    group: Dict[str, Any] = {}  # "2 áo 46" -> nhóm số lượng 2 chỉ có 1 mã -> 2 cái áo 46
+
     def add(lst: List[str], code: str) -> None:
         if code not in lst:
             lst.append(code)
+            kind = "ao" if lst is result["ao"] else "quan" if lst is result["quan"] else ""
+            if group and kind == group.get("kind"):
+                group["codes"].append((lst, code))
+
+    def close_group() -> None:
+        if group and len(group["codes"]) == 1 and group["qty"] > 1:
+            lst, code = group["codes"][0]
+            lst.extend([code] * (group["qty"] - 1))
+        group.clear()
 
     mode: Optional[str] = None
     just_said_quan = False  # "quần mẫu 4" = quần Q4, không phải áo 4
@@ -170,11 +183,13 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
             continue
         if tok.isdigit():
             # "2 áo", "2 mẫu", "3 cái", "1 quần" = SỐ LƯỢNG, không phải mã
-            if (mode is None or after_qty) and len(tok) == 1 and (nxt in _TU_AO or nxt in _TU_QUAN or nxt in _TU_DEM):
+            if (mode in (None, "chon") or after_qty) and len(tok) == 1 and (nxt in _TU_AO or nxt in _TU_QUAN or nxt in _TU_DEM):
                 if nxt in _TU_QUAN:
                     result["so_quan_noi"] += int(tok)
                 else:
                     result["so_ao_noi"] += int(tok)
+                close_group()
+                group.update({"qty": int(tok), "codes": [], "kind": "quan" if nxt in _TU_QUAN else "ao"})
                 after_qty = True
                 continue
             after_qty = False
@@ -184,16 +199,25 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
                         add(result["quan"], f"Q{ch}")
                 else:
                     add(result["khong_ro"], f"quần {tok}")
-            elif mode == "ao":
+            elif mode in ("ao", "chon"):
                 if len(tok) <= 2 and str(int(tok)) in ma_ao_co:
                     add(result["ao"], str(int(tok)))
                 else:
                     add(result["khong_ro"], f"mẫu {tok}")
             continue
-        if tok in _TU_NOI or tok in _TU_DEM:
+        if tok in _TU_DEM:
+            if after_qty:
+                mode = "ao"  # "2 cái 46"
+            continue
+        if tok in _TU_NOI:
+            continue
+        if tok in _TU_CHON:
+            if mode not in ("ao", "quan"):
+                mode = "chon"
             continue
         # Gặp từ khác (ví dụ "size", "nặng", "giao") thì kết thúc danh sách mã
         mode = None
+    close_group()
 
     # Mẫu gọi theo tên ("bóng rổ trắng đen"); so khớp trên chữ bỏ dấu
     khong_dau = bo_dau(low)
@@ -204,9 +228,11 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
         sau = khong_dau[m.end():m.end() + 25]
         chon = []
         for mau_sac, code in ten_mau["mau"].items():
-            mm = re.search(rf"\b{mau_sac}\b", sau)
+            # "2 đen 1 trắng" -> 2 cái B1, 1 cái B2
+            mm = re.search(rf"(?:\b(\d)\s*(?:cai|ao|chiec)?\s*)?\b{mau_sac}\b", sau)
             if mm:
-                chon.append((mm.start(), code))
+                for _ in range(max(1, int(mm.group(1) or 1))):
+                    chon.append((mm.start(), code))
         if not chon:
             if result["so_ao_noi"] >= len(ten_mau["mau"]):
                 # "2 áo bóng rổ" mà bóng rổ chỉ có 2 mẫu -> lấy cả 2
@@ -215,8 +241,9 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
                 # "lấy áo bóng rổ" chưa nói màu -> hỏi lại màu
                 lua_chon = " hay ".join(f"{'đen' if k == 'den' else 'trắng'} ({v})" for k, v in ten_mau["mau"].items())
                 result.setdefault("hoi_mau", []).append(f"Áo {ten_mau['ten']} anh lấy màu {lua_chon} ạ?")
-        for _, code in sorted(chon):
-            add(result["ao"], code)
+        for _, code in sorted(chon, key=lambda x: x[0]):
+            if code not in result["ao"] or [c for _, c in chon].count(code) > result["ao"].count(code):
+                result["ao"].append(code)
 
     result["so_luong"] = len(result["ao"]) + len(result["quan"])
     return result
@@ -230,7 +257,15 @@ def mon_con_thieu(chon: Dict[str, Any]) -> int:
 
 def mo_ta_ma_chon(chon: Dict[str, Any]) -> str:
     """{'ao': ['1','6'], 'quan': ['Q4']} -> 'áo 1, áo 6, quần Q4'"""
-    parts = [f"áo {c}" for c in chon.get("ao", [])] + [f"quần {c}" for c in chon.get("quan", [])]
+    parts = []
+    for loai, ds in (("áo", chon.get("ao", [])), ("quần", chon.get("quan", []))):
+        seen = []
+        for c in ds:
+            if c not in seen:
+                seen.append(c)
+        for c in seen:
+            n = ds.count(c)
+            parts.append(f"{n} {loai} {c}" if n > 1 else f"{loai} {c}")
     return ", ".join(parts)
 
 
@@ -284,9 +319,9 @@ def tim_anh_san_pham(ma_san_pham_hoac_tu_khoa: str) -> Dict[str, Any]:
     # Nhận diện từ khóa tên mẫu đặc biệt (Basketball, ...)
     if not found_specific_codes and any(k in tu_khoa_lower for k in ["basketball", "bóng rổ", "bong ro"]):
         if any(c in tu_khoa_lower for c in ["đen", "den", "black"]):
-            found_specific_codes.append("/static/products/new_models/model_B2.jpg")
-        elif any(c in tu_khoa_lower for c in ["trắng", "trang", "white"]):
             found_specific_codes.append("/static/products/new_models/model_B1.jpg")
+        elif any(c in tu_khoa_lower for c in ["trắng", "trang", "white"]):
+            found_specific_codes.append("/static/products/new_models/model_B2.jpg")
         else:
             found_specific_codes.extend(["/static/products/new_models/model_B1.jpg", "/static/products/new_models/model_B2.jpg"])
 

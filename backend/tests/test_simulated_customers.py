@@ -1,0 +1,89 @@
+"""
+10+ khách giả lập nhắn Page như người thật (scripts/simulate_customers.py), chạy qua đúng webhook.
+AI giả cố tình mắc lỗi GPT hay mắc (gọi tạo đơn bừa, nói sai giá, hứa gửi ảnh) để chắc chắn code tự chặn được.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "simulate_customers", Path(__file__).resolve().parent.parent / "scripts" / "simulate_customers.py")
+sim = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sim)
+
+EXTRA = [
+    ("Gửi hết trong 1 tin", ["lấy áo 46 47 size L, sđt 0901 234 567, địa chỉ 5 nguyễn huệ p bến nghé q1"]),
+    ("Lên đơn xong thêm món", ["lấy 46", "70kg 1m72", "0903333444", "23 nguyễn văn cừ p2 q5", "thêm 1 quần 4"]),
+    ("Gửi SĐT trước khi chọn", ["0905555666", "lấy 46", "nặng 68 cao 1m70", "12 hai bà trưng hà nội"]),
+    ("Chọn 2 rồi chỉ lấy 1", ["lấy 46 47", "chỉ lấy 47 thôi"]),
+]
+
+
+@pytest.fixture(scope="module")
+def runs():
+    return {title: turns for title, turns in sim.simulate(False, sim.SCENARIOS + EXTRA)}
+
+
+def _all(turns):
+    return [(t, "\n".join(r), imgs) for t, r, imgs in turns]
+
+
+def test_no_automatic_issues(runs):
+    problems = []
+    for title, turns in runs.items():
+        for text, replies, images in turns:
+            for i in sim.find_issues(text, replies, images):
+                problems.append(f"{title} / '{text}': {i}")
+    assert not problems, "\n".join(problems)
+
+
+def test_address_q1_is_not_quan_q1_and_order_created(runs):
+    turns = _all(runs["Khách mới bấm Bắt đầu, chốt 2 áo + 1 quần, gửi SĐT địa chỉ"])
+    reply = dict((t, r) for t, r, _ in turns)
+    assert "quần Q1" not in reply["12 lê lợi q1 hcm"]
+    assert "lên đơn cho anh rồi" in reply["12 lê lợi q1 hcm"]
+    assert "3 món, tổng 400k" in reply["12 lê lợi q1 hcm"]
+    assert "xin địa chỉ" in reply["0901234567"]
+
+
+def test_bare_code_after_verb_and_change_mind(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Đổi ý giữa chừng"]))
+    assert "còn hàng" in reply["mẫu 46 còn ko"]
+    assert "áo 46, 180k" in reply["lấy 46"]
+    assert "áo 47, 180k" in reply["thôi đổi qua 47 đi"] and "46" not in reply["thôi đổi qua 47 đi"]
+    assert "áo 47, quần Q6, 300k" in reply["thêm 1 quần q6"]
+
+
+def test_discount_question_not_treated_as_selection(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Hỏi giá, hỏi giảm, lấy 3 áo bóng rổ 2 đen 1 trắng"]))
+    assert "mẫu số mấy" not in reply["mua 3 cái có bớt ko"]
+    assert "2 áo B1, áo B2 = 3 món, tổng 400k" in reply["lấy 3 áo bóng rổ 2 đen 1 trắng"]
+
+
+def test_everything_in_one_message(runs):
+    (text, reply, _), = _all(runs["Gửi hết trong 1 tin"])
+    assert "lên đơn cho anh rồi" in reply and "áo 46, áo 47" in reply and "300k" in reply and "0901234567" in reply
+    assert "quần Q1" not in reply
+
+
+def test_add_item_after_order_updates_same_order(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Lên đơn xong thêm món"]))
+    assert "lên đơn cho anh rồi" in reply["23 nguyễn văn cừ p2 q5"]
+    assert "cập nhật đơn" in reply["thêm 1 quần 4"] and "áo 46, quần Q4" in reply["thêm 1 quần 4"]
+    orders = json.load(open(os.path.join(os.environ["DATA_DIR"], "orders.json"), encoding="utf-8"))
+    mine = [o for o in orders if o.get("so_dien_thoai") == "0903333444"]
+    assert len(mine) == 1 and mine[0]["so_luong"] == 2 and mine[0]["tong_tien"] == 300000
+
+
+def test_phone_first_then_choose(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Gửi SĐT trước khi chọn"]))
+    assert "xin SĐT" not in reply["lấy 46"]
+    assert "lên đơn cho anh rồi" in reply["12 hai bà trưng hà nội"]
+
+
+def test_only_take_one(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Chọn 2 rồi chỉ lấy 1"]))
+    assert "áo 47, 180k" in reply["chỉ lấy 47 thôi"]
