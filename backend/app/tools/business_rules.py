@@ -72,9 +72,10 @@ def _ma_ao_hop_le() -> set:
         with open(_os.path.join(base, "catalog_individual.json"), encoding="utf-8") as f:
             for sp in _json.load(f):
                 sid = str(sp.get("id", "")).upper()
-                m = re.fullmatch(r"(?:CBUM|WOLVES)_(\d+)(?:_\w+)?", sid)
+                m = re.fullmatch(r"(CBUM|WOLVES)_(\d+)(?:_\w+)?", sid)
                 if m:
-                    codes.add(str(int(m.group(1))))
+                    # CBUM_46 -> mẫu 46, WOLVES_03 -> W3
+                    codes.add(str(int(m.group(2))) if m.group(1) == "CBUM" else f"W{int(m.group(2))}")
                 elif re.fullmatch(r"[A-Z]{1,2}\d{1,2}", sid):
                     codes.add(sid)
     except Exception:
@@ -90,10 +91,9 @@ def _ma_ao_hop_le() -> set:
     return codes
 
 
-# Tên gọi mẫu theo chữ -> mã ("2 mẫu bóng rổ trắng đen" -> B2, B1)
-# Theo ảnh bot gửi khách (static/products/new_models): B1 trắng, B2 đen
+# Tên gọi mẫu theo chữ -> mã ("2 mẫu bóng rổ trắng đen" -> B2, B1). Chủ shop chốt: B1 đen, B2 trắng
 _TEN_MAU = [
-    (r"bóng rổ|bong ro|basketball", {"trắng": "B1", "trang": "B1", "đen": "B2", "den": "B2"}),
+    (r"bóng rổ|bong ro|basketball", {"đen": "B1", "den": "B1", "trắng": "B2", "trang": "B2"}),
 ]
 
 

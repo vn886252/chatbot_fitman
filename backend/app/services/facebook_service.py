@@ -362,9 +362,9 @@ async def send_image_carousel(recipient_id: str, images: list[str]) -> bool:
             title = "Mẫu mới 2: Đen"
             subtitle = "Form Oversize CBUM, Cotton 260GSM"
         elif "model_b1" in img_low:
-            title = "Mẫu B1: Basketball Trắng"
+            title = "Mẫu B1: Basketball Đen"
         elif "model_b2" in img_low:
-            title = "Mẫu B2: Basketball Đen"
+            title = "Mẫu B2: Basketball Trắng"
         elif "nhom_1" in img_low:
             title = "Áo CBUM Đen (Mẫu 1-20)"
         elif "nhom_2" in img_low:

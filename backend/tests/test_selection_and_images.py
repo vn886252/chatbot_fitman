@@ -116,7 +116,7 @@ async def test_availability_question_is_not_a_selection():
 # ---- Lỗi kyle báo lần 2 (2026-12-03) ----
 
 @pytest.mark.parametrize("text,ao,quan,khong_ro,thieu", [
-    ("lấy anh 2 mẫu bóng rổ trắng đen. quần 4", ["B1", "B2"], ["Q4"], [], 0),
+    ("lấy anh 2 mẫu bóng rổ trắng đen. quần 4", ["B2", "B1"], ["Q4"], [], 0),
     ("a m8 80kg", [], [], [], 0),
     ("lấy 2 áo quần 4", [], ["Q4"], [], 2),
     ("2 áo 1 quần mẫu 46 47 q4", ["46", "47"], ["Q4"], [], 0),
@@ -139,7 +139,7 @@ async def test_basketball_white_black_plus_short_is_three_items():
         mock_post.return_value = _llm("Dạ anh chọn quần Q4, 180k ạ")
         res = await generate_response(list(ALREADY_SENT), "lấy anh 2 mẫu bóng rổ trắng đen. quần 4")
     r = res["reply_text"]
-    assert "áo B1, áo B2, quần Q4 = 3 món" in r and "400k" in r
+    assert "áo B2, áo B1, quần Q4 = 3 món" in r and "400k" in r
     assert r.rstrip().endswith("?")
 
 

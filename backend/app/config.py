@@ -39,8 +39,8 @@ class Settings(BaseSettings):
     ADMIN_PASSWORD: str = Field(default="")
     # Câu chào khi khách bấm "Bắt đầu" (đổi được trên Render mà không cần sửa code)
     WELCOME_TEXT: str = Field(default=(
-        "Dạ chào anh, bên em đang có combo 3 món 400k freeship 🔥\n"
-        "Anh cao nặng bao nhiêu để em chọn size chuẩn cho mình ạ?"
+        "Dạ chào anh, em gửi 2 mẫu mới nhất ạ, bên em còn hơn 50 mẫu khác nữa 🔥\n"
+        "Anh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
     ))
     BANK_BIN: str = Field(default="TCB")
     BANK_ACCOUNT_NO: str = Field(default="3386111168")
