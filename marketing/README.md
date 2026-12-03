@@ -56,3 +56,27 @@ python bot_automation.py
 * Gửi 1 tấm ảnh sản phẩm (có thể kèm mô tả như *"Làm video phong cách sang trọng, hiện đại"*).
 * Bot sẽ gửi lại kịch bản 3 phân cảnh tiếng Việt.
 * Bạn bấm nút **"✅ Duyệt & Tạo Video Ngay"** $\rightarrow$ Hệ thống tự động kích hoạt ComfyUI render và gửi file video MP4 về lại cho bạn.
+
+---
+
+## 📰 Agent viết bài + đăng fanpage (`fanpage_agent.py`)
+
+Đã gắn sẵn vào `bot_automation.py`, chạy bot như cũ là có thêm lệnh:
+
+| Lệnh | Việc làm |
+|---|---|
+| `/baiviet` | Tự chọn mẫu lâu chưa đăng, AI viết bài, Qwen tạo ảnh người mẫu mặc áo, gửi bản nháp |
+| `/baiviet B1` | Bài cho mẫu B1 (mã như web: B1, R3, CBUM_12, W2, Q4...) |
+| `/baiviet B1 sale cuối tuần` | Thêm ý tưởng cho AI |
+| `/tudong 9:00 20:00` | Mỗi ngày 9h, 20h gửi bài nháp để duyệt |
+| `/tudong dang 9:00` | Mỗi ngày 9h TỰ ĐĂNG luôn, không cần duyệt |
+| `/tudong tat` | Tắt hẹn giờ |
+| `/lichsu` | 5 bài đã đăng gần nhất |
+
+Bản nháp có nút: **✅ Đăng lên fanpage**, **🖼 Ảnh khác**, **✍️ Viết lại**, **❌ Bỏ**.
+Nếu ComfyUI chưa bật, agent dùng ảnh sản phẩm gốc và ghi rõ trên bản nháp.
+
+Cần điền trong `marketing/.env`: `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` (quyền `pages_manage_posts`), `OPENAI_API_KEY` hoặc `GEMINI_API_KEY`.
+Máy phải bật (bot + ComfyUI) đúng giờ hẹn thì mới đăng tự động.
+
+Test: `cd marketing && python -m pytest tests -q`

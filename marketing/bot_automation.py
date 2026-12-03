@@ -881,6 +881,12 @@ def main():
     )
 
     app = ApplicationBuilder().token(TELEGRAM_BOT_TOKEN).request(request_config).build()
+    # Agent viết bài + đăng fanpage (/baiviet, /tudong, /lichsu)
+    try:
+        from fanpage_agent import register as register_fanpage
+        register_fanpage(app)
+    except Exception as e:
+        print(f"[Warning] Không bật được agent fanpage: {e}")
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("layclip", layclip_command))
     app.add_handler(CommandHandler("layvideo", layclip_command))
