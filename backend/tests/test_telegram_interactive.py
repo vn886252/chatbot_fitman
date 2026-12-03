@@ -283,7 +283,9 @@ def test_telegram_webhook_endpoint():
         mock_handle.assert_called_once()
 
 
-def test_telegram_test_endpoint_success():
+def test_telegram_test_endpoint_success(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", settings.TELEGRAM_BOT_TOKEN or "test-token")
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", settings.TELEGRAM_CHAT_ID or "12345")
     """Kiểm tra GET /api/telegram/test khi bot hoạt động bình thường."""
     client = TestClient(app)
     with patch("httpx.AsyncClient.get") as mock_get, patch("httpx.AsyncClient.post") as mock_post:
@@ -305,7 +307,9 @@ def test_telegram_test_endpoint_success():
         assert data.get("bot_username") == "Fitman_chatbot"
 
 
-def test_telegram_test_endpoint_blocked_403():
+def test_telegram_test_endpoint_blocked_403(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_BOT_TOKEN", settings.TELEGRAM_BOT_TOKEN or "test-token")
+    monkeypatch.setattr(settings, "TELEGRAM_CHAT_ID", settings.TELEGRAM_CHAT_ID or "12345")
     """Kiểm tra GET /api/telegram/test phát hiện lỗi 403 khi bot bị user chặn."""
     client = TestClient(app)
     with patch("httpx.AsyncClient.get") as mock_get, patch("httpx.AsyncClient.post") as mock_post:

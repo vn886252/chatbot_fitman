@@ -11,7 +11,8 @@ logger = logging.getLogger(__name__)
 
 # File lưu trạng thái handover lâu dài: backend/app/data/handover.json
 def _get_data_path() -> str:
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "handover.json"))
+    from app.storage import data_file
+    return str(data_file("handover.json"))
 
 # Bộ nhớ đệm lưu các message_id (mid) do chính chatbot gửi qua Graph API
 _bot_sent_mids: OrderedDict[str, None] = OrderedDict()

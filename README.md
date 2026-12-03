@@ -1,123 +1,98 @@
-# Chatbot Fanpage FITMAN (Gym/CBUM Style)
+# FITMAN — Chatbot Fanpage + Website bán đồ tập gym
 
-Hệ thống Chatbot AI thông minh cho thương hiệu thời trang thể thao **FITMAN** (quần áo oversize phong cách Gym Bro / Thể hình / CBUM).
+Hệ thống bán hàng của **FITMAN** (áo thun oversize, quần short tập gym phong cách CBUM, xưởng in áo theo yêu cầu):
 
----
-
-## 👥 Phân Vai Hệ Thống (AI Role Architecture)
-
-- **Kỹ sư trưởng (Lead Architect & QA)**: **Antigravity**
-  - Chịu trách nhiệm lập kế hoạch, phân tích đặc tả kỹ thuật, thiết kế cấu trúc hệ thống.
-  - Quản lý điều phối, giao nhiệm vụ sinh mã cho Coder và kiểm thử tự động (Pytest).
-  - Không trực tiếp code logic mà ủy quyền cho Coder Qwen.
-- **Coder chuyên trách (Dedicated AI Coder)**: **Qwen 3 Coder Local (`http://localhost:5001/v1`)**
-  - Viết 100% mã nguồn dự án theo đặc tả từ Kỹ sư trưởng thông qua `bridge/qwen_bridge.py`.
-  - Thực hiện review và tối ưu hóa code.
-- **Chatbot tư vấn khách hàng (Customer Chat Service)**: **OpenAI GPT-4o-mini**
-  - Đóng vai trò chuyên viên tư vấn Fitman Gym Bro / CBUM tone để trả lời tin nhắn của khách trên Facebook Fanpage Webhook và xử lý Function Calling.
-3. **Tích hợp Facebook Messenger Fanpage Webhook**:
-   - Tự động xác thực Webhook (`hub.verify_token`, `hub.challenge`).
-   - Gửi tin nhắn trả lời văn bản & tự động đính kèm ảnh sản phẩm/bảng size trực quan.
-4. **Tự động gửi ảnh sản phẩm theo ngữ cảnh**:
-   - Tư vấn size -> Đính kèm `/static/products/bang_size.jpg`.
-   - Hỏi áo CBUM -> Đính kèm `/static/products/nhom_1.jpg`.
-   - Hỏi quần short -> Đính kèm `/static/products/nhom_3.jpg`.
+1. **Chatbot Facebook Messenger**: tư vấn size, báo giá, gửi ảnh mẫu, gợi ý mua thêm, tự chốt đơn.
+2. **Website** (`static/`): danh mục 58 mẫu, máy tính size, giỏ hàng + đặt hàng nhanh, Custom Studio in áo theo yêu cầu (VietQR).
+3. **Bot Telegram cho chủ shop**: báo đơn mới, báo cáo doanh thu 22h hằng ngày, bật/tắt bot theo khách, tạo đơn thủ công, nhập chi phí ads, thêm mẫu mới bằng ảnh.
+4. **Trang quản lý quảng cáo** (`/admin/ads`): xem chi phí, tin nhắn, bật/tắt chiến dịch, đổi ngân sách, so chi phí ads với đơn thật (CPA, ROAS).
+5. **Marketing** (`marketing/`, chạy riêng trên máy): bot Telegram tạo video quảng cáo bằng ComfyUI + MiniMax H3. Xem `marketing/README.md`.
 
 ---
 
-## 📁 Cấu Trúc Dự Án
+## Cấu trúc
 
 ```
-f:\project fitman\
-├── static/
-│   └── products/                  # 7 file ảnh sản phẩm & bảng size
-│       ├── bang_size.jpg
-│       ├── nhom_1.jpg ... nhom_6.jpg
+project fitman/
+├── static/                     # Website (index.html, js/app.js, css/, thank-you.html, admin-ads.html)
+│   └── products/               # Ảnh sản phẩm, bảng size, ảnh mẫu mới
 ├── backend/
 │   ├── app/
-│   │   ├── config.py              # Đọc cấu hình môi trường (.env)
-│   │   ├── main.py                # FastAPI Server + Static Files mount
-│   │   ├── data/catalog.json      # Danh mục chi tiết các nhóm sản phẩm
-│   │   ├── prompts/system_prompt.py # Prompt chuẩn Gym Bro CBUM tone
-│   │   ├── routers/webhook.py     # Endpoint Webhook Facebook
-│   │   ├── services/
-│   │   │   ├── llm_service.py     # Xử lý OpenAI / Qwen local + Tool Loop
-│   │   │   └── facebook_service.py# Gửi tin nhắn qua Facebook Graph API
-│   │   └── tools/
-│   │       ├── business_rules.py  # Logic cốt lõi tính size & tính giá
-│   │       └── schemas.py         # OpenAI-compatible Function Schemas
-│   └── tests/
-│       ├── test_business_rules.py # Test 100% các ca size và giá
-│       ├── test_webhook_flow.py   # Test luồng Webhook & Static Server
-│       └── test_llm_tool_calling.py # Test gọi Function Calling thực tế
-├── bridge/
-│   └── qwen_bridge.py             # Script kiểm tra & giao tiếp Qwen 3 Coder
-├── requirements.txt
-├── .env.example
-└── README.md
+│   │   ├── main.py             # FastAPI: web, API đặt hàng, VietQR, báo cáo, Telegram
+│   │   ├── config.py           # Đọc biến môi trường (.env)
+│   │   ├── storage.py          # Nơi lưu dữ liệu (DATA_DIR) + ảnh tải lên (/media)
+│   │   ├── data/               # catalog_individual.json (danh sách sản phẩm duy nhất), mẫu mới, chiến dịch ads...
+│   │   ├── prompts/system_prompt.py   # Prompt chatbot (ngắn gọn, đừng viết dài lại)
+│   │   ├── routers/webhook.py         # Webhook Facebook Messenger
+│   │   ├── routers/admin_ads.py       # API trang quản lý quảng cáo
+│   │   ├── services/                  # llm, facebook, telegram, order, customer, handover, ad, meta_ads...
+│   │   └── tools/                     # Luật tính size, giá, upsell, tạo đơn (function calling)
+│   └── tests/                  # Pytest (dùng thư mục dữ liệu tạm, không đụng dữ liệu thật)
+├── marketing/                  # Tự động làm video quảng cáo
+└── bridge/qwen_bridge.py       # Kiểm tra kết nối Qwen local
 ```
+
+## Chatbot trả lời thế nào
+
+- LLM: OpenAI (`OPENAI_MODEL`, mặc định gpt-4o-mini). Không có key thì dùng Qwen local (`QWEN_API_BASE`).
+- Prompt ở `backend/app/prompts/system_prompt.py`. **Giữ prompt ngắn**: prompt dài và câu mẫu dài làm bot nói dài.
+- Lưới an toàn trong `llm_service.py` (`enforce_brevity`): mỗi tin tối đa 2 câu (trừ bảng giá và tóm tắt đơn đã chốt), giới hạn `max_tokens`.
+- Bảng giá bot: 1 món 180k (gồm 30k ship), 2 món 300k, 3 món 400k, từ món thứ 4 thêm 130k/món.
+
+## Dữ liệu
+
+- Danh sách sản phẩm: `backend/app/data/catalog_individual.json`. Website đọc qua `/api/products`, chỉ cần sửa 1 file này.
+- Đơn hàng, khách, lịch sử chat, trạng thái bot, chi phí ads, ảnh tải lên nằm trong `DATA_DIR`.
+  - Trên máy: để trống `DATA_DIR` → dùng `backend/app/data`.
+  - Trên Render: **bắt buộc** gắn Disk (ví dụ mount `/var/data`) và đặt `DATA_DIR=/var/data`, nếu không mỗi lần deploy lại sẽ mất hết đơn và khách.
 
 ---
 
-## 🚀 Hướng Dẫn Cài Đặt & Chạy Local
+## Chạy trên máy
 
-### 1. Cài đặt thư viện
 ```powershell
 pip install -r requirements.txt
-```
-
-### 2. Cấu hình file `.env`
-Sao chép `.env.example` thành `.env` và kiểm tra các thông số:
-```ini
-PORT=8000
-HOST=0.0.0.0
-USE_LOCAL_LLM=true
-QWEN_API_BASE=http://127.0.0.1:5001/v1
-```
-
-### 3. Kiểm tra kết nối Qwen 3 Coder Local
-Đảm bảo KoboldCpp đang chạy trên port 5001:
-```powershell
-python bridge/qwen_bridge.py
-```
-
-### 4. Chạy Backend Server
-```powershell
+copy .env.example .env      # rồi điền token
 uvicorn app.main:app --reload --port 8000 --app-dir backend
 ```
-- API Docs: `http://localhost:8000/docs`
-- Test ảnh bảng size: `http://localhost:8000/static/products/bang_size.jpg`
-- Test ảnh mẫu áo CBUM: `http://localhost:8000/static/products/nhom_1.jpg`
 
----
+- Website: http://localhost:8000
+- Quản lý quảng cáo: http://localhost:8000/admin/ads
+- API docs: http://localhost:8000/docs
+- Kiểm tra Telegram: http://localhost:8000/api/telegram/test
 
-## 🧪 Chạy Kiểm Thử (Unit Tests)
+Chạy test:
 
-Chạy toàn bộ các test suites:
 ```powershell
-pytest backend/tests/ -v
+pytest backend/tests -q
 ```
 
----
+## Biến môi trường chính (.env)
 
-## 🌐 Hướng Dẫn Deploy Render & Cấu Hình Fanpage Facebook
+| Biến | Ý nghĩa |
+|---|---|
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Chatbot dùng OpenAI |
+| `FB_PAGE_ACCESS_TOKEN`, `FB_VERIFY_TOKEN` | Kết nối Fanpage |
+| `FB_GRAPH_VERSION` | Phiên bản Graph API (mặc định v26.0) |
+| `SERVER_BASE_URL` | Địa chỉ công khai của server (để Facebook tải ảnh) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Bot Telegram báo đơn cho chủ shop |
+| `DATA_DIR` | Thư mục lưu dữ liệu bền |
+| `ADMIN_PASSWORD` | Mật khẩu trang `/admin/ads` (để trống = khoá) |
+| `FB_AD_ACCOUNT_ID`, `FB_ADS_ACCESS_TOKEN` | Tài khoản quảng cáo + token có quyền `ads_read`, `ads_management` |
 
-### 1. Triển khai lên Render (Web Service)
-1. Tạo Web Service mới trên [Render](https://render.com).
-2. Thiết lập:
-   - **Environment**: `Python 3`
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --app-dir backend`
-3. Cài đặt các **Environment Variables**:
-   - `USE_LOCAL_LLM`: `false`
-   - `OPENAI_API_KEY`: `sk-proj-...`
-   - `OPENAI_MODEL`: `gpt-4o-mini`
-   - `FB_PAGE_ACCESS_TOKEN`: `EAAB...` (Token lấy từ Fanpage Facebook)
-   - `FB_VERIFY_TOKEN`: `fitman_webhook_verify_2026`
-   - `SERVER_BASE_URL`: `https://ten-app-cua-ban.onrender.com`
+Xem đầy đủ trong `.env.example`.
 
-### 2. Cấu hình Webhook trên Facebook Developers
-1. Vào ứng dụng Facebook App > **Messenger** > **Settings** > **Webhooks**.
-2. Nhấn **Callback URL**: `https://ten-app-cua-ban.onrender.com/webhook`
-3. Nhập **Verify Token**: `fitman_webhook_verify_2026` (trùng với `FB_VERIFY_TOKEN`).
-4. Đăng ký nhận sự kiện `messages` và `messaging_postbacks` cho Fanpage FITMAN.
+## Kết nối quản lý quảng cáo
+
+1. Vào **Business Settings → Users → System users**, tạo System User (quyền Admin).
+2. **Add assets**: chọn tài khoản quảng cáo FITMAN, cấp quyền quản lý chiến dịch.
+3. **Generate new token** cho app Facebook của shop, chọn quyền `ads_read` và `ads_management`, chọn không hết hạn.
+4. Điền `FB_AD_ACCOUNT_ID` (số tài khoản quảng cáo), `FB_ADS_ACCESS_TOKEN` và `ADMIN_PASSWORD` vào `.env` / Render rồi khởi động lại.
+5. Mở `/admin/ads`. Chi phí ads thật được tự kéo về trước báo cáo Telegram 22h, nên CPA/ROAS trong báo cáo không cần nhập tay `/ads` nữa.
+
+## Deploy Render
+
+- Build: `pip install -r requirements.txt`
+- Start: `uvicorn app.main:app --host 0.0.0.0 --port $PORT --app-dir backend`
+- Gắn Disk, đặt `DATA_DIR`, và điền các biến môi trường ở trên.
+- Facebook Developers → Messenger → Webhooks: Callback `https://<tên-app>.onrender.com/webhook`, Verify token = `FB_VERIFY_TOKEN`, đăng ký `messages`, `messaging_postbacks`.

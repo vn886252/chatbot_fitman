@@ -1,0 +1,18 @@
+"""
+Cấu hình chung cho test: dùng thư mục dữ liệu tạm để chạy test KHÔNG ghi đè
+đơn hàng / khách hàng thật trong backend/app/data.
+"""
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+_TMP_DATA_DIR = tempfile.mkdtemp(prefix="fitman_test_data_")
+os.environ["DATA_DIR"] = _TMP_DATA_DIR
+
+# Chép các file cấu hình mẫu (mẫu mới, chiến dịch ads) để test có dữ liệu giống thật
+_BUNDLED = Path(__file__).resolve().parent.parent / "app" / "data"
+for name in ("new_models.json", "ad_campaigns.json"):
+    src = _BUNDLED / name
+    if src.exists():
+        shutil.copyfile(src, Path(_TMP_DATA_DIR) / name)

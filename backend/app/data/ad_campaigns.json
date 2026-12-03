@@ -7,7 +7,7 @@
     "post_ids": [],
     "title_keywords": ["mẫu 46", "mau 46", "mẫu 47", "mau 47", "áo 46", "ao 46", "áo 47", "ao 47"],
     "model_codes": ["46", "47"],
-    "greeting_text": "Dạ em chào anh! Em gửi anh xem chi tiết mẫu áo trong quảng cáo bên em nha! 💪 Mẫu này form chuẩn tôn dáng cực đẹp ạ.\nAnh cho em xin chiều cao và cân nặng để em chọn size vừa vặn nhất cho mình nhé! 💪"
+    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
   },
   {
     "id": "mau_moi",
@@ -17,7 +17,7 @@
     "post_ids": [],
     "title_keywords": ["mẫu mới", "mau moi", "bộ sưu tập mới", "áo mới"],
     "model_codes": ["mau_moi"],
-    "greeting_text": "Dạ em chào anh! Em gửi anh xem 2 mẫu mới nhất trong bộ sưu tập bên em nha! 💪\nAnh cho em xin chiều cao và cân nặng để em chọn size chuẩn cho mình nhé! 💪"
+    "greeting_text": "Dạ em gửi anh 2 mẫu mới nhất ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
   },
   {
     "id": "quan_short",
@@ -27,7 +27,7 @@
     "post_ids": [],
     "title_keywords": ["quần short", "quan short", "quần đùi", "quan dui", "mẫu quần", "mau quan"],
     "model_codes": ["quần"],
-    "greeting_text": "Dạ em chào anh! Em gửi anh xem các mẫu quần short thể thao trong quảng cáo bên em nha! 👖 Chất vải co giãn thoáng mát chuyên tập gym và dạo phố ạ.\nAnh cho em xin chiều cao và cân nặng để em chọn size vừa vặn cho mình nha! 💪"
+    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
   },
   {
     "id": "basketball",
@@ -37,7 +37,7 @@
     "post_ids": ["1523979186418810", "1523987709751291", "1523986613084734"],
     "title_keywords": ["basketball", "bóng rổ", "bong ro", "áo basketball"],
     "model_codes": ["B1", "B2"],
-    "greeting_text": "Dạ em chào anh! Em gửi anh xem mẫu áo Basketball thể thao trong bài quảng cáo nha! 💪 Bên em có đủ 2 màu đen và trắng form cực chất ạ.\nAnh cho em xin chiều cao và cân nặng để em chọn size chuẩn cho mình nhé! 💪"
+    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
   },
   {
     "id": "mau_30",
@@ -47,6 +47,6 @@
     "post_ids": [],
     "title_keywords": ["mẫu 30", "mau 30", "mẫu 31", "mau 31", "áo 30", "ao 30", "áo 31", "ao 31"],
     "model_codes": ["30", "31"],
-    "greeting_text": "Dạ em chào anh! Em gửi anh xem mẫu áo trong quảng cáo bên em nha! 💪 Mẫu này form suông thoải mái cực đẹp ạ.\nAnh cho em xin chiều cao và cân nặng để em chọn size vừa vặn nhất cho mình nhé! 💪"
+    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
   }
 ]

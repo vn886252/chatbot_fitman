@@ -11,7 +11,8 @@ logger = logging.getLogger(__name__)
 
 # File data: backend/app/data/new_models.json
 def _get_data_path() -> str:
-    return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data", "new_models.json"))
+    from app.storage import data_file
+    return str(data_file("new_models.json"))
 
 def _load_models() -> Dict[str, Any]:
     data_path = _get_data_path()
@@ -155,8 +156,8 @@ def list_all_models() -> Dict[str, Any]:
 
 async def download_telegram_photo(file_id: str, model_id: Optional[str] = None) -> Optional[str]:
     """
-    Download ảnh từ Telegram API và lưu vào static/products/new_models/.
-    Trả về đường dẫn /static/products/new_models/model_{id}.jpg để bot upload trực tiếp qua Facebook Send API.
+    Download ảnh từ Telegram API và lưu vào DATA_DIR/media/new_models/ (ổ đĩa bền, không mất khi deploy lại).
+    Trả về đường dẫn /media/new_models/model_{id}.jpg để bot upload trực tiếp qua Facebook Send API.
     """
     token = settings.TELEGRAM_BOT_TOKEN
     async with httpx.AsyncClient() as client:
@@ -171,18 +172,19 @@ async def download_telegram_photo(file_id: str, model_id: Optional[str] = None) 
         # URL download từ Telegram
         telegram_url = f"https://api.telegram.org/file/bot{token}/{tg_file_path}"
 
-        # Download và lưu cục bộ vào static/products/new_models/
+        # Download và lưu vào DATA_DIR/media/new_models/
         try:
             content_resp = await client.get(telegram_url)
             if content_resp.status_code == 200:
                 safe_id = re.sub(r'[^a-zA-Z0-9_-]', '_', str(model_id or "model"))
                 file_name = f"model_{safe_id}.jpg"
-                file_path_abs = os.path.join(ROOT_DIR, "static", "products", "new_models", file_name)
+                from app.storage import get_media_dir
+                file_path_abs = os.path.join(str(get_media_dir()), "new_models", file_name)
                 os.makedirs(os.path.dirname(file_path_abs), exist_ok=True)
                 with open(file_path_abs, "wb") as f:
                     f.write(content_resp.content)
                 logger.info(f"Downloaded Telegram photo to {file_path_abs}")
-                return f"/static/products/new_models/{file_name}"
+                return f"/media/new_models/{file_name}"
         except Exception as e:
             logger.warning(f"Could not save local copy of Telegram photo: {e}")
 

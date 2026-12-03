@@ -2,8 +2,58 @@
    FITMAN SPORTSWEAR — FRONTEND APPLICATION LOGIC (PHASE 1)
    =================================================================== */
 
+/* ===================================================================
+   0. GHI LẠI KHÁCH ĐẾN TỪ QUẢNG CÁO NÀO (để biết đơn nào do ads nào mang lại)
+   Link quảng cáo Facebook cần có tham số URL, ví dụ:
+   utm_source=facebook&utm_medium=paid&utm_campaign={{campaign.name}}&utm_term={{adset.name}}
+   &utm_content={{ad.name}}&fm_cid={{campaign.id}}&fm_asid={{adset.id}}&fm_aid={{ad.id}}
+   =================================================================== */
+const AD_SOURCE_KEY = 'fitman_ad_source';
+const AD_SOURCE_DAYS = 30;
+
+function captureAdSource() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const src = {
+      utm_source: q.get('utm_source') || '',
+      utm_medium: q.get('utm_medium') || '',
+      utm_campaign: q.get('utm_campaign') || '',
+      utm_content: q.get('utm_content') || '',
+      utm_term: q.get('utm_term') || '',
+      campaign_id: q.get('fm_cid') || '',
+      adset_id: q.get('fm_asid') || '',
+      ad_id: q.get('fm_aid') || '',
+      fbclid: q.get('fbclid') || ''
+    };
+    const fromAd = src.campaign_id || src.ad_id || src.utm_campaign || src.fbclid;
+    if (!fromAd) return;
+    src.landing_page = window.location.pathname;
+    src.first_seen = new Date().toISOString();
+    // Lần bấm quảng cáo gần nhất được tính (last click)
+    localStorage.setItem(AD_SOURCE_KEY, JSON.stringify(src));
+  } catch (e) { /* trình duyệt chặn lưu trữ: bỏ qua */ }
+}
+
+function getAdSource() {
+  try {
+    const raw = localStorage.getItem(AD_SOURCE_KEY);
+    if (!raw) return null;
+    const src = JSON.parse(raw);
+    const ageDays = (Date.now() - new Date(src.first_seen).getTime()) / 86400000;
+    if (!(ageDays <= AD_SOURCE_DAYS)) {
+      localStorage.removeItem(AD_SOURCE_KEY);
+      return null;
+    }
+    return src;
+  } catch (e) {
+    return null;
+  }
+}
+
+captureAdSource();
+
 document.addEventListener('DOMContentLoaded', () => {
-  initCatalog();
+  loadProducts().then(initCatalog);
   initPricingCalculator();
   initSizeFinder();
   initFaqAccordion();
@@ -16,866 +66,32 @@ document.addEventListener('DOMContentLoaded', () => {
 /* ===================================================================
    1. PRODUCT CATALOG DATA & RENDERING
    =================================================================== */
-const PRODUCTS = [
-  {
-    "id": "B1",
-    "name": "Áo Thun Gym Oversize Fitman Basketball Championship Đen",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-mau-moi-b1-basketball-den.jpg",
-    "badge": "BÓNG RỔ",
-    "badgeColor": "orange",
-    "desc": "Tone Đen, lưng in 4 ô động tác bóng rổ màu cam nổi bật, tinh thần thi đấu bùng nổ."
-  },
-  {
-    "id": "B2",
-    "name": "Áo Thun Gym Oversize Fitman Basketball Championship Trắng",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-mau-moi-b2-basketball-trang.jpg",
-    "badge": "BÓNG RỔ",
-    "badgeColor": "orange",
-    "desc": "Tone Trắng thể thao, lưng in 4 ô động tác thi đấu bóng rổ cam cháy năng động, form rộng thoáng mát."
-  },
-  {
-    "id": "R1",
-    "name": "Áo Thun Gym Oversize Fitman RAW From The Ground Up Đen",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-mau-moi-r1-from-the-ground-up-den.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Đen huyền bí, lưng in đồ họa tròn From The Ground Up RAW cam trắng nổi bật, form CBUM vai rộng che khuyết điểm."
-  },
-  {
-    "id": "R2",
-    "name": "Áo Thun Gym Oversize Fitman RAW 3D Mint Trắng Ngà",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng Ngà",
-    "image": "/static/products/items/ao-gym-mau-moi-r2-raw-3d-mint-trang.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Trắng ngà sang trọng, họa tiết chữ R 3D xanh mint dập nổi trước và sau, cực kỳ tôn cơ bắp khi pump."
-  },
-  {
-    "id": "R3",
-    "name": "Áo Thun Gym Oversize Fitman RAW Nutrition R2 Đen",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-mau-moi-r3-raw-nutrition-r2-den.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Đen cá tính, ngực in vòm RAW Nutrition, lưng in khối số R2 phong cách thể hình hiện đại."
-  },
-  {
-    "id": "R4",
-    "name": "Áo Thun Gym Oversize Fitman RAW FTGU Kem Cát (Beige)",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Kem Cát",
-    "image": "/static/products/items/ao-gym-mau-moi-r4-ftgu-kem-cat.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Kem cát thời thượng, lưng in khối R FTGU From The Ground Up viền vàng cam sắc nét chuẩn gu aesthetic."
-  },
-  {
-    "id": "R5",
-    "name": "Áo Thun Gym Oversize Fitman Borderline Obsessed RAW Đen",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-mau-moi-r5-borderline-obsessed-den.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Studio mockup độc quyền Fitman, lưng in hiệu ứng bụi phấn thể hình Borderline Obsessed cam rực lửa."
-  },
-  {
-    "id": "R6",
-    "name": "Áo Thun Gym Oversize Fitman RAW University Rec League Trắng",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-mau-moi-r6-raw-university-trang.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Trắng ngực in vòm RAW MMXX, lưng in đại tự R University Rec League phong cách đại học thể thao Mỹ."
-  },
-  {
-    "id": "R7",
-    "name": "Áo Thun Gym Oversize Fitman RAW Nutrition Xanh Rêu",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Xanh Rêu",
-    "image": "/static/products/items/ao-gym-mau-moi-r7-raw-nutrition-xanh-reu.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Xanh Rêu Forest Green đậm đà nam tính, lưng in logo R Nutrition to bản tôn lưng xô chữ V."
-  },
-  {
-    "id": "R8",
-    "name": "Áo Thun Gym Oversize Fitman RAW From The Ground Up Đen Basic",
-    "category": "raw",
-    "categoryName": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-mau-moi-r8-raw-ftgu-basic-den.jpg",
-    "badge": "RAW",
-    "badgeColor": "orange",
-    "desc": "Tone Đen ngực in logo R, lưng in chữ khối FROM THE GROUND UP bạc xám tinh tế, cực dễ phối đồ tập."
-  },
-  {
-    "id": "YL10",
-    "name": "Áo Thun Gym Oversize Fitman YoungLA Spike Bulldog Đen Washed",
-    "category": "youngla",
-    "categoryName": "YoungLA",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM Washed",
-    "color": "Đen Washed",
-    "image": "/static/products/items/ao-gym-mau-moi-yl10-youngla-spike-bulldog.jpg",
-    "badge": "YOUNGLA",
-    "badgeColor": "dark",
-    "desc": "Phong cách Vintage Washed bụi bặm, đồ họa chú chó Bulldog Spike YoungLA hung tợn đậm chất phòng gym."
-  },
-  {
-    "id": "YL11",
-    "name": "Áo Thun Gym Oversize Fitman YoungLA Tom & Jerry Đen",
-    "category": "youngla",
-    "categoryName": "YoungLA",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-mau-moi-yl11-youngla-tom-jerry-den.jpg",
-    "badge": "YOUNGLA",
-    "badgeColor": "dark",
-    "desc": "Mẫu YoungLA x Tom & Jerry tone Đen cá tính, 2 mặt in đồ họa sắc nét, trẻ trung năng động và nổi bật."
-  },
-  {
-    "id": "YL12",
-    "name": "Áo Thun Gym Oversize Fitman YoungLA Tom & Jerry Kem Be",
-    "category": "youngla",
-    "categoryName": "YoungLA",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Kem Be",
-    "image": "/static/products/items/ao-gym-mau-moi-yl12-youngla-tom-jerry-kem.jpg",
-    "badge": "YOUNGLA",
-    "badgeColor": "dark",
-    "desc": "Mẫu YoungLA x Tom & Jerry tone Kem Be vintage, vải mềm mịn dày dặn đứng form cực chuẩn khi diện đi chơi hoặc đi gym."
-  },
-  {
-    "id": "CBUM_01",
-    "name": "Áo Thun Gym Oversize Fitman CBUM 3 Bum Lifting Club Đen (Mã 01)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-01-bum-lifting-club-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Mẫu kinh điển Bum Lifting Club 3 - Set The Damn Standard - Champion Mentality, lưng in to bản tôn trọn xô lưng."
-  },
-  {
-    "id": "CBUM_02",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Rắn Hổ Mang Trắng (Mã 02)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-02-cobra-snake-trang.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng tinh tế, lưng in Rắn Hổ Mang Cobra Snake quấn quanh số 3 màu đỏ cam dũng mãnh."
-  },
-  {
-    "id": "CBUM_03",
-    "name": "Áo Thun Gym Oversize Fitman CBUM BLC Bum Lifting Club Đen (Mã 03)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-03-blc-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Ngực in BLC nhỏ gọn, sau lưng in chữ vòm Bum Lifting Club số 3 màu vàng đồng, chuẩn phong cách gym OG."
-  },
-  {
-    "id": "CBUM_04",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Mentality 3 Đen (Mã 04)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-04-mentality-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Lưng in chữ xếp MENTALITY lồng số 3 mạ vàng và 3 vệt móng cào đỏ Set The Standard dũng mãnh."
-  },
-  {
-    "id": "CBUM_06",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Claw Vết Cào Đen (Mã 06)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-06-bumstead-claw-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Trước ngực in BUMSTEAD vàng, sau lưng 4 vệt móng vuốt cào trắng vàng tôn cơ lưng chữ V hoàn hảo."
-  },
-  {
-    "id": "CBUM_07",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Rắn Hổ Mang Đen (Mã 07)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-07-cobra-snake-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Phiên bản tone Đen huyền bí của mẫu Rắn Hổ Mang Cobra quấn số 3 đỏ cam, che khuyết điểm bụng cực tốt."
-  },
-  {
-    "id": "CBUM_08",
-    "name": "Áo Thun Gym Oversize Fitman Generate Greatness GG Xanh Rêu (Mã 08)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Xanh Rêu",
-    "image": "/static/products/items/ao-gym-cbum-ma-08-generate-greatness-xanh.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Xanh lá / Xanh rêu độc quyền, ngực in chữ ký Generate Greatness, lưng in vòng tròn GG BUM."
-  },
-  {
-    "id": "CBUM_09",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Sky Mây Trời Đen (Mã 09)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-09-dream-intent-sky-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Lưng in số 3 lồng bầu trời mây xanh quang đãng Dream With Intent, phong thái tự do phóng khoáng."
-  },
-  {
-    "id": "CBUM_10",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Skull Đầu Lâu Đen (Mã 10)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-10-skull-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Lưng in đồ họa Đầu Lâu Skull trắng sắc lạnh, phong cách hardcore gym đậm chất chiến binh."
-  },
-  {
-    "id": "CBUM_11",
-    "name": "Áo Thun Gym Oversize Fitman CBUM 3UM Shadow Trắng Kem (Mã 11)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng Kem",
-    "image": "/static/products/items/ao-gym-cbum-ma-11-3um-shadow-kem.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng kem vintage, ngực in 3UM nhỏ gọn, lưng in 3 tầng bóng đổ 3UM xám đen hiện đại cuốn hút."
-  },
-  {
-    "id": "CBUM_12",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Bandana Số 3 Trắng (Mã 12)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-12-bandana-trang.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng, lưng in số 3 họa tiết khăn rằn Bandana Paisley đen, thời trang thể thao đường phố đỉnh cao."
-  },
-  {
-    "id": "CBUM_13",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Stay Hungry Hổ Đen (Mã 13)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-13-stay-hungry-tiger-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Lưng in Mặt Hổ dũng mãnh Stay Hungry Defend The North, biểu tượng cho sự kiên trì và khát khao chiến thắng."
-  },
-  {
-    "id": "CBUM_14",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Walk In Like You Own It Đen (Mã 14)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-14-own-it-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Ngực in OWN IT, sau lưng in chữ cắt đôi WALK IN LIKE YOU OWN IT kèm số 3 dũng khí bản lĩnh."
-  },
-  {
-    "id": "CBUM_15",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Bandana Số 3 Đen (Mã 15)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-15-bandana-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Đen, lưng in số 3 họa tiết khăn Bandana trắng viền nổi, mẫu hot được săn đón nhiều nhất."
-  },
-  {
-    "id": "CBUM_16",
-    "name": "Áo Thun Gym Oversize Fitman RAW Nutrition FTGU Nâu (Mã 16)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Chocolate",
-    "image": "/static/products/items/ao-gym-cbum-ma-16-raw-nutrition-ftgu-nau.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Nâu socola cực tây, ngực in RAW trắng, lưng in hình tam giác cách điệu RAW Nutrition FTGU sắc sảo."
-  },
-  {
-    "id": "CBUM_17",
-    "name": "Áo Thun Gym Oversize Fitman RAW Members Only Nâu Khaki (Mã 17)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Khaki",
-    "image": "/static/products/items/ao-gym-cbum-ma-17-members-only-nau.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Nâu Khaki cafe cực tây, lưng in RAW Members Only chữ vàng phối đen sang trọng."
-  },
-  {
-    "id": "CBUM_19",
-    "name": "Áo Thun Gym Oversize Fitman Pressure & Privilege Olympia Đen (Mã 19)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-19-pressure-privilege-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Lưng in vòm chữ tròn PRESSURE • PRIVILEGE Olympia MMXXIII Champion Mentality, bản in cao cấp không bong tróc."
-  },
-  {
-    "id": "CBUM_20",
-    "name": "Áo Thun Gym Oversize Fitman Generate Greatness GG Đen (Mã 20)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-20-generate-greatness-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Đen huyền thoại, trước ngực in Generate Greatness uốn lượn kèm logo GG, vải đứng form tôn ngực nở."
-  },
-  {
-    "id": "CBUM_29",
-    "name": "Áo Thun Gym Oversize Fitman Big Boi University BBU Trắng Xanh (Mã 29)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-29-bbu-trang-xanh.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng, ngực in chữ BBU lớn và huy hiệu Big Boi University xanh lá đậm phong cách thể thao Mỹ khỏe khoắn."
-  },
-  {
-    "id": "CBUM_30",
-    "name": "Áo Thun Gym Oversize Fitman THAVAGE Trắng (Mã 30)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-30-thavage-trang.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng, ngực in chữ THAVAGE đen góc cạnh, tôn trọn vẹn cầu vai và cơ ngực vạm vỡ."
-  },
-  {
-    "id": "CBUM_31",
-    "name": "Áo Thun Gym Oversize Fitman THAVAGE Đen (Mã 31)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-31-thavage-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Đen, ngực in chữ THAVAGE trắng sắc bén, phong cách quái thú phòng gym."
-  },
-  {
-    "id": "CBUM_32",
-    "name": "Áo Thun Gym Oversize Fitman THAVAGE Nâu Đậm (Mã 32)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Đậm",
-    "image": "/static/products/items/ao-gym-cbum-ma-32-thavage-nau.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Nâu đất cafe đậm, ngực in chữ THAVAGE trắng nổi bật, dễ phối cùng quần short đen hoặc kem."
-  },
-  {
-    "id": "CBUM_34",
-    "name": "Áo Thun Gym Oversize Fitman Champion Mentality 43 Đen (Mã 34)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-34-mentality-43-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Đen huyền bí, lưng in vòm chữ tròn CHAMPION MENTALITY và số 43 Bum Lifting Club đỏ trắng cực chiến."
-  },
-  {
-    "id": "CBUM_35",
-    "name": "Áo Thun Gym Oversize Fitman Champion Mentality 43 Trắng (Mã 35)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-35-mentality-43-trang.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng tinh khôi, lưng in vòm chữ CHAMPION MENTALITY số 43 đen viền đỏ tương phản sang trọng."
-  },
-  {
-    "id": "CBUM_36",
-    "name": "Áo Thun Gym Oversize Fitman Champion Mentality 43 Nâu (Mã 36)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Chocolate",
-    "image": "/static/products/items/ao-gym-cbum-ma-36-mentality-43-nau.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Nâu chocolate độc lạ, lưng in CHAMPION MENTALITY 43 phong cách streetwear gym thịnh hành."
-  },
-  {
-    "id": "CBUM_39",
-    "name": "Áo Thun Gym Oversize Fitman BIG BOI University Đen (Mã 39)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-cbum-ma-39-big-boi-u-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Đen ngực in chữ U và BIG BOI đỏ trắng, kiểu dáng đại học thể thao Mỹ cực kỳ cuốn hút."
-  },
-  {
-    "id": "CBUM_40",
-    "name": "Áo Thun Gym Oversize Fitman Don't Be A Skinny Bitch Trắng",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-40-skinny-bitch-trang.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng, lưng in vòng chữ DON'T BE A SKINNY BITCH lồng chữ ký xanh navy nghệ thuật, cực kỳ thanh lịch."
-  },
-  {
-    "id": "CBUM_43",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Never Quitting Đen Washed (Mã 43)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM Washed",
-    "color": "Đen Washed",
-    "image": "/static/products/items/ao-gym-cbum-ma-43-never-quitting-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Đen xám washed, ngực in BVM cổ điển, lưng in NEVER QUITTING not right now kiên cường."
-  },
-  {
-    "id": "CBUM_44",
-    "name": "Áo Thun Gym Oversize Fitman CBUM Lifting Club Trắng Mint (Mã 44)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-cbum-ma-44-lifting-club-trang.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Trắng, ngực gắn tag BUM, lưng in chữ uốn lượn Lifting Club màu xanh mint thanh thoát tươi mát."
-  },
-  {
-    "id": "CBUM_45",
-    "name": "Áo Thun Gym Oversize Fitman CBUM 5 Vết Cào 3VM Đen Washed (Mã 45)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM Washed",
-    "color": "Đen Washed",
-    "image": "/static/products/items/ao-gym-cbum-ma-45-champion-claw-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Ngực in CHAMPION BVM MENTALITY, sau lưng 5 vệt cào trắng cào xé cùng logo 3VM sắc sảo đầy uy lực."
-  },
-  {
-    "id": "CBUM_46",
-    "name": "Áo Thun Gym Oversize Fitman Don't Be A Skinny Bitch Nâu (Mã 46)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Đậm",
-    "image": "/static/products/items/ao-gym-cbum-ma-46-skinny-bitch-nau.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "Tone Nâu đậm, lưng in câu slogan phòng gym huyền thoại Don't Be A Skinny Bitch - Champion Mentality."
-  },
-  {
-    "id": "CBUM_47",
-    "name": "Áo Thun Gym Oversize Fitman BUMSTEAD Olympia 5X Champion Đen (Mã 47)",
-    "category": "cbum",
-    "categoryName": "CBUM",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM Washed",
-    "color": "Đen Washed",
-    "image": "/static/products/items/ao-gym-cbum-ma-47-olympia-3-den.jpg",
-    "badge": "CBUM",
-    "badgeColor": "dark",
-    "desc": "2 mặt in BUMSTEAD OLYMPIA 3 xanh lơ viền trắng, liệt kê các năm vô địch Olympia 2019-2023 vinh quang."
-  },
-  {
-    "id": "WOLVES_01",
-    "name": "Áo Thun Gym Oversize Fitman Wolves Punisher Skull Đen (Mã W1)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-wolves-w1-punisher-den.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Ngực in Đầu Lâu Trừng Phạt Punisher trắng phong cách rực cháy, bên hông logo Wolves Club gai góc."
-  },
-  {
-    "id": "WOLVES_02",
-    "name": "Áo Thun Gym Oversize Fitman Wolves Punisher Skull Nâu (Mã W2)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Đậm",
-    "image": "/static/products/items/ao-gym-wolves-w2-punisher-nau.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Tone Nâu đất thời thượng, ngực in Đầu Lâu Punisher trắng viền cọ xước sắc lẹm tôn trọn cơ bắp."
-  },
-  {
-    "id": "WOLVES_03",
-    "name": "Áo Thun Gym Oversize Fitman Wolves Akatsuki Mây Đỏ Xanh Lá (Mã W3)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Xanh Lá Đậm",
-    "image": "/static/products/items/ao-gym-wolves-w3-akatsuki-xanh-la.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Tone Xanh lá rêu độc đáo, lưng in Sói Wolves gầm thét vây quanh bởi những đám mây đỏ Akatsuki cá tính."
-  },
-  {
-    "id": "WOLVES_04",
-    "name": "Áo Thun Gym Oversize Fitman Wolves Akatsuki Mây Đỏ Nâu Cafe (Mã W4)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Nâu Cafe",
-    "image": "/static/products/items/ao-gym-wolves-w4-akatsuki-nau.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Tone Nâu cafe vintage, lưng in đại cảnh Sói Wolves mây đỏ Akatsuki phong cách gym anime đỉnh cao."
-  },
-  {
-    "id": "WOLVES_06",
-    "name": "Áo Thun Gym Oversize Fitman Wolves Akatsuki Mây Đỏ Đen (Mã W6)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-wolves-w6-akatsuki-den.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Lưng in Sói Wolves gầm thét phối cùng đám mây đỏ Akatsuki trên nền áo đen, mẫu áo đắt khách nhất dòng Wolves."
-  },
-  {
-    "id": "WOLVES_07",
-    "name": "Áo Thun Gym Oversize Fitman Wolves SSDDNFGD Đen (Mã W7)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "image": "/static/products/items/ao-gym-wolves-w7-ssddnfgd-den.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Ngực in Wolves nhỏ, lưng in dải ruy băng đỏ lửa WOLVES SSDDNFGD 2024 đậm chất punk rock đường phố."
-  },
-  {
-    "id": "WOLVES_07_WHITE",
-    "name": "Áo Thun Gym Oversize Fitman Wolves SSDDNFGD Trắng (Mã W7 Trắng)",
-    "category": "wolves",
-    "categoryName": "Wolves",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Trắng",
-    "image": "/static/products/items/ao-gym-wolves-w7-ssddnfgd-trang.jpg",
-    "badge": "WOLVES",
-    "badgeColor": "orange",
-    "desc": "Phiên bản Trắng tinh khôi của mẫu Wolves SSDDNFGD ruy băng đỏ cam rực rỡ, năng động trẻ trung."
-  },
-  {
-    "id": "SHORT_Q1",
-    "name": "Quần Đùi Tập Gym Fitman CBUM Pro Short Đen (Mã Q1)",
-    "category": "quan",
-    "categoryName": "Quần Đùi Gym",
-    "price": 150000,
-    "fabric": "Dù co giãn 4 chiều",
-    "color": "Đen",
-    "image": "/static/products/items/quan-short-gym-cbum-q1-pro-den.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Chất vải dù co giãn chuyên dụng tập squat và leg day, ống xẻ tà tôn cơ đùi, đùi in số 3 trắng sắc sảo."
-  },
-  {
-    "id": "SHORT_Q2",
-    "name": "Quần Đùi Tập Gym Fitman CBUM Pro Short Trắng (Mã Q2)",
-    "category": "quan",
-    "categoryName": "Quần Đùi Gym",
-    "price": 150000,
-    "fabric": "Dù co giãn 4 chiều",
-    "color": "Trắng",
-    "image": "/static/products/items/quan-short-gym-cbum-q2-pro-trang.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Tone Trắng thể thao, đùi in số 3 xanh lơ mát mắt, xẻ tà thoáng khí tối đa khi tập nặng."
-  },
-  {
-    "id": "SHORT_Q3",
-    "name": "Quần Đùi Tập Gym Fitman CBUM Training Short Đen In Số 3 (Mã Q3)",
-    "category": "quan",
-    "categoryName": "Quần Đùi Gym",
-    "price": 150000,
-    "fabric": "Cotton thun nỉ da cá co giãn",
-    "color": "Đen",
-    "image": "/static/products/items/quan-short-gym-cbum-q3-training-den.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Vải cotton da cá dày dặn êm ái, đùi in số 3 trắng to bản, form ngắn ngang đùi hỗ trợ tối đa bài tập Squat & Deadlift."
-  },
-  {
-    "id": "SHORT_Q4",
-    "name": "Quần Đùi Tập Gym Fitman Bum Lifting Club Short Trắng (Mã Q4)",
-    "category": "quan",
-    "categoryName": "Quần Đùi Gym",
-    "price": 150000,
-    "fabric": "Dù co giãn 4 chiều",
-    "color": "Trắng",
-    "image": "/static/products/items/quan-short-gym-cbum-q4-blc-trang.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Tone Trắng thể thao cao cấp, đùi in chữ ký nghệ thuật Bum Lifting Club, tôn cơ đùi vạm vỡ và bắp chân săn chắc."
-  },
-  {
-    "id": "SHORT_Q6",
-    "name": "Quần Đùi Lưới Tập Gym Fitman Mesh Short Số 3 Kem Cát (Mã Q6)",
-    "category": "quan",
-    "categoryName": "Quần Đùi Gym",
-    "price": 150000,
-    "fabric": "Lưới Mesh 2 lớp thoáng khí",
-    "color": "Kem Cát",
-    "image": "/static/products/items/quan-short-gym-cbum-q6-luoi-kem.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Vải lưới 2 lớp cao cấp siêu nhẹ, đùi in số 3 đen, form ngắn trên gối chuẩn phong cách thể hình hiện đại."
-  },
-  {
-    "id": "SHORT_Q7",
-    "name": "Quần Đùi Lưới Tập Gym Fitman Mesh Short BIG BOI Đen (Mã Q7)",
-    "category": "quan",
-    "categoryName": "Quần Đùi Gym",
-    "price": 150000,
-    "fabric": "Lưới Mesh 2 lớp thoáng khí",
-    "color": "Đen",
-    "image": "/static/products/items/quan-short-gym-cbum-q7-luoi-big-boi-den.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Tone Đen cá tính, đùi in chữ BIG BOI UNIVERSITY, thoáng mồ hôi cực nhanh, có túi hai bên sâu tiện lợi."
-  },
-  {
-    "id": "NHOM_1",
-    "name": "Bộ Sưu Tập Áo CBUM Olympia Dòng 1",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Nhiều màu",
-    "image": "/static/products/nhom_1.jpg",
-    "badge": "BEST SELLER",
-    "badgeColor": "dark",
-    "desc": "Gồm các mã hot: 1, 4, 5, 6, 15, 16, 17, 19, 20. Bảng số mã rõ nét giúp dễ đối chiếu."
-  },
-  {
-    "id": "NHOM_2",
-    "name": "Bộ Sưu Tập Áo CBUM Standard Dòng 2",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Nhiều màu",
-    "image": "/static/products/nhom_2.jpg",
-    "badge": "POPULAR",
-    "badgeColor": "dark",
-    "desc": "Gồm các mã: 2, 3, 7, 8, 9, 10, 11, 12, 14. Thiết kế đa dạng dễ phối đồ đi tập hoặc đi chơi."
-  },
-  {
-    "id": "NHOM_3",
-    "name": "Quần Đùi Tập Gym CBUM Pro Short Tổng Hợp",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "Dù co giãn 4 chiều",
-    "color": "Nhiều màu",
-    "image": "/static/products/nhom_3.jpg",
-    "badge": "PRO SHORT",
-    "badgeColor": "orange",
-    "desc": "Gồm mã Q1, Q2, Q3, Q4: Thiết kế xẻ tà đùi tối ưu squat và leg day, thoáng khí."
-  },
-  {
-    "id": "NHOM_4",
-    "name": "Bộ Sưu Tập Áo Wolves & Skull Punisher Tổng Hợp",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Nhiều màu",
-    "image": "/static/products/nhom_4.jpg",
-    "badge": "WOLVES STYLE",
-    "badgeColor": "orange",
-    "desc": "Gồm các mã W1, W2, W7, 28, 29 tone Nâu, Trắng, Đen, Be thể thao mạnh mẽ."
-  },
-  {
-    "id": "NHOM_5",
-    "name": "Bộ Sưu Tập Champion Mentality & Big Boi Tổng Hợp",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Nhiều màu",
-    "image": "/static/products/nhom_5.jpg",
-    "badge": "HOT COMBO",
-    "badgeColor": "dark",
-    "desc": "Gồm mã áo 30, 31, 32, 34, 35, 36, 39 kết hợp cùng quần short thể thao Q6, Q7 đồng bộ."
-  },
-  {
-    "id": "NHOM_6",
-    "name": "Bộ Sưu Tập Áo Never Quitting Olympia Tổng Hợp",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Nhiều màu",
-    "image": "/static/products/nhom_6.jpg",
-    "badge": "CBUM 5X",
-    "badgeColor": "dark",
-    "desc": "Gồm các mã 43, 44, 45, 46, 47 truyền cảm hứng tập luyện bền bỉ, tôn form vai xô."
-  },
-  {
-    "id": "MAU_MOI_1",
-    "name": "Bộ Sưu Tập Mẫu Mới 2026 — Tone Trắng & Kem Cát",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Trắng / Kem Cát",
-    "image": "/static/products/mau_moi_1.png",
-    "badge": "MẪU MỚI 2026",
-    "badgeColor": "orange",
-    "desc": "Tone Trắng / Kem cát sang trọng dệt 2 chiều, đứng form vai ngực tôn dáng gymer."
-  },
-  {
-    "id": "MAU_MOI_2",
-    "name": "Bộ Sưu Tập Mẫu Mới 2026 — Tone Đen Huyền Bí",
-    "category": "group",
-    "categoryName": "Bảng Mã Tổng Hợp",
-    "price": 150000,
-    "fabric": "100% Cotton 260GSM",
-    "color": "Đen",
-    "image": "/static/products/mau_moi_2.png",
-    "badge": "MẪU MỚI 2026",
-    "badgeColor": "orange",
-    "desc": "Tone Đen cá tính, họa tiết graphic thể thao sắc nét, che khuyết điểm tôn cơ bắp."
+// Danh sách sản phẩm lấy từ máy chủ (backend/app/data/catalog_individual.json)
+// => chỉ cần sửa 1 file JSON là web và API cùng cập nhật, không còn 2 danh sách lệch nhau.
+let PRODUCTS = [];
+
+async function loadProducts() {
+  try {
+    const res = await fetch('/api/products');
+    const data = await res.json();
+    PRODUCTS = (data.products || []).map(p => ({
+      id: p.id,
+      name: p.name,
+      category: p.category,
+      categoryName: p.category_name,
+      price: p.price,
+      fabric: p.fabric,
+      color: p.color,
+      image: p.image,
+      badge: p.badge,
+      badgeColor: p.badge_color,
+      desc: p.desc
+    }));
+  } catch (err) {
+    console.error('Không tải được danh sách sản phẩm:', err);
+    PRODUCTS = [];
   }
-];
+}
 
 let currentCategory = 'all';
 let currentSearch = '';
@@ -1058,10 +274,10 @@ function initPricingCalculator() {
 
   const PRICING_RULES = {
     1: { price: 180000, desc: "1 áo 150.000đ + 30.000đ tiền ship COD toàn quốc", benefit: "💡 Mua từ 2 áo để nhận FREESHIP!" },
-    2: { price: 299000, desc: "2 áo giá 299.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Tiết kiệm 61.000đ so với mua lẻ!" },
-    3: { price: 399000, desc: "3 áo giá 399.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Thêm áo thứ 3 chỉ tốn đúng 100k!" },
-    4: { price: 520000, desc: "4 áo giá 520.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Đồng giá sỉ 130k/áo từ cái thứ 4!" },
-    5: { price: 650000, desc: "5 áo giá 650.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Đồng giá sỉ 130k/áo + FREESHIP!" }
+    2: { price: 300000, desc: "2 áo giá 300.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Tiết kiệm 60.000đ so với mua lẻ!" },
+    3: { price: 400000, desc: "3 áo giá 400.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Thêm áo thứ 3 chỉ tốn đúng 100k!" },
+    4: { price: 530000, desc: "4 áo giá 530.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Từ áo thứ 4 chỉ thêm 130k/áo!" },
+    5: { price: 660000, desc: "5 áo giá 660.000đ — MIỄN PHÍ VẬN CHUYỂN TOÀN QUỐC", benefit: "🔥 Từ áo thứ 4 chỉ thêm 130k/áo + FREESHIP!" }
   };
 
   options.forEach(opt => {
@@ -1371,15 +587,16 @@ function calculateOrderTotals() {
     shippingFee = 30000;
     grandTotal = 180000;
   } else if (totalQty === 2) {
-    subtotal = 299000;
+    subtotal = 300000;
     shippingFee = 0;
-    grandTotal = 299000;
+    grandTotal = 300000;
   } else if (totalQty === 3) {
-    subtotal = 399000;
+    subtotal = 400000;
     shippingFee = 0;
-    grandTotal = 399000;
+    grandTotal = 400000;
   } else if (totalQty >= 4) {
-    subtotal = totalQty * 130000;
+    // Giống chatbot: combo 3 món 400k, từ món thứ 4 thêm 130k/món
+    subtotal = 400000 + (totalQty - 3) * 130000;
     shippingFee = 0;
     grandTotal = subtotal;
   }
@@ -1416,7 +633,7 @@ function renderCart() {
   } else if (totalQty === 3) {
     discountNote = "🎉 Bạn được FREESHIP toàn quốc! Combo 3 món siêu tiết kiệm!";
   } else if (totalQty >= 4) {
-    discountNote = `🎉 Đồng giá sỉ ${formatMoney(130000)}/món + FREESHIP toàn quốc!`;
+    discountNote = `🎉 Từ món thứ 4 chỉ thêm ${formatMoney(130000)}/món + FREESHIP toàn quốc!`;
   }
 
   // Check if all items currently share the same size
@@ -1673,6 +890,7 @@ async function submitQuickOrder(event) {
       image: i.image
     })),
     total_amount: grandTotal,
+    ad_source: getAdSource(),
     note: note
   };
 
@@ -1933,8 +1151,11 @@ async function submitCustomOrder(event) {
     size_ao: studioState.size,
     vi_tri_in: `${studioState.side === 'front' ? 'Mặt Trước' : 'Mặt Sau'} - ${studioState.placementName}`,
     ten_mau_in: studioState.artName,
-    anh_in_url: studioState.artUrl.startsWith('data:') ? '(Ảnh khách tải lên)' : studioState.artUrl,
+    anh_in_url: studioState.artUrl.startsWith('data:') ? '' : studioState.artUrl,
+    // Ảnh khách tự tải lên: gửi file gốc để xưởng in nhận được (máy chủ lưu và chuyển qua Telegram)
+    anh_in_base64: studioState.artUrl.startsWith('data:') ? studioState.artUrl : '',
     tong_tien: studioState.price,
+    ad_source: getAdSource(),
     ghi_chu: `[Mã CK: ${studioState.orderCode}] ${note}`
   };
 

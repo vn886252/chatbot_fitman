@@ -17,14 +17,10 @@ def test_system_prompt_policies():
 
 def test_system_prompt_size_rules():
     prompt = get_system_prompt()
-    # Khách hỏi 100kg
-    assert "100kg" in prompt
-    assert "DẠ CÓ Ạ" in prompt
-    assert "XL" in prompt
-    # Khách hỏi áo có size nào
     assert "S, M, L, XL" in prompt
     assert "55kg - 105kg" in prompt
-    assert "CẤM nói có size XXL" in prompt or "CẤM NÓI CÓ XXL" in prompt
+    assert "Không có XXL" in prompt
+    assert "XL" in prompt and "Dạ có ạ" in prompt
 
 def test_tinh_size_100kg_xl():
     res = tinh_size(100, None, "áo")
@@ -33,17 +29,42 @@ def test_tinh_size_100kg_xl():
 
 def test_system_prompt_availability_rule():
     prompt = get_system_prompt()
-    assert "QUYẾT ĐỊNH 3" in prompt
-    assert "LUÔN LUÔN LÀ CÒN HÀNG" in prompt
-    assert "TUYỆT ĐỐI CẤM GỌI TOOL `tim_anh_san_pham`" in prompt
-
+    assert "LUÔN CÒN HÀNG" in prompt
+    assert "KHÔNG gọi tim_anh_san_pham" in prompt
 
 
 def test_system_prompt_initial_two_models_rule():
     prompt = get_system_prompt()
-    assert "QUYẾT ĐỊNH 4" in prompt
-    assert "CHỈ GỬI ĐÚNG 2 ẢNH MÃ MỚI THÔI" in prompt
-    assert "còn mẫu nào nữa shop" in prompt or "thêm mẫu" in prompt
+    assert 'tim_anh_san_pham("mẫu mới")' in prompt
+    assert "còn mẫu nào nữa" in prompt
+
+
+def test_system_prompt_is_short_and_demands_brevity():
+    """Prompt phải ngắn và nhắc luật nhắn ngắn ở đầu và cuối."""
+    prompt = get_system_prompt()
+    assert len(prompt) < 6000
+    assert "TỐI ĐA 2 câu" in prompt
+    assert prompt.strip().splitlines()[-1].startswith("NHẮC LẠI") or "NHẮC LẠI" in prompt[-600:]
+
+
+def test_enforce_brevity_trims_long_reply():
+    from app.services.llm_service import enforce_brevity
+    long_reply = (
+        "Dạ áo bên em là cotton 100% 260GSM ạ. Form oversize rộng rãi tôn dáng. "
+        "Vải thấm hút mồ hôi cực tốt. Mặc đi tập hay đi chơi đều đẹp! "
+        "Anh cho em xin chiều cao cân nặng để chọn size nha?"
+    )
+    out = enforce_brevity(long_reply)
+    assert out == "Dạ áo bên em là cotton 100% 260GSM ạ. Anh cho em xin chiều cao cân nặng để chọn size nha?"
+
+
+def test_enforce_brevity_keeps_order_summary_and_price_list():
+    from app.services.llm_service import enforce_brevity
+    order = "Dạ em chốt đơn:\n1 áo 46 (L), 1 quần Q1 (L)\nTổng *300k* freeship. Em cảm ơn anh! 💪"
+    assert enforce_brevity(order) == order
+    price = "Dạ áo quần đồng giá ạ:\n1 món 180k (gồm ship)\n2 món 300k freeship\n3 món 400k freeship"
+    assert enforce_brevity(price) == price
+
 
 @pytest.mark.asyncio
 async def test_price_quote_split():
@@ -103,7 +124,7 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
             sender_id="test_customer_choice_1"
         )
         assert len(res["suggested_images"]) == 2
-        assert "Em gửi anh xem 2 mẫu mới nhất bên em nha" in res["reply_text"]
+        assert "Em gửi anh 2 mẫu mới nhất" in res["reply_text"]
 
 
 @pytest.mark.asyncio
@@ -140,3 +161,32 @@ async def test_ask_model_choice_does_not_attach_images_when_already_sent():
         assert len(res["suggested_images"]) == 0
         assert "Anh đã chọn được mẫu nào chưa ạ?" in res["reply_text"]
 
+
+
+def test_enforce_brevity_without_question_keeps_first_sentence():
+    from app.services.llm_service import enforce_brevity
+    out = enforce_brevity("Dạ vải cotton 260GSM ạ. Mặc rất mát. Form chuẩn đẹp.")
+    assert out == "Dạ vải cotton 260GSM ạ."
+
+
+@pytest.mark.parametrize("llm_text,user_msg", [
+    ("Dạ áo bên em là cotton 100% 260GSM thoáng mát ạ! 💪", "vải gì shop"),
+    ("Dạ bên em được kiểm tra hàng trước khi thanh toán nha anh.", "có được kiểm tra hàng không"),
+    ("Dạ em ghi nhận rồi ạ. Bên em giao toàn quốc nha. Ship 2-3 ngày ạ.", "ship bao lâu"),
+])
+@pytest.mark.asyncio
+async def test_every_reply_ends_with_question(llm_text, user_msg):
+    """Chủ shop yêu cầu: mọi tin nhắn của bot đều kết thúc bằng câu hỏi tương tác."""
+    from app.services.llm_service import generate_response
+    from unittest.mock import patch, MagicMock
+    mock_llm_response = {"choices": [{"message": {"role": "assistant", "content": llm_text}}]}
+    with patch("httpx.AsyncClient.post") as mock_post:
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = mock_llm_response
+        mock_post.return_value = mock_resp
+        res = await generate_response([], user_msg)
+    reply = res["reply_text"].strip()
+    assert "?" in reply.splitlines()[-1]
+    # Vẫn ngắn: tối đa 2 dòng / 2 câu
+    assert len(reply.splitlines()) <= 2

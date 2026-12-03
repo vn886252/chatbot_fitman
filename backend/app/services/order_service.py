@@ -10,13 +10,37 @@ from typing import Optional, Dict, Any, List
 logger = logging.getLogger(__name__)
 
 # File lưu đơn hàng tại backend/app/data/orders.json
-ORDERS_FILE = Path(__file__).parent.parent / "data" / "orders.json"
+from app.storage import data_file
+ORDERS_FILE = data_file("orders.json")
 ICT = timezone(timedelta(hours=7))
 
 
 def _get_ict_now() -> datetime:
     """Lấy thời gian hiện tại theo múi giờ Việt Nam (UTC+7)."""
     return datetime.now(timezone.utc).astimezone(ICT)
+
+
+_WEB_AD_FIELDS = (
+    "utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term",
+    "campaign_id", "adset_id", "ad_id", "fbclid", "landing_page", "first_seen"
+)
+
+
+def clean_web_ad_source(raw: dict) -> Optional[dict]:
+    """Làm sạch thông tin nguồn quảng cáo gửi từ website. Trả None nếu không phải khách từ quảng cáo."""
+    if not isinstance(raw, dict):
+        return None
+    src = {k: str(raw.get(k) or "").strip()[:200] for k in _WEB_AD_FIELDS if raw.get(k)}
+    if not (src.get("campaign_id") or src.get("ad_id") or src.get("utm_campaign") or src.get("fbclid")):
+        return None
+    src["channel"] = "website"
+    src["campaign"] = src.get("utm_campaign") or "Quảng cáo Facebook"
+    if src.get("utm_content"):
+        src["ad_name"] = src["utm_content"]
+    if src.get("utm_term"):
+        src["adset_name"] = src["utm_term"]
+    src.setdefault("post_id", "")
+    return src
 
 
 def save_order(order_data: dict) -> dict:
@@ -174,6 +198,7 @@ def save_order(order_data: dict) -> dict:
             if prof and (prof.get("ad_campaign_name") or prof.get("ad_id") or prof.get("ad_ref") or prof.get("ad_post_id") or prof.get("post_id")):
                 post_id = str(prof.get("ad_post_id") or prof.get("post_id") or "").strip()
                 ad_source = {
+                    "channel": "messenger",
                     "campaign": prof.get("ad_campaign_name") or "Quảng cáo Facebook",
                     "post_id": post_id,
                     "ad_id": prof.get("ad_id", ""),
@@ -182,6 +207,10 @@ def save_order(order_data: dict) -> dict:
                 }
         except Exception:
             pass
+
+    # Đơn đặt trên website: nguồn quảng cáo do trình duyệt ghi lại từ link quảng cáo (UTM)
+    if not ad_source and isinstance(order_data.get("ad_source"), dict):
+        ad_source = clean_web_ad_source(order_data["ad_source"])
 
     order = {
         "id": order_id,
@@ -203,6 +232,11 @@ def save_order(order_data: dict) -> dict:
     }
     if ad_source:
         order["ad_source"] = ad_source
+    # Giữ lại thông tin đơn in áo tự thiết kế (màu, size, vị trí in, ảnh in)
+    if order_data.get("loai_don"):
+        order["loai_don"] = order_data["loai_don"]
+    if order_data.get("custom_details"):
+        order["custom_details"] = order_data["custom_details"]
 
     orders.append(order)
 

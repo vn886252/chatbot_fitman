@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Quản lý quảng cáo FITMAN</title>
+  <link rel="icon" type="image/png" href="/static/brand/logo_icon.png" />
+  <style>
+    :root {
+      --bg: #f6f6f4; --card: #ffffff; --text: #1a1a1a; --sub: #6b6b6b; --line: #e6e4df;
+      --primary: #ff7a1a; --ok: #12805c; --ok-bg: #e7f6ef; --off: #8a8a8a; --off-bg: #efefef;
+      --danger: #b42318; --danger-bg: #fdecea;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121212; --card: #1c1c1c; --text: #f1f1f1; --sub: #a3a3a3; --line: #2c2c2c;
+        --ok: #4ad19a; --ok-bg: #12352a; --off: #9a9a9a; --off-bg: #2a2a2a; --danger: #ff8a80; --danger-bg: #3a1c1a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+    header h1 { font-size: 17px; margin: 0; }
+    header h1 span { color: var(--primary); }
+    main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, input, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 8px 12px; }
+    button { cursor: pointer; }
+    button.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    button:disabled { opacity: .5; cursor: default; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0; }
+    .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .tile .label { font-size: 12px; color: var(--sub); }
+    .tile .value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .tile .hint { font-size: 12px; color: var(--sub); margin-top: 2px; }
+    h2 { font-size: 15px; margin: 22px 0 10px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+    .camp { border-top: 1px solid var(--line); padding: 12px 14px; }
+    .camp:first-child { border-top: 0; }
+    .camp-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; }
+    .camp-name { font-weight: 600; }
+    .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; margin-left: 6px; font-weight: 600; }
+    .pill.on { background: var(--ok-bg); color: var(--ok); }
+    .pill.off { background: var(--off-bg); color: var(--off); }
+    .metrics { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--sub); margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .metrics b { color: var(--text); }
+    .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }
+    .actions input { width: 130px; }
+    .adsets { margin-top: 10px; padding-left: 12px; border-left: 3px solid var(--line); }
+    .adsets .camp { padding: 10px 0 10px 4px; }
+    .msg { padding: 10px 12px; border-radius: 8px; margin: 10px 0; font-size: 14px; display: none; }
+    .msg.err { display: block; background: var(--danger-bg); color: var(--danger); }
+    .msg.ok { display: block; background: var(--ok-bg); color: var(--ok); }
+    .login { max-width: 360px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+    .login h1 { font-size: 18px; margin: 0 0 14px; }
+    .login input { width: 100%; margin-bottom: 10px; }
+    .login button { width: 100%; }
+    .muted { color: var(--sub); font-size: 13px; }
+    .hidden { display: none !important; }
+    .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 9px 12px; border-top: 1px solid var(--line); white-space: nowrap; }
+    th { border-top: 0; color: var(--sub); font-weight: 600; font-size: 12px; }
+    td.num, th.num { text-align: right; }
+    td.name { white-space: normal; min-width: 180px; }
+    .good { color: var(--ok); font-weight: 700; }
+    .bad { color: var(--danger); font-weight: 700; }
+    .tag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--off-bg); color: var(--sub); }
+    code.box { display: block; background: var(--off-bg); padding: 10px 12px; border-radius: 8px; font-size: 12px; word-break: break-all; margin: 8px 0; }
+  </style>
+</head>
+<body>
+  <!-- Đăng nhập -->
+  <div id="loginView" class="login">
+    <h1>Quản lý quảng cáo <span style="color:var(--primary)">FITMAN</span></h1>
+    <form id="loginForm">
+      <input id="pwInput" type="password" placeholder="Mật khẩu quản trị" autocomplete="current-password" required />
+      <button class="primary" type="submit">Vào trang</button>
+    </form>
+    <div id="loginMsg" class="msg"></div>
+    <p class="muted">Mật khẩu là ADMIN_PASSWORD trong file .env (hoặc trên Render).</p>
+  </div>
+
+  <!-- Trang chính -->
+  <div id="appView" class="hidden">
+    <header>
+      <h1>Quảng cáo <span>FITMAN</span> <span id="accName" class="muted" style="color:var(--sub);font-weight:400"></span></h1>
+      <div class="row">
+        <select id="presetSelect" aria-label="Khoảng thời gian">
+          <option value="today">Hôm nay</option>
+          <option value="yesterday">Hôm qua</option>
+          <option value="last_7d">7 ngày qua</option>
+          <option value="this_month">Tháng này</option>
+          <option value="last_30d">30 ngày qua</option>
+        </select>
+        <button id="refreshBtn">Làm mới</button>
+        <button id="logoutBtn">Thoát</button>
+      </div>
+    </header>
+    <main>
+      <div id="mainMsg" class="msg"></div>
+
+      <div class="tiles">
+        <div class="tile"><div class="label">Đã chi</div><div class="value" id="tSpend">–</div></div>
+        <div class="tile"><div class="label">Tin nhắn mới</div><div class="value" id="tMsgs">–</div><div class="hint" id="tCpm"></div></div>
+        <div class="tile"><div class="label">Hiển thị</div><div class="value" id="tImpr">–</div><div class="hint" id="tReach"></div></div>
+        <div class="tile"><div class="label">Lượt click</div><div class="value" id="tClicks">–</div><div class="hint" id="tCtr"></div></div>
+      </div>
+
+      <h2>Hiệu quả so với đơn hàng thật</h2>
+      <div class="row" style="margin-bottom:8px">
+        <select id="perfSelect" aria-label="Kỳ báo cáo">
+          <option value="today">Hôm nay</option>
+          <option value="week" selected>7 ngày</option>
+          <option value="month">Tháng này</option>
+        </select>
+        <button id="syncBtn">Đồng bộ chi phí từ Facebook</button>
+      </div>
+      <div class="tiles" style="margin-top:0">
+        <div class="tile"><div class="label">Đơn từ quảng cáo</div><div class="value" id="pAdOrders">–</div><div class="hint" id="pAllOrders"></div></div>
+        <div class="tile"><div class="label">Doanh thu từ quảng cáo</div><div class="value" id="pAdRev">–</div></div>
+        <div class="tile"><div class="label">Chi phí / đơn</div><div class="value" id="pCpa">–</div></div>
+        <div class="tile"><div class="label">ROAS</div><div class="value" id="pRoas">–</div><div class="hint">Doanh thu ads ÷ chi phí ads</div></div>
+      </div>
+
+      <h2>Theo từng chiến dịch</h2>
+      <div class="table-wrap"><table id="campTable"></table></div>
+
+      <h2>Theo từng quảng cáo</h2>
+      <div class="table-wrap"><table id="adTable"></table></div>
+
+      <h2>Đơn hàng đến từ quảng cáo</h2>
+      <div class="table-wrap"><table id="orderTable"></table></div>
+      <div class="row" style="margin-top:10px">
+        <button id="copyReportBtn">Sao chép báo cáo (gửi cho Claude phân tích)</button>
+      </div>
+
+      <h2>Cài tham số URL cho quảng cáo dẫn về web</h2>
+      <p class="muted">Để biết đơn trên website đến từ quảng cáo nào, dán dòng dưới vào ô <b>Tham số URL</b> (URL parameters) của từng quảng cáo trong Trình quản lý quảng cáo. Quảng cáo tin nhắn Messenger thì không cần, hệ thống tự nhận.</p>
+      <code class="box" id="urlParams">utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign={{campaign.name}}&amp;utm_term={{adset.name}}&amp;utm_content={{ad.name}}&amp;fm_cid={{campaign.id}}&amp;fm_asid={{adset.id}}&amp;fm_aid={{ad.id}}</code>
+      <button id="copyParamsBtn">Sao chép tham số</button>
+
+      <h2>Chiến dịch</h2>
+      <div id="campList" class="card"><div class="camp muted">Đang tải…</div></div>
+      <p class="muted">Bật/tắt và đổi ngân sách có hiệu lực ngay trên Facebook. Nếu chiến dịch không hiện ngân sách, ngân sách nằm ở nhóm quảng cáo (bấm "Nhóm quảng cáo").</p>
+    </main>
+  </div>
+
+<script>
+const API = '/api/admin/ads';
+const PW_KEY = 'fitman_admin_pw';
+let password = '';
+try { password = sessionStorage.getItem(PW_KEY) || ''; } catch (e) {}
+
+const $ = id => document.getElementById(id);
+const money = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') + 'đ' : '–';
+const num = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '–';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Password': password, ...(opts.headers || {}) }
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) {
+    const err = new Error(data.detail || `Lỗi ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function showMsg(el, text, kind) {
+  el.textContent = text;
+  el.className = 'msg ' + (kind || 'err');
+  if (kind === 'ok') setTimeout(() => { el.className = 'msg'; }, 4000);
+}
+
+async function login(pw) {
+  password = pw;
+  try {
+    const st = await api('/status');
+    try { sessionStorage.setItem(PW_KEY, pw); } catch (e) {}
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+    if (!st.configured) {
+      showMsg($('mainMsg'), 'Chưa kết nối tài khoản quảng cáo. Thêm FB_AD_ACCOUNT_ID và FB_ADS_ACCESS_TOKEN vào .env rồi khởi động lại máy chủ.');
+      $('campList').innerHTML = '<div class="camp muted">Chưa kết nối tài khoản quảng cáo.</div>';
+      loadPerformance();
+      return;
+    }
+    loadAll();
+  } catch (e) {
+    try { sessionStorage.removeItem(PW_KEY); } catch (_) {}
+    $('loginView').classList.remove('hidden');
+    $('appView').classList.add('hidden');
+    showMsg($('loginMsg'), e.message);
+  }
+}
+
+async function loadOverview() {
+  const preset = $('presetSelect').value;
+  const d = await api('/overview?date_preset=' + preset);
+  const i = d.insights;
+  $('accName').textContent = d.account.name ? '· ' + d.account.name : '';
+  $('tSpend').textContent = money(i.spend);
+  $('tMsgs').textContent = num(i.messages);
+  $('tCpm').textContent = i.messages ? money(i.cost_per_message) + ' / tin nhắn' : '';
+  $('tImpr').textContent = num(i.impressions);
+  $('tReach').textContent = num(i.reach) + ' người';
+  $('tClicks').textContent = num(i.clicks);
+  $('tCtr').textContent = 'CTR ' + i.ctr + '%';
+}
+
+function statusPill(s) {
+  const on = s === 'ACTIVE';
+  const label = { ACTIVE: 'Đang chạy', PAUSED: 'Tạm dừng', CAMPAIGN_PAUSED: 'Chiến dịch dừng', ADSET_PAUSED: 'Nhóm dừng', IN_PROCESS: 'Đang xử lý', WITH_ISSUES: 'Có lỗi', ARCHIVED: 'Lưu trữ', DELETED: 'Đã xoá' }[s] || s;
+  return `<span class="pill ${on ? 'on' : 'off'}">${esc(label)}</span>`;
+}
+
+function objectRow(o, isCampaign) {
+  const i = o.insights;
+  const budget = o.daily_budget ? money(o.daily_budget) + '/ngày' : (o.lifetime_budget ? money(o.lifetime_budget) + ' trọn đời' : 'không đặt ở đây');
+  const toggleLabel = o.status === 'ACTIVE' ? 'Tạm dừng' : 'Bật lại';
+  const nextStatus = o.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE';
+  return `
+    <div class="camp" data-id="${esc(o.id)}">
+      <div class="camp-head">
+        <div><span class="camp-name">${esc(o.name)}</span>${statusPill(o.effective_status || o.status)}</div>
+        <div class="muted">Ngân sách: <b>${budget}</b></div>
+      </div>
+      <div class="metrics">
+        <span>Chi <b>${money(i.spend)}</b></span>
+        <span>Tin nhắn <b>${num(i.messages)}</b>${i.messages ? ` (${money(i.cost_per_message)}/tin)` : ''}</span>
+        <span>Hiển thị <b>${num(i.impressions)}</b></span>
+        <span>Click <b>${num(i.clicks)}</b></span>
+        <span>CTR <b>${i.ctr}%</b></span>
+      </div>
+      <div class="actions">
+        <button data-act="toggle" data-id="${esc(o.id)}" data-next="${nextStatus}" data-name="${esc(o.name)}">${toggleLabel}</button>
+        ${o.daily_budget ? `<input type="number" min="20000" step="10000" value="${o.daily_budget}" aria-label="Ngân sách mới" id="b_${esc(o.id)}" />
+        <button data-act="budget" data-id="${esc(o.id)}" data-name="${esc(o.name)}">Đổi ngân sách</button>` : ''}
+        ${isCampaign ? `<button data-act="adsets" data-id="${esc(o.id)}">Nhóm quảng cáo</button>` : ''}
+      </div>
+      ${isCampaign ? `<div class="adsets hidden" id="as_${esc(o.id)}"></div>` : ''}
+    </div>`;
+}
+
+async function loadCampaigns() {
+  const preset = $('presetSelect').value;
+  const d = await api('/campaigns?date_preset=' + preset);
+  const list = d.campaigns || [];
+  $('campList').innerHTML = list.length ? list.map(c => objectRow(c, true)).join('') : '<div class="camp muted">Chưa có chiến dịch nào.</div>';
+}
+
+async function loadAdsets(campaignId) {
+  const box = $('as_' + campaignId);
+  if (!box) return;
+  if (!box.classList.contains('hidden') && box.dataset.loaded) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  box.innerHTML = '<div class="muted">Đang tải…</div>';
+  try {
+    const d = await api(`/campaigns/${campaignId}/adsets?date_preset=` + $('presetSelect').value);
+    box.innerHTML = (d.adsets || []).map(a => objectRow(a, false)).join('') || '<div class="muted">Không có nhóm quảng cáo.</div>';
+    box.dataset.loaded = '1';
+  } catch (e) { box.innerHTML = `<div class="msg err">${esc(e.message)}</div>`; }
+}
+
+let lastAttribution = null;
+
+const ratio = v => (v || v === 0) ? v + 'x' : '–';
+function roasCell(v) {
+  if (v === null || v === undefined) return '<td class="num">–</td>';
+  const cls = v >= 3 ? 'good' : (v < 1.5 ? 'bad' : '');
+  return `<td class="num ${cls}">${v}x</td>`;
+}
+const channelTag = c => `<span class="tag">${c === 'website' ? 'Web' : 'Messenger'}</span>`;
+
+function renderRows(table, head, rows, emptyText) {
+  table.innerHTML = `<thead><tr>${head}</tr></thead><tbody>${rows || `<tr><td colspan="9" class="muted">${emptyText}</td></tr>`}</tbody>`;
+}
+
+async function loadPerformance() {
+  try {
+    const d = await api('/attribution?period=' + $('perfSelect').value);
+    lastAttribution = d;
+    const t = d.totals;
+    $('pAdOrders').textContent = num(t.ad_orders);
+    $('pAllOrders').textContent = `trên ${num(t.orders)} đơn tổng`;
+    $('pAdRev').textContent = money(t.ad_revenue);
+    $('pCpa').textContent = t.cpa ? money(t.cpa) : '–';
+    $('pRoas').textContent = ratio(t.roas);
+    if (d.meta_error) showMsg($('mainMsg'), 'Chưa lấy được chi phí từ Facebook: ' + d.meta_error);
+
+    const head = '<th>Tên</th><th class="num">Chi phí</th><th class="num">Tin nhắn</th><th class="num">Đơn</th><th class="num">Tỉ lệ chốt</th><th class="num">Doanh thu</th><th class="num">Chi phí/đơn</th><th class="num">ROAS</th>';
+    const row = r => `<tr>
+        <td class="name">${esc(r.ad_name !== undefined ? r.ad_name : r.campaign_name)}${r.ad_name !== undefined && r.campaign_name ? `<div class="muted">${esc(r.campaign_name)}</div>` : ''}</td>
+        <td class="num">${money(r.spend)}</td>
+        <td class="num">${num(r.messages)}</td>
+        <td class="num">${num(r.orders)}</td>
+        <td class="num">${r.close_rate === null ? '–' : r.close_rate + '%'}</td>
+        <td class="num">${money(r.revenue)}</td>
+        <td class="num">${r.cpa ? money(r.cpa) : '–'}</td>
+        ${roasCell(r.roas)}
+      </tr>`;
+    renderRows($('campTable'), head, d.campaigns.map(c => row({ ...c, ad_name: undefined })).join(''), 'Chưa có dữ liệu chiến dịch trong kỳ này.');
+    renderRows($('adTable'), head, d.ads.map(row).join(''), 'Chưa có dữ liệu quảng cáo trong kỳ này.');
+    renderRows($('orderTable'),
+      '<th>Thời gian</th><th>Khách</th><th class="num">Tiền</th><th>Kênh</th><th>Chiến dịch / quảng cáo</th>',
+      d.orders.map(o => `<tr>
+        <td>${esc(o.created_at || o.date)}</td>
+        <td class="name">${esc(o.customer)}<div class="muted">${esc(o.phone)}</div></td>
+        <td class="num">${money(o.amount)}</td>
+        <td>${channelTag(o.channel)}</td>
+        <td class="name">${esc(o.campaign_name)}${o.ad_name ? `<div class="muted">${esc(o.ad_name)}</div>` : ''}</td>
+      </tr>`).join(''), 'Chưa có đơn nào từ quảng cáo trong kỳ này.');
+  } catch (e) { showMsg($('mainMsg'), e.message); }
+}
+
+function buildReportText(d) {
+  const lines = [];
+  const t = d.totals;
+  lines.push(`BÁO CÁO QUẢNG CÁO FITMAN ${d.start_date} → ${d.end_date}`);
+  lines.push(`Tổng: ${t.orders} đơn, ${money(t.revenue)}. Từ ads: ${t.ad_orders} đơn, ${money(t.ad_revenue)}. Chi ads: ${money(t.ad_spend)}. CPA: ${t.cpa ? money(t.cpa) : '–'}. ROAS: ${ratio(t.roas)}.`);
+  lines.push('');
+  lines.push('THEO CHIẾN DỊCH (tên | chi | tin nhắn | đơn | doanh thu | CPA | ROAS):');
+  d.campaigns.forEach(c => lines.push(`- ${c.campaign_name} | ${money(c.spend)} | ${c.messages} | ${c.orders} | ${money(c.revenue)} | ${c.cpa ? money(c.cpa) : '–'} | ${ratio(c.roas)}`));
+  lines.push('');
+  lines.push('THEO QUẢNG CÁO (tên | chiến dịch | chi | tin nhắn | đơn | doanh thu | CPA | ROAS):');
+  d.ads.forEach(a => lines.push(`- ${a.ad_name} | ${a.campaign_name} | ${money(a.spend)} | ${a.messages} | ${a.orders} | ${money(a.revenue)} | ${a.cpa ? money(a.cpa) : '–'} | ${ratio(a.roas)}`));
+  return lines.join('\n');
+}
+
+async function copyText(text, btn) {
+  try {
+    await navigator.clipboard.writeText(text);
+    const old = btn.textContent; btn.textContent = 'Đã sao chép ✓';
+    setTimeout(() => { btn.textContent = old; }, 2000);
+  } catch (e) { showMsg($('mainMsg'), 'Trình duyệt không cho sao chép, anh bôi đen và copy thủ công nhé.'); }
+}
+
+async function loadAll() {
+  $('campList').innerHTML = '<div class="camp muted">Đang tải…</div>';
+  try {
+    await Promise.all([loadOverview(), loadCampaigns()]);
+  } catch (e) {
+    showMsg($('mainMsg'), e.message);
+    $('campList').innerHTML = '<div class="camp muted">Không tải được chiến dịch.</div>';
+  }
+  loadPerformance();
+}
+
+document.addEventListener('click', async ev => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.dataset.id;
+  if (btn.dataset.act === 'adsets') return loadAdsets(id);
+  if (btn.dataset.act === 'toggle') {
+    const next = btn.dataset.next;
+    if (!confirm(`${next === 'PAUSED' ? 'Tạm dừng' : 'Bật lại'} "${btn.dataset.name}"?`)) return;
+    btn.disabled = true;
+    try {
+      await api(`/objects/${id}/status`, { method: 'POST', body: JSON.stringify({ status: next }) });
+      showMsg($('mainMsg'), 'Đã cập nhật trạng thái.', 'ok');
+      loadAll();
+    } catch (e) { showMsg($('mainMsg'), e.message); btn.disabled = false; }
+  }
+  if (btn.dataset.act === 'budget') {
+    const input = $('b_' + id);
+    const value = parseInt(input && input.value, 10);
+    if (!value) return;
+    if (!confirm(`Đổi ngân sách "${btn.dataset.name}" thành ${money(value)}/ngày?`)) return;
+    btn.disabled = true;
+    try {
+      await api(`/objects/${id}/budget`, { method: 'POST', body: JSON.stringify({ daily_budget: value }) });
+      showMsg($('mainMsg'), 'Đã đổi ngân sách.', 'ok');
+      loadAll();
+    } catch (e) { showMsg($('mainMsg'), e.message); btn.disabled = false; }
+  }
+});
+
+$('loginForm').addEventListener('submit', ev => { ev.preventDefault(); login($('pwInput').value); });
+$('refreshBtn').addEventListener('click', loadAll);
+$('presetSelect').addEventListener('change', loadAll);
+$('perfSelect').addEventListener('change', loadPerformance);
+$('logoutBtn').addEventListener('click', () => {
+  try { sessionStorage.removeItem(PW_KEY); } catch (e) {}
+  location.reload();
+});
+$('copyReportBtn').addEventListener('click', () => {
+  if (lastAttribution) copyText(buildReportText(lastAttribution), $('copyReportBtn'));
+});
+$('copyParamsBtn').addEventListener('click', () => copyText($('urlParams').textContent, $('copyParamsBtn')));
+$('syncBtn').addEventListener('click', async () => {
+  $('syncBtn').disabled = true;
+  try {
+    await api('/sync-spend?days=31', { method: 'POST' });
+    showMsg($('mainMsg'), 'Đã đồng bộ chi phí 31 ngày gần nhất.', 'ok');
+    loadPerformance();
+  } catch (e) { showMsg($('mainMsg'), e.message); }
+  $('syncBtn').disabled = false;
+});
+
+if (password) login(password);
+</script>
+</body>
+</html>

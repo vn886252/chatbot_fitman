@@ -48,7 +48,9 @@ async def test_send_image_message_remote_url():
 
 
 @pytest.mark.asyncio
-async def test_send_image_grid():
+async def test_send_image_grid(monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "FB_PAGE_ACCESS_TOKEN", settings.FB_PAGE_ACCESS_TOKEN or "test-token")
     from app.services.facebook_service import send_image_grid
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_resp = MagicMock()
@@ -71,7 +73,9 @@ async def test_send_image_grid():
 
 
 @pytest.mark.asyncio
-async def test_send_image_grid_fallback_attachments():
+async def test_send_image_grid_fallback_attachments(monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "FB_PAGE_ACCESS_TOKEN", settings.FB_PAGE_ACCESS_TOKEN or "test-token")
     from app.services.facebook_service import send_image_grid
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         # Lần 1: image_grid thất bại (ví dụ 400)

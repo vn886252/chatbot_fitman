@@ -7,7 +7,8 @@ from typing import Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
-CUSTOMERS_FILE = Path(__file__).parent.parent / "data" / "customers.json"
+from app.storage import data_file
+CUSTOMERS_FILE = data_file("customers.json")
 
 
 def _load_customers() -> Dict[str, Dict[str, Any]]:

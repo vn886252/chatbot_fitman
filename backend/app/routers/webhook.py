@@ -4,6 +4,7 @@ import logging
 from collections import defaultdict, OrderedDict
 from fastapi import APIRouter, Request, Response
 from app.config import settings
+from app.storage import data_file, read_json, write_json
 from app.services.llm_service import generate_response
 from app.services.facebook_service import send_text_message, send_image_message, send_image_grid, get_customer_name
 from app.services.handover_service import (
@@ -22,8 +23,17 @@ router = APIRouter()
 
 # Lưu lịch sử hội thoại theo từng user (sender_id)
 # Tối đa 20 messages để tránh context quá dài
-_conversation_history: dict[str, list] = defaultdict(list)
+# Lịch sử được lưu xuống file (DATA_DIR/conversations.json) để không mất khi server khởi động lại
 MAX_HISTORY = 20
+_CONVERSATIONS_FILE = data_file("conversations.json")
+_conversation_history: dict[str, list] = defaultdict(list, read_json(_CONVERSATIONS_FILE, {}))
+
+
+def _persist_history() -> None:
+    try:
+        write_json(_CONVERSATIONS_FILE, {k: v[-MAX_HISTORY:] for k, v in _conversation_history.items() if v})
+    except Exception as e:
+        logger.warning(f"Could not persist conversation history: {e}")
 
 # 1. Chống Facebook Webhook retry lặp lại cùng một message ID (mid)
 _processed_mids: OrderedDict[str, float] = OrderedDict()
@@ -312,18 +322,7 @@ async def handle_webhook(request: Request):
                                 )
 
                                 # Phản hồi nhẹ nhàng giữ chân khách trên Facebook Messenger
-                                if user_text:
-                                    image_reply = (
-                                        "Dạ shop đã nhận được ảnh mẫu của anh/chị rồi ạ! "
-                                        "Em đã báo nhân viên vào kiểm tra mẫu ngay cho mình trong ít phút nhé ạ! 💪\n\n"
-                                        "Anh/chị có thể nhắn thêm chiều cao + cân nặng để shop hỗ trợ tư vấn size luôn nha!"
-                                    )
-                                else:
-                                    image_reply = (
-                                        "Dạ shop đã nhận được ảnh mẫu của anh/chị rồi ạ! "
-                                        "Anh/chị đợi nhân viên shop kiểm tra kho và phản hồi lại ngay trong ít phút nhé ạ! 💪\n\n"
-                                        "(Hoặc anh/chị có thể nhắn trước chiều cao + cân nặng để shop chọn size luôn nha)"
-                                    )
+                                image_reply = "Dạ em nhận được ảnh mẫu rồi, nhân viên kiểm tra ngay ạ! Anh cho em xin chiều cao cân nặng để chọn size nha? 💪"
 
                                 await send_text_message(sender_id, image_reply)
                                 history_entry = f"[Khách gửi ảnh mẫu]{f': {user_text}' if user_text else ''}"
@@ -346,7 +345,7 @@ async def handle_webhook(request: Request):
                                 )
 
                                 # Phản hồi nhẹ nhàng cho khách rồi dừng tự động
-                                handoff_reply = "Dạ em đã thông báo cho nhân viên shop rồi ạ! Anh/chị đợi nhân viên vào hỗ trợ mình trong giây lát nha! 💪"
+                                handoff_reply = "Dạ em báo nhân viên vào ngay, anh đợi em chút được không ạ? 💪"
                                 await send_text_message(sender_id, handoff_reply)
                                 _conversation_history[sender_id].append({"role": "user", "content": user_text})
                                 _conversation_history[sender_id].append({"role": "assistant", "content": handoff_reply})
@@ -394,7 +393,7 @@ async def handle_webhook(request: Request):
                             # Gửi câu trả lời văn bản đầu tiên
                             if reply_text:
                                 # Nếu là câu thông báo bận/lỗi hệ thống, áp dụng rate-limit để không spam khách
-                                if "Hiện tại hệ thống đang bận" in reply_text:
+                                if "hệ thống đang bận" in reply_text.lower():
                                     if not should_suppress_error(sender_id):
                                         await send_text_message(sender_id, reply_text)
                                     else:
@@ -429,10 +428,11 @@ async def handle_webhook(request: Request):
                             if not should_suppress_error(sender_id):
                                 await send_text_message(
                                     sender_id,
-                                    "Dạ em chào anh! Hiện tại hệ thống đang bận một chút, anh vui lòng nhắn lại sau ít phút nhé ạ."
+                                    "Dạ hệ thống đang bận chút, anh nhắn lại em sau ít phút nha!"
                                 )
                             else:
                                 logger.warning(f"[Webhook] Suppressed repeated exception error message for {sender_id}.")
 
+        _persist_history()
         return {"status": "EVENT_RECEIVED"}
     return {"status": "NOT_A_PAGE_EVENT"}

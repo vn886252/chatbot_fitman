@@ -54,6 +54,84 @@ def chuan_hoa_ma_quan(text: str) -> str:
     return pattern.sub(replace_match, text)
 
 
+_MA_QUAN_HOP_LE = {"1", "2", "3", "4", "6", "7"}
+_TU_AO = {"áo", "ao", "mẫu", "mau", "mã", "ma", "aó"}
+_TU_QUAN = {"quần", "quan", "short", "đùi", "dui", "qd", "quần đùi"}
+# Các từ nối được phép nằm giữa danh sách mã ("áo 1, 6 và 15")
+_TU_NOI = {"và", "va", "với", "voi", "số", "so", "thêm", "them", "+", "&", ",", "-", "/", "lấy", "lay", "lun", "luôn"}
+
+
+def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
+    """
+    Đọc chính xác các mã khách chọn trong tin nhắn — KHÔNG để AI tự đếm (AI hay đếm sai).
+    Ví dụ:
+      "mẫu 1 6 quần 4"          -> áo 1, áo 6, quần Q4  = 3 món
+      "lấy áo 30 31 quần 124"   -> áo 30, áo 31, Q1, Q2, Q4 = 5 món
+      "áo W1, B2 và q6"         -> áo W1, áo B2, quần Q6 = 3 món
+      "mẫu 1 mẫu 6 quần mẫu 4"  -> áo 1, áo 6, quần Q4  = 3 món
+    Số đứng một mình không có chữ "áo/mẫu/quần" phía trước thì bỏ qua (có thể là cân nặng, số lượng...).
+    """
+    result: Dict[str, Any] = {"ao": [], "quan": [], "so_luong": 0}
+    if not text:
+        return result
+    low = text.lower()
+    # Bỏ các cụm số đo / tiền / SĐT để không đọc nhầm thành mã
+    low = re.sub(r"\d+(?:[.,]\d+)?\s*(?:kg|kí|ký|ki|cân|can|cm|m\d*|k|tr|đ|d|nghìn|ngàn|lít)\b", " ", low)
+    low = re.sub(r"\b1m\d{1,2}\b", " ", low)
+    low = re.sub(r"\b0\d{8,10}\b", " ", low)
+    tokens = re.findall(r"[a-zà-ỹđ]+\d*|\d+|[,+&/-]", low)
+
+    def add(lst: List[str], code: str) -> None:
+        if code not in lst:
+            lst.append(code)
+
+    mode: Optional[str] = None
+    just_said_quan = False  # "quần mẫu 4" = quần Q4, không phải áo 4
+    for tok in tokens:
+        if tok in _TU_QUAN:
+            mode = "quan"
+            just_said_quan = True
+            continue
+        if tok in _TU_AO:
+            if not (just_said_quan and tok not in {"áo", "ao", "aó"}):
+                mode = "ao"
+            just_said_quan = False
+            continue
+        just_said_quan = False
+        m_q = re.fullmatch(r"q([1-7])", tok)
+        if m_q:
+            if m_q.group(1) in _MA_QUAN_HOP_LE:
+                add(result["quan"], f"Q{m_q.group(1)}")
+            mode = "quan"
+            continue
+        if re.fullmatch(r"(?:w|r|b|m)\d{1,2}|yl\d{1,2}", tok):
+            add(result["ao"], tok.upper())
+            mode = "ao"
+            continue
+        if tok.isdigit():
+            if mode == "quan":
+                if all(ch in _MA_QUAN_HOP_LE for ch in tok) and 1 <= len(tok) <= 4:
+                    for ch in tok:
+                        add(result["quan"], f"Q{ch}")
+            elif mode == "ao":
+                if 1 <= int(tok) <= 99 and len(tok) <= 2:
+                    add(result["ao"], str(int(tok)))
+            continue
+        if tok in _TU_NOI:
+            continue
+        # Gặp từ khác (ví dụ "size", "nặng", "giao") thì kết thúc danh sách mã
+        mode = None
+
+    result["so_luong"] = len(result["ao"]) + len(result["quan"])
+    return result
+
+
+def mo_ta_ma_chon(chon: Dict[str, Any]) -> str:
+    """{'ao': ['1','6'], 'quan': ['Q4']} -> 'áo 1, áo 6, quần Q4'"""
+    parts = [f"áo {c}" for c in chon.get("ao", [])] + [f"quần {c}" for c in chon.get("quan", [])]
+    return ", ".join(parts)
+
+
 def tim_anh_san_pham(ma_san_pham_hoac_tu_khoa: str) -> Dict[str, Any]:
     """
     Tìm danh sách ảnh sản phẩm hoặc bảng size dựa trên mã sản phẩm hoặc từ khóa tìm kiếm.
@@ -358,13 +436,13 @@ def tinh_gia(so_luong: int) -> dict:
         freeship = False
         tong_tien = 180000
         chi_tiet = "1 món: 150.000đ + 30.000đ phí ship = 180.000đ"
-        upsell_hint = "Khách chọn 1 món (180k gồm 30k ship). BẮT BUỘC BẠN PHẢI GỢI Ý (UPSELL): Anh lấy thêm 1 món nữa (nếu chọn áo thì gợi ý quần đùi gym) thành combo 2 món chỉ 300k được FREESHIP luôn ạ, bù thêm có 120k là có thêm 1 món mà không tốn 30k tiền ship!"
+        upsell_hint = "Gợi ý 1 câu ngắn: thêm 1 món chỉ 120k nữa là combo 2 món 300k freeship."
     elif so_luong == 2:
         phi_ship = 0
         freeship = True
         tong_tien = 300000
         chi_tiet = "2 món: 300.000đ (Freeship)"
-        upsell_hint = "Khách chọn 2 món (300k freeship). BẮT BUỘC BẠN PHẢI GỢI Ý (UPSELL CỰC HỜI): Combo 3 món của shop là 400k freeship, nghĩa là CHỈ CẦN THÊM ĐÚNG 100K là có thêm món thứ 3 (nếu khách mua 2 quần thì offer thêm 1 áo chỉ thêm 100k, nếu mua 2 áo thì offer thêm 1 quần chỉ thêm 100k) cực kỳ hời!"
+        upsell_hint = "Gợi ý 1 câu ngắn: thêm 1 món chỉ 100k nữa là combo 3 món 400k freeship."
     elif so_luong == 3:
         phi_ship = 0
         freeship = True
@@ -422,9 +500,7 @@ def goi_y_upsell(so_luong: int, danh_sach_mon: Optional[Union[List[str], str]] =
 
     if so_luong == 1:
         loi_khuyen = (
-            f"Dạ {loai_hien_tai} của anh là 180k (đã gồm 30k ship) ạ. "
-            f"Shop em đang có ưu đãi combo 2 món chỉ 300k là được FREESHIP luôn ạ, tính ra bù thêm có 120k là anh có thêm 1 {loai_goi_y} "
-            f"mặc phối trọn bộ tập cực đẹp mà lại không tốn 30k tiền ship! Anh có muốn chọn thêm 1 mẫu nữa để được freeship không em gửi ảnh anh xem nha? 🔥"
+            f"Dạ 180k đã gồm ship ạ, anh thêm 1 {loai_goi_y} chỉ 120k nữa là 300k freeship, anh lấy thêm không? 🔥"
         )
         return {
             "so_luong_hien_tai": 1,
@@ -436,9 +512,7 @@ def goi_y_upsell(so_luong: int, danh_sach_mon: Optional[Union[List[str], str]] =
         }
     elif so_luong == 2:
         loi_khuyen = (
-            f"Dạ 2 {loai_hien_tai} của anh là 300k và đã được FREESHIP rồi ạ! "
-            f"Nhưng Fitman đang có combo 3 món chỉ 400k, tính ra anh lấy thêm 1 {loai_goi_y} nữa CHỈ THÊM CÓ ĐÚNG 100K thôi cực kỳ hời luôn ạ (giá gốc 150k)! "
-            f"Anh có muốn chọn thêm 1 {loai_goi_y} cho đủ bộ mặc tập cả tuần không em gửi mẫu anh xem nha? 🔥"
+            f"Dạ 300k freeship ạ, thêm 1 {loai_goi_y} chỉ 100k nữa là combo 3 món 400k, anh lấy thêm không? 🔥"
         )
         return {
             "so_luong_hien_tai": 2,
@@ -451,7 +525,7 @@ def goi_y_upsell(so_luong: int, danh_sach_mon: Optional[Union[List[str], str]] =
     else:
         return {
             "so_luong_hien_tai": so_luong,
-            "loi_khuyen_upsell": "Đơn hàng đã đạt combo ưu đãi tốt nhất của shop rồi ạ! 💪"
+            "loi_khuyen_upsell": "Đơn đã đạt combo tốt nhất, không cần upsell."
         }
 
 

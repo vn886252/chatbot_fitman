@@ -13,6 +13,37 @@ from app.services.customer_service import get_customer_profile, format_customer_
 
 logger = logging.getLogger(__name__)
 
+# Giới hạn độ dài câu trả lời của bot (chủ shop yêu cầu nhắn cực ngắn).
+# Đơn đã chốt và bảng giá được phép dài hơn vì cần liệt kê.
+MAX_REPLY_TOKENS = 220
+MAX_REPLY_SENTENCES = 2
+
+_SENTENCE_SPLIT = re.compile(r'(?<=[.!?…])\s+|\n+')
+
+
+def enforce_brevity(text: str, max_sentences: int = MAX_REPLY_SENTENCES) -> str:
+    """
+    Lưới an toàn: nếu LLM vẫn trả lời dài, chỉ giữ câu đầu + câu hỏi cuối cùng.
+    Không đụng vào tin nhắn chốt đơn / bảng giá (có nhiều dòng liệt kê có chủ đích).
+    """
+    if not text:
+        return text
+    lower = text.lower()
+    if any(k in lower for k in ["chốt đơn", "tổng *", "1 món 180k", "1 món: 180k", "2 món 300k", "2 món: 300k"]):
+        return text.strip()
+    parts = [p.strip() for p in _SENTENCE_SPLIT.split(text.strip()) if p and p.strip()]
+    if len(parts) <= max_sentences:
+        return " ".join(parts)
+    first = parts[0]
+    if first.lower() in ("dạ", "dạ!", "dạ ạ", "dạ ạ!") and len(parts) > 2:
+        first = f"{first} {parts[1]}"
+    question = next((p for p in reversed(parts[1:]) if "?" in p), None)
+    if not question:
+        # Không có câu hỏi: giữ câu đầu, câu hỏi tương tác sẽ được thêm ở bước sau
+        return first.strip()
+    return f"{first} {question}".strip()
+
+
 
 def extract_body_measurements_from_text(text: str) -> tuple[Optional[float], Optional[float]]:
     """
@@ -45,6 +76,42 @@ def extract_body_measurements_from_text(text: str) -> tuple[Optional[float], Opt
         height = float(h_m4.group(1)) / 100.0
 
     return weight, height
+
+_VIEW_KEYWORDS = [
+    "xem", "coi", "ảnh", "hình", "hinh", "gửi mẫu", "gui mau", "gửi thêm", "gui them",
+    "mẫu mới", "mau moi", "mẫu khác", "mau khac", "còn mẫu", "con mau", "thêm mẫu", "them mau",
+    "có mẫu", "co mau", "mẫu nào", "mau nao", "mẫu gì", "mau gi", "sản phẩm", "san pham",
+    "bảng size", "bang size", "size chart", "tất cả", "tat ca", "album", "catalog",
+]
+_AVAILABILITY_KEYWORDS = ["còn ko", "còn không", "con ko", "con khong", "còn hàng", "con hang", "còn k ", "còn size", "còn màu"]
+
+
+def is_view_request(text_lower: str) -> bool:
+    """Khách có đang chủ động xin xem ảnh / xem mẫu không."""
+    return any(k in text_lower for k in _VIEW_KEYWORDS)
+
+
+def build_selection_reply(chon: Dict[str, Any], known_size: Optional[str], has_measurements: bool = False) -> str:
+    """Câu trả lời chuẩn khi khách chọn mã: đúng số món, đúng giá, 1 câu hỏi cuối."""
+    from app.tools.business_rules import tinh_gia, mo_ta_ma_chon
+    n = chon["so_luong"]
+    items = mo_ta_ma_chon(chon)
+    gia = tinh_gia(n)
+    tong = f"{gia['tong_tien'] // 1000}k"
+    if n == 1:
+        first = f"Dạ anh chọn {items}, {tong} đã gồm ship ạ, thêm 1 món chỉ 120k nữa là 300k freeship."
+    elif n == 2:
+        first = f"Dạ anh chọn {items}, {tong} freeship ạ, thêm 1 món chỉ 100k nữa là combo 3 món 400k."
+    else:
+        first = f"Dạ anh chọn {items} = {n} món, tổng {tong} freeship ạ."
+    if known_size:
+        question = f"Anh mặc size {known_size} nha, anh cho em xin SĐT và địa chỉ để lên đơn được không ạ?"
+    elif has_measurements:
+        question = "Anh cho em xin SĐT và địa chỉ để lên đơn được không ạ?"
+    else:
+        question = "Anh cho em xin chiều cao cân nặng để chọn size nha?"
+    return f"{first}\n{question}"
+
 
 async def generate_response(
     messages: List[Dict[str, Any]],
@@ -130,6 +197,30 @@ async def generate_response(
 
     full_messages.append({"role": "user", "content": normalized_user_message})
 
+    # ĐẾM MÃ BẰNG CODE (AI hay đếm sai, ví dụ "mẫu 1 6 quần 4" thành 6 món)
+    from app.tools.business_rules import phan_tich_ma_chon, mo_ta_ma_chon, tinh_gia
+    _lower_msg = normalized_user_message.lower()
+    selection = phan_tich_ma_chon(normalized_user_message)
+    is_selection = (
+        selection["so_luong"] > 0
+        and not is_view_request(_lower_msg)
+        and not any(k in _lower_msg for k in _AVAILABILITY_KEYWORDS)
+    )
+    if is_selection:
+        _gia = tinh_gia(selection["so_luong"])
+        full_messages.append({
+            "role": "system",
+            "content": (
+                f"HỆ THỐNG ĐÃ ĐẾM CHÍNH XÁC: khách chọn {mo_ta_ma_chon(selection)} = {selection['so_luong']} món, "
+                f"tổng {_gia['tong_tien']:,}đ. Dùng ĐÚNG số món và số tiền này. Không gửi ảnh."
+            ).replace(",", ".", 0)
+        })
+        if sender_id:
+            try:
+                save_customer_profile(sender_id, mon_da_chon=mo_ta_ma_chon(selection), so_mon_da_chon=selection["so_luong"])
+            except Exception:
+                pass
+
     # Xác định endpoint và header
     if settings.USE_LOCAL_LLM or not settings.OPENAI_API_KEY:
         api_url = f"{settings.QWEN_API_BASE.rstrip('/')}/chat/completions"
@@ -159,7 +250,9 @@ async def generate_response(
                         "model": model_name,
                         "messages": full_messages,
                         "tools": FITMAN_TOOLS,
-                        "tool_choice": "auto"
+                        "tool_choice": "auto",
+                        "max_tokens": MAX_REPLY_TOKENS,
+                        "temperature": 0.4
                     },
                     headers=headers
                 )
@@ -178,7 +271,9 @@ async def generate_response(
                                 "model": model_name,
                                 "messages": full_messages,
                                 "tools": FITMAN_TOOLS,
-                                "tool_choice": "auto"
+                                "tool_choice": "auto",
+                                "max_tokens": MAX_REPLY_TOKENS,
+                                "temperature": 0.4
                             },
                             headers=headers
                         )
@@ -196,7 +291,9 @@ async def generate_response(
                                 "model": model_name,
                                 "messages": full_messages,
                                 "tools": FITMAN_TOOLS,
-                                "tool_choice": "auto"
+                                "tool_choice": "auto",
+                                "max_tokens": MAX_REPLY_TOKENS,
+                                "temperature": 0.4
                             },
                             headers={"Content-Type": "application/json"}
                         )
@@ -208,7 +305,7 @@ async def generate_response(
                 if not res_data:
                     if not reply_text:
                         return {
-                            "reply_text": "Dạ em chào anh! Hiện tại hệ thống đang bận một chút, anh vui lòng để lại lời nhắn em hỗ trợ ngay nhé ạ!",
+                            "reply_text": "Dạ hệ thống đang bận chút, anh đợi em vài phút nha!",
                             "tool_calls_made": tool_calls_made,
                             "suggested_image": None,
                             "suggested_images": suggested_images,
@@ -368,7 +465,9 @@ async def generate_response(
                     api_url,
                     json={
                         "model": model_name,
-                        "messages": full_messages
+                        "messages": full_messages,
+                        "max_tokens": MAX_REPLY_TOKENS,
+                        "temperature": 0.4
                     },
                     headers=headers
                 )
@@ -425,7 +524,7 @@ async def generate_response(
     ]) and not (known_weight or known_size) and not any(k in lower_user for k in ["bảng size", "bang size", "size chart", "bảng số đo", "bang so do"])
     if is_asking_size_options:
         if any(w in reply_text for w in ["Size S:", "Size M:", "Size L:", "Size XL:", "dưới 62kg", "62 - 72kg", "•"]) or len(reply_text) > 130:
-            reply_text = "Dạ shop có các size S, M, L, XL từ 55kg - 105kg, anh cho em chiều cao cân nặng em tư vấn size cho chuẩn anh nha! 💪"
+            reply_text = "Dạ shop có size S, M, L, XL từ 55kg - 105kg, anh cho em xin chiều cao cân nặng nha? 💪"
 
     # Bổ sung ảnh từ keyword trong câu chat (CHỈ KHI khách hỏi xem ảnh / xem mẫu)
 
@@ -541,7 +640,7 @@ async def generate_response(
         for m in messages:
             if m.get("role") == "assistant":
                 c_txt = str(m.get("content") or "").lower()
-                if any(k in c_txt for k in ["em gửi anh xem 2 mẫu", "em gửi anh xem mẫu", "gửi anh xem mẫu", "mẫu mới nhất"]):
+                if any(k in c_txt for k in ["em gửi anh xem 2 mẫu", "em gửi anh xem mẫu", "gửi anh xem mẫu", "mẫu mới nhất", "em gửi anh 2 mẫu", "em gửi anh mẫu"]):
                     has_sent_product_photos = True
                     break
 
@@ -586,18 +685,23 @@ async def generate_response(
         if any(k in reply_text.lower() for k in ["có muốn xem mẫu", "muốn xem mẫu", "chọn thêm món", "chọn thêm mẫu"]):
             reply_text = re.sub(
                 r'(?i)(?:anh|chị|bạn)?\s*có muốn\s*(?:xem mẫu|chọn thêm)[^?!.\n]*[?!.]?(\s*💪)?',
-                'Em gửi anh xem 2 mẫu mới nhất bên em nha, anh xem qua ưng mẫu nào nhắn em nhé! 💪',
+                'Em gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?',
                 reply_text
             ).strip()
         elif any(k in reply_text.lower() for k in ["chọn được mẫu nào chưa", "chọn mẫu nào chưa", "ưng mẫu nào chưa", "chọn được mẫu nào ko", "chọn mẫu nào ko", "chọn mẫu nào không"]):
             reply_text = re.sub(
                 r'(?i)(?:anh|chị|bạn)?\s*(?:đã\s*)?(?:chọn|ưng|thích)\s*(?:được\s*)?mẫu nào\s*(?:chưa|không|ko|nhỉ)[^?!.\n]*[?!.]?(\s*💪)?',
-                'Em gửi anh xem 2 mẫu mới nhất bên em nha, anh xem qua ưng mẫu nào nhắn em nhé! 💪',
+                'Em gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?',
                 reply_text
             ).strip()
 
         if "em gửi anh xem" not in reply_text.lower() and "gửi anh xem" not in reply_text.lower():
-            reply_text += "\nEm gửi anh xem 2 mẫu mới nhất bên em nha, anh xem qua ưng mẫu nào nhắn em nhé! 💪"
+            reply_text += "\nEm gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?"
+
+    # Khách vừa chọn mã: trả lời bằng câu chuẩn do code tính (đúng số món, đúng giá), không gửi ảnh
+    if is_selection and "tao_don_hang" not in tool_calls_made:
+        reply_text = build_selection_reply(selection, known_size, bool(known_weight or known_height))
+        suggested_images = []
 
     follow_up_text = ""
 
@@ -649,7 +753,12 @@ async def generate_response(
         suggested_images = suggested_images[:2]
         follow_up_text = "Anh đã chọn được mẫu nào chưa ạ? 💪"
 
-    if not follow_up_text:
+    # CHỈ GỬI ẢNH khi khách hỏi xem, hoặc lần đầu tiên khách chưa được xem mẫu nào
+    if suggested_images and not is_view_request(lower_user):
+        if has_sent_product_photos or is_selection:
+            suggested_images = []
+
+    if not follow_up_text and not is_selection:
         # BẢO VỆ 2 LỚP: Nếu đã biết số đo / size mà bot lỡ hỏi lại chiều cao cân nặng
         if (known_weight or known_size) and reply_text:
             ask_hw_pattern = re.compile(
@@ -661,27 +770,36 @@ async def generate_response(
                 has_order_verb = any(w in lower_user for w in ["lấy", "lay", "đặt", "dat", "mua", "chốt", "chot"])
                 has_digits = bool(re.search(r'\d+', user_message))
                 if has_order_verb and has_digits:
-                    reply_text += "\nAnh cho em xin địa chỉ và số điện thoại để em lên đơn gửi ship COD tận nhà cho mình nhé! 📦"
+                    reply_text += "\nAnh cho em xin SĐT và địa chỉ để em lên đơn nha? 📦"
                 else:
                     sz_txt = f"size {known_size} " if known_size else ""
-                    reply_text += f"\nAnh xem qua ưng mẫu nào nhắn em để em giữ {sz_txt}cho mình nhé! 💪"
+                    reply_text += f"\nAnh ưng mẫu nào để em giữ {sz_txt}ạ?"
 
-        # BẢO VỆ 3 LỚP: Đảm bảo câu trả lời luôn kết thúc bằng một câu hỏi tương tác (Call to Action)
-        # Tránh trường hợp bot trả lời câu hỏi cụt ngủn rồi im lặng
-        if reply_text and not any(q in reply_text for q in ["?", "không", "nha", "nhé", "nào", "chưa", "nhỉ", "📦", "💪"]):
-            has_order_verb = any(w in lower_user for w in ["lấy", "lay", "đặt", "dat", "mua", "chốt", "chot"])
-            has_digits = bool(re.search(r'\d+', user_message))
-            if not (known_weight or known_size):
-                reply_text += "\nAnh cho em xin chiều cao và cân nặng để em chọn size chuẩn cho mình nhé! 💪"
-            elif not (has_order_verb and has_digits):
-                sz_txt = f"size {known_size} " if known_size else ""
-                reply_text += f"\nAnh xem qua ưng mẫu nào nhắn em để em giữ {sz_txt}cho mình nha! 💪"
-            else:
-                reply_text += "\nAnh cho em xin địa chỉ và số điện thoại để em lên đơn gửi ship cho mình nha! 📦"
+    # LƯỚI AN TOÀN ĐỘ DÀI: cắt bớt nếu bot vẫn nói dài
+    reply_text = enforce_brevity(reply_text)
 
-    # Cập nhật lịch sử assistant message nếu có follow_up_text
-    if follow_up_text and full_messages and full_messages[-1].get("role") == "assistant":
-        full_messages[-1]["content"] = f"{reply_text}\n\n{follow_up_text}"
+    # LUẬT CHỦ SHOP: MỌI tin nhắn phải kết thúc bằng 1 câu hỏi để giữ tương tác với khách
+    # (tin báo giá thì câu hỏi nằm ở follow_up_text gửi ngay sau ảnh)
+    if reply_text and not follow_up_text and "?" not in reply_text:
+        order_created = "tao_don_hang" in tool_calls_made and any(
+            k in reply_text.lower() for k in ["chốt đơn", "lên đơn", "cảm ơn"]
+        )
+        has_order_verb = any(w in lower_user for w in ["lấy", "lay", "đặt", "dat", "mua", "chốt", "chot"])
+        has_digits = bool(re.search(r'\d+', user_message))
+        if order_created:
+            question = "Anh cần em gửi thêm mẫu nào nữa không ạ?"
+        elif not (known_weight or known_size):
+            question = "Anh cho em xin chiều cao cân nặng để chọn size nha?"
+        elif has_order_verb and has_digits:
+            question = "Anh cho em xin SĐT và địa chỉ để em lên đơn nha?"
+        else:
+            sz_txt = f"size {known_size} " if known_size else ""
+            question = f"Anh ưng mẫu nào để em giữ {sz_txt}ạ?"
+        reply_text = f"{reply_text}\n{question}"
+
+    # Lưu đúng câu đã gửi vào lịch sử (để bot không "học" lại câu dài của chính nó)
+    if full_messages and full_messages[-1].get("role") == "assistant":
+        full_messages[-1]["content"] = f"{reply_text}\n\n{follow_up_text}" if follow_up_text else reply_text
 
     # Ghi nhận cờ đã gửi ảnh sản phẩm nếu đợt này bot quyết định gửi ảnh sản phẩm
     if sender_id and any(not str(img).endswith("bang_size.jpg") for img in suggested_images):

@@ -6,9 +6,8 @@ from typing import Optional, Dict, Any, List
 
 logger = logging.getLogger(__name__)
 
-CAMPAIGNS_FILE = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "data", "ad_campaigns.json")
-)
+from app.storage import data_file
+CAMPAIGNS_FILE = str(data_file("ad_campaigns.json"))
 
 
 def load_ad_campaigns() -> List[Dict[str, Any]]:
@@ -193,9 +192,7 @@ def resolve_ad_campaign(referral_data: Dict[str, Any]) -> Optional[Dict[str, Any
     return result
 
 
-AD_SPEND_FILE = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "data", "ad_spend.json")
-)
+AD_SPEND_FILE = str(data_file("ad_spend.json"))
 
 
 def load_ad_spends() -> List[Dict[str, Any]]:
@@ -274,9 +271,13 @@ def record_ad_spend(
 def get_ad_spend_total(start_date: str, end_date: str, post_id: Optional[str] = None) -> int:
     """Tính tổng chi phí quảng cáo trong khoảng thời gian (start_date <= date <= end_date)."""
     spends = load_ad_spends()
+    # Ngày nào đã đồng bộ chi phí thật từ Meta thì bỏ qua số nhập tay của ngày đó (tránh cộng trùng)
+    meta_dates = {str(s.get("date")) for s in spends if s.get("source") == "meta_api"}
     total = 0
     for s in spends:
         d = str(s.get("date", ""))
+        if s.get("source") != "meta_api" and d in meta_dates and not post_id:
+            continue
         if start_date <= d <= end_date:
             if post_id and str(s.get("post_id", "")).strip() != str(post_id).strip():
                 continue

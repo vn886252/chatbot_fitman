@@ -24,3 +24,9 @@ scratch/
 
 # Raw product sources (thư mục ảnh gốc ở root - giữ nguyên trên máy, đã tối ưu sang static/products/items/)
 /products/
+
+# Dữ liệu sinh ra khi chạy (không đẩy lên GitHub)
+backend/app/data/conversations.json
+backend/app/data/media/
+*.tmp
+_backup_truoc_sua_*/

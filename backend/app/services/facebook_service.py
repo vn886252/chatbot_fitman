@@ -46,7 +46,7 @@ async def get_customer_name(recipient_id: str) -> str:
         return "Khách hàng"
 
     # 2. Thử truy vấn Graph API User Profile theo chuẩn Messenger
-    url = f"https://graph.facebook.com/v19.0/{recipient_id}?fields=first_name,last_name,profile_pic&access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/{recipient_id}?fields=first_name,last_name,profile_pic&access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             res = await client.get(url)
@@ -65,7 +65,7 @@ async def get_customer_name(recipient_id: str) -> str:
 
     # 3. Fallback: tìm qua hội thoại gần nhất /me/conversations
     try:
-        conv_url = f"https://graph.facebook.com/v19.0/me/conversations?fields=participants&access_token={settings.FB_PAGE_ACCESS_TOKEN}&limit=15"
+        conv_url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/conversations?fields=participants&access_token={settings.FB_PAGE_ACCESS_TOKEN}&limit=15"
         async with httpx.AsyncClient(timeout=8.0) as client:
             c_res = await client.get(conv_url)
             if c_res.status_code == 200:
@@ -85,7 +85,7 @@ async def get_customer_name(recipient_id: str) -> str:
 
 async def send_text_message(recipient_id: str, text: str, notification_type: str = "REGULAR") -> bool:
     record_bot_outgoing(recipient_id, text)
-    url = f"https://graph.facebook.com/v19.0/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     payload = {
         "recipient": {"id": recipient_id},
         "messaging_type": "RESPONSE",
@@ -120,12 +120,18 @@ async def send_image_message(recipient_id: str, image_url: str, notification_typ
        -> Hoạt động 100% tin cậy trên cả Localhost, Render, Ngrok mà không phụ thuộc vào domain ngoài!
     2. Fallback: Nếu không tìm thấy file cục bộ hoặc là URL http/https, gửi qua URL payload.
     """
-    url = f"https://graph.facebook.com/v19.0/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     record_bot_outgoing(recipient_id, image_url)
 
     # 1. Xác định đường dẫn file cục bộ trên server
     local_path = None
-    if image_url.startswith("/") or not (image_url.startswith("http://") or image_url.startswith("https://")):
+    from app.storage import media_path_from_url
+    media_file = media_path_from_url(image_url)
+    if media_file:
+        local_path = str(media_file)
+    elif os.path.isabs(image_url) and os.path.isfile(image_url):
+        local_path = image_url
+    elif image_url.startswith("/") or not (image_url.startswith("http://") or image_url.startswith("https://")):
         clean_rel = image_url.lstrip("/")
         candidate = os.path.join(ROOT_DIR, clean_rel)
         if os.path.exists(candidate) and os.path.isfile(candidate):
@@ -227,7 +233,7 @@ async def send_image_grid(recipient_id: str, images: list[str]) -> bool:
     if not settings.FB_PAGE_ACCESS_TOKEN or not recipient_id or not images:
         return False
 
-    url = f"https://graph.facebook.com/v19.0/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     for u in images[:6]:
         record_bot_outgoing(recipient_id, u)
     resolved_urls = [_resolve_image_url(img) for img in images[:6]]
@@ -312,7 +318,7 @@ async def send_image_grid(recipient_id: str, images: list[str]) -> bool:
 
 
 async def send_quick_replies(recipient_id: str, text: str, options: list[dict]) -> bool:
-    url = f"https://graph.facebook.com/v19.0/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     payload = {
         "recipient": {"id": recipient_id},
         "messaging_type": "RESPONSE",
@@ -342,7 +348,7 @@ async def send_image_carousel(recipient_id: str, images: list[str]) -> bool:
     if not settings.FB_PAGE_ACCESS_TOKEN or not recipient_id or not images:
         return False
 
-    url = f"https://graph.facebook.com/v19.0/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     elements = []
     for idx, img in enumerate(images[:10], 1):
         full_url = _resolve_image_url(img)

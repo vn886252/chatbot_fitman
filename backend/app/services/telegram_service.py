@@ -1,3 +1,4 @@
+import os
 import re
 import html
 import logging
@@ -213,7 +214,10 @@ async def send_new_order_notification(order: Dict[str, Any]) -> bool:
         camp = html.escape(str(ad_src.get("campaign") or "Facebook Ads"))
         p_id = html.escape(str(ad_src.get("post_id") or ""))
         p_str = f" - Bài viết: <code>{p_id}</code>" if p_id else ""
-        ad_line = f"\n🎯 <b>Nguồn đơn:</b> Quảng cáo Facebook (<b>{camp}</b>{p_str})"
+        ad_name = html.escape(str(ad_src.get("ad_name") or ""))
+        ad_name_str = f" - QC: {ad_name}" if ad_name else ""
+        kenh = "Website" if ad_src.get("channel") == "website" else "Messenger"
+        ad_line = f"\n🎯 <b>Nguồn đơn:</b> Quảng cáo Facebook → {kenh} (<b>{camp}</b>{ad_name_str}{p_str})"
 
     msg = f"""{title}
 🔖 <b>Mã đơn:</b> <code>{order_id}</code>
@@ -361,6 +365,35 @@ async def send_telegram_photo(
                 return False
     except Exception as e:
         logger.warning(f"Exception sending Telegram photo: {e}")
+        return False
+
+
+async def send_telegram_photo_file(
+    file_path: str,
+    caption: str = "",
+    parse_mode: str = "HTML",
+    chat_id: Optional[str] = None
+) -> bool:
+    """Gửi ảnh từ file trên máy chủ lên Telegram (upload trực tiếp, không cần URL công khai)."""
+    target_chat_id = str(chat_id or settings.TELEGRAM_CHAT_ID)
+    if not settings.TELEGRAM_BOT_TOKEN or not target_chat_id:
+        return False
+    url = f"https://api.telegram.org/bot{settings.TELEGRAM_BOT_TOKEN}/sendPhoto"
+    data: Dict[str, Any] = {"chat_id": target_chat_id}
+    if caption:
+        data["caption"] = caption[:1024]
+        data["parse_mode"] = parse_mode
+    try:
+        with open(file_path, "rb") as f:
+            files = {"photo": (os.path.basename(file_path), f.read())}
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            res = await client.post(url, data=data, files=files)
+            if res.status_code == 200:
+                return True
+            logger.warning(f"Telegram sendPhoto (file) failed ({res.status_code}): {res.text}")
+            return False
+    except Exception as e:
+        logger.warning(f"Exception sending Telegram photo file: {e}")
         return False
 
 

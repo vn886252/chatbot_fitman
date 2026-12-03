@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from app.config import settings
 from app.routers.webhook import router as webhook_router
+from app.routers.admin_ads import router as admin_ads_router
 from app.services.llm_service import generate_response
 from app.services.telegram_service import (
     send_daily_revenue_report,
@@ -28,7 +29,8 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 ICT = timezone(timedelta(hours=7))
-REPORT_TRACKER_FILE = Path(__file__).parent / "data" / "last_report.json"
+from app.storage import data_file, get_media_dir
+REPORT_TRACKER_FILE = data_file("last_report.json")
 
 
 def _get_last_reported_date() -> str:
@@ -67,6 +69,13 @@ async def _daily_report_scheduler():
                 # Đánh dấu ngày báo cáo ngay trước khi gửi để tránh race condition bắn 2 lần
                 _set_last_reported_date(today_str)
                 last_reported_date = today_str
+                # Kéo chi phí ads thật từ Meta trước khi báo cáo (nếu đã cấu hình)
+                try:
+                    from app.services import meta_ads_service
+                    if meta_ads_service.is_configured():
+                        await meta_ads_service.sync_spend_to_reports(days=3)
+                except Exception as sync_err:
+                    logger.warning(f"Could not sync Meta ad spend before report: {sync_err}")
                 await send_daily_revenue_report(today_str)
             await asyncio.sleep(30)
         except asyncio.CancelledError:
@@ -151,8 +160,21 @@ static_dir = os.path.join(root_dir, "static")
 if os.path.exists(static_dir):
     app.mount("/static", StaticFiles(directory=static_dir), name="static")
 
+# Ảnh do shop/khách tải lên (mẫu mới từ Telegram, ảnh in Custom Studio) nằm ở ổ đĩa bền DATA_DIR/media
+app.mount("/media", StaticFiles(directory=str(get_media_dir())), name="media")
+
 # Đăng ký router Facebook Webhook
 app.include_router(webhook_router)
+app.include_router(admin_ads_router)
+
+
+@app.get("/admin/ads")
+async def admin_ads_page():
+    """Trang quản lý quảng cáo Facebook (cần ADMIN_PASSWORD)."""
+    page_path = os.path.join(static_dir, "admin-ads.html")
+    if os.path.exists(page_path):
+        return FileResponse(page_path, headers={"Cache-Control": "no-store"})
+    return {"error": "Chưa có file static/admin-ads.html"}
 
 class ChatRequest(BaseModel):
     message: str
@@ -206,7 +228,7 @@ async def api_info():
 async def get_catalog():
     """Endpoint trả về toàn bộ dữ liệu sản phẩm và chính sách giá."""
     catalog_path = os.path.join(os.path.dirname(__file__), "data", "catalog.json")
-    new_models_path = os.path.join(os.path.dirname(__file__), "data", "new_models.json")
+    new_models_path = str(data_file("new_models.json"))
     individual_path = os.path.join(os.path.dirname(__file__), "data", "catalog_individual.json")
     data = {}
     if os.path.exists(catalog_path):
@@ -253,8 +275,39 @@ class CustomOrderRequest(BaseModel):
     vi_tri_in: str = "Giữa ngực"
     ten_mau_in: str = "Logo Fitman Signature"
     anh_in_url: Optional[str] = ""
+    # Ảnh khách tự tải lên trong Custom Studio, dạng data URL (data:image/png;base64,...)
+    anh_in_base64: Optional[str] = ""
+    # Nguồn quảng cáo (UTM / mã quảng cáo) trình duyệt ghi lại khi khách vào từ link ads
+    ad_source: Optional[Dict[str, Any]] = None
     tong_tien: int = 190000
     ghi_chu: Optional[str] = ""
+
+_ALLOWED_ART_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp"}
+_MAX_ART_BYTES = 10 * 1024 * 1024
+
+
+def _save_custom_artwork(data_url: str) -> tuple:
+    """Giải mã ảnh data URL, lưu vào DATA_DIR/media/custom/ và trả về (đường dẫn file, URL /media/...)."""
+    import base64
+    import re as _re
+    import uuid
+    m = _re.match(r"^data:([\w/+.-]+);base64,(.+)$", data_url.strip(), _re.DOTALL)
+    if not m or m.group(1).lower() not in _ALLOWED_ART_TYPES:
+        raise ValueError("Ảnh tải lên không hợp lệ (chỉ nhận PNG, JPG, WEBP).")
+    try:
+        raw = base64.b64decode(m.group(2), validate=False)
+    except Exception:
+        raise ValueError("Ảnh tải lên bị lỗi, vui lòng chọn lại ảnh.")
+    if len(raw) > _MAX_ART_BYTES:
+        raise ValueError("Ảnh quá lớn, vui lòng chọn ảnh dưới 10MB.")
+    ext = _ALLOWED_ART_TYPES[m.group(1).lower()]
+    folder = get_media_dir() / "custom"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"{datetime.now(ICT).strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.{ext}"
+    path = folder / name
+    path.write_bytes(raw)
+    return str(path), f"/media/custom/{name}"
+
 
 @app.post("/api/custom-order")
 async def create_custom_order(order_req: CustomOrderRequest):
@@ -263,7 +316,19 @@ async def create_custom_order(order_req: CustomOrderRequest):
     Lưu vào orders.json và gửi thông báo đơn hàng kèm chi tiết thiết kế qua Telegram tới chủ shop.
     """
     from app.services.order_service import save_order
-    from app.services.telegram_service import send_new_order_notification
+    from app.services.telegram_service import send_new_order_notification, send_telegram_photo_file
+
+    # Lưu ảnh khách tải lên vào ổ đĩa bền để xưởng in lấy được file gốc
+    saved_art_path = None
+    if order_req.anh_in_base64:
+        try:
+            saved_art_path, order_req.anh_in_url = _save_custom_artwork(order_req.anh_in_base64)
+        except ValueError as e:
+            return {"success": False, "error": str(e)}
+    elif order_req.anh_in_url and order_req.anh_in_url.startswith("/static/"):
+        candidate = os.path.join(root_dir, order_req.anh_in_url.lstrip("/"))
+        if os.path.isfile(candidate):
+            saved_art_path = candidate
 
     chi_tiet_mon = f"Áo tự thiết kế ({order_req.mau_ao}, Size {order_req.size_ao}, In {order_req.vi_tri_in}: {order_req.ten_mau_in})"
     if order_req.ghi_chu:
@@ -277,6 +342,7 @@ async def create_custom_order(order_req: CustomOrderRequest):
         "tong_tien": order_req.tong_tien,
         "danh_sach_mon": [chi_tiet_mon],
         "loai_don": "custom_design",
+        "ad_source": order_req.ad_source,
         "custom_details": {
             "mau_ao": order_req.mau_ao,
             "size_ao": order_req.size_ao,
@@ -289,6 +355,11 @@ async def create_custom_order(order_req: CustomOrderRequest):
     try:
         saved_order = save_order(order_payload)
         await send_new_order_notification(saved_order)
+        if saved_art_path:
+            await send_telegram_photo_file(
+                saved_art_path,
+                caption=f"🎨 Ảnh in cho đơn <code>{saved_order.get('id')}</code> ({order_req.mau_ao}, size {order_req.size_ao}, {order_req.vi_tri_in})"
+            )
         return {
             "success": True,
             "order_id": saved_order.get("id"),
@@ -318,6 +389,7 @@ class QuickOrderRequest(BaseModel):
     items: List[QuickOrderItem] = []
     total_amount: int = 0
     note: Optional[str] = ""
+    ad_source: Optional[Dict[str, Any]] = None
 
 @app.post("/api/quick-order")
 async def create_quick_order(order_req: QuickOrderRequest):
@@ -373,6 +445,7 @@ async def create_quick_order(order_req: QuickOrderRequest):
         "phuong_thuc_thanh_toan": order_req.payment_method.upper(),
         "ghi_chu": note_text,
         "trang_thai": "Đã tiếp nhận",
+        "ad_source": order_req.ad_source,
         "force_new": True
     }
 
