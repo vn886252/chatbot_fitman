@@ -92,9 +92,17 @@ def _ma_ao_hop_le() -> set:
 
 
 # Tên gọi mẫu theo chữ -> mã ("2 mẫu bóng rổ trắng đen" -> B2, B1). Chủ shop chốt: B1 đen, B2 trắng
+# So khớp trên chữ BỎ DẤU nên "bóng rỗ", "bong ro", "trăng" (gõ thiếu dấu) vẫn hiểu
 _TEN_MAU = [
-    (r"bóng rổ|bong ro|basketball", {"đen": "B1", "den": "B1", "trắng": "B2", "trang": "B2"}),
+    {"pattern": r"bong ro|basketball", "ten": "bóng rổ", "mau": {"den": "B1", "trang": "B2"}},
 ]
+
+
+def bo_dau(text: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFD", text or "")
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    return t.replace("đ", "d").replace("Đ", "D")
 
 
 def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
@@ -111,10 +119,11 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
       so_mon_noi: số món khách nói ("lấy 2 áo") -> nếu nhiều hơn số mã đọc được thì hỏi lại mẫu nào
     Số đứng một mình không có chữ "áo/mẫu/quần" phía trước thì bỏ qua (có thể là cân nặng, số lượng...).
     """
-    result: Dict[str, Any] = {"ao": [], "quan": [], "so_luong": 0, "khong_ro": [], "so_ao_noi": 0, "so_quan_noi": 0}
+    result: Dict[str, Any] = {"ao": [], "quan": [], "so_luong": 0, "khong_ro": [], "so_ao_noi": 0, "so_quan_noi": 0, "hoi_mau": []}
     if not text:
         return result
-    low = text.lower()
+    import unicodedata
+    low = unicodedata.normalize("NFC", text).lower()
     # Bỏ các cụm số đo / tiền / SĐT để không đọc nhầm thành mã
     # "m8 80kg" = cao 1m80 nặng 80kg, không phải mẫu M8
     co_so_do = bool(re.search(r"\d\s*(?:kg|kí|ký|ki|cân|can)\b|nặng|nang|\bcao\b", low) or re.search(r"\bm\d{1,2}\s+\d{2,3}\b", low))
@@ -186,17 +195,26 @@ def phan_tich_ma_chon(text: str) -> Dict[str, Any]:
         # Gặp từ khác (ví dụ "size", "nặng", "giao") thì kết thúc danh sách mã
         mode = None
 
-    # Mẫu gọi theo tên ("bóng rổ trắng đen")
-    for pattern, mau_theo_mau_sac in _TEN_MAU:
-        m = re.search(pattern, low)
+    # Mẫu gọi theo tên ("bóng rổ trắng đen"); so khớp trên chữ bỏ dấu
+    khong_dau = bo_dau(low)
+    for ten_mau in _TEN_MAU:
+        m = re.search(ten_mau["pattern"], khong_dau)
         if not m:
             continue
-        sau = low[m.end():m.end() + 25]
+        sau = khong_dau[m.end():m.end() + 25]
         chon = []
-        for mau_sac, code in mau_theo_mau_sac.items():
-            idx = sau.find(mau_sac)
-            if idx >= 0 and code not in chon:
-                chon.append((idx, code))
+        for mau_sac, code in ten_mau["mau"].items():
+            mm = re.search(rf"\b{mau_sac}\b", sau)
+            if mm:
+                chon.append((mm.start(), code))
+        if not chon:
+            if result["so_ao_noi"] >= len(ten_mau["mau"]):
+                # "2 áo bóng rổ" mà bóng rổ chỉ có 2 mẫu -> lấy cả 2
+                chon = list(enumerate(ten_mau["mau"].values()))
+            else:
+                # "lấy áo bóng rổ" chưa nói màu -> hỏi lại màu
+                lua_chon = " hay ".join(f"{'đen' if k == 'den' else 'trắng'} ({v})" for k, v in ten_mau["mau"].items())
+                result.setdefault("hoi_mau", []).append(f"Áo {ten_mau['ten']} anh lấy màu {lua_chon} ạ?")
         for _, code in sorted(chon):
             add(result["ao"], code)
 

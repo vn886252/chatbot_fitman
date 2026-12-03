@@ -98,6 +98,16 @@ _VIEW_KEYWORDS = [
 _AVAILABILITY_KEYWORDS = ["còn ko", "còn không", "con ko", "con khong", "còn hàng", "con hang", "còn k ", "còn size", "còn màu"]
 
 
+def promises_images(reply: str) -> bool:
+    """Câu trả lời có hứa gửi ảnh không ("em gửi anh 2 mẫu", "em gửi anh xem")."""
+    return bool(re.search(r'(?i)em gửi (?:lại )?(?:anh|chị|bạn)', reply or ""))
+
+
+def is_missing_photos_complaint(text_lower: str) -> bool:
+    """"k thấy hình", "chưa thấy ảnh", "ảnh đâu e"."""
+    return bool(re.search(r'(?:k|ko|không|khong|chưa|chua|hok|hông)\s*(?:thấy|thay|có|co|nhận|nhan)\s*(?:hình|hinh|ảnh|anh mẫu|ảnh mẫu)|(?:hình|ảnh)\s*đâu', text_lower))
+
+
 def is_view_request(text_lower: str) -> bool:
     """Khách có đang chủ động xin xem ảnh / xem mẫu không."""
     return any(k in text_lower for k in _VIEW_KEYWORDS)
@@ -144,6 +154,9 @@ def build_unclear_selection_reply(selection: Dict[str, Any], cart: Dict[str, Any
     """Khách nói số món nhiều hơn số mẫu đọc được, hoặc gõ mã shop không có: hỏi lại, không đoán."""
     from app.tools.business_rules import mo_ta_ma_chon
     known = mo_ta_ma_chon(cart)
+    if selection.get("hoi_mau"):
+        first = f"Dạ em đã ghi {known} rồi ạ." if known else "Dạ có ạ."
+        return f"{first}\n{selection['hoi_mau'][0]}"
     if selection.get("khong_ro"):
         bad = ", ".join(selection["khong_ro"])
         first = f"Dạ bên em không có mẫu {bad} ạ" + (f", em đã ghi {known} rồi." if known else ".")
@@ -272,16 +285,28 @@ async def generate_response(
     selection = phan_tich_ma_chon(normalized_user_message)
     selection_missing = mon_con_thieu(selection)
     is_selection = (
-        (selection["so_luong"] > 0 or selection_missing > 0 or bool(selection["khong_ro"]))
+        (selection["so_luong"] > 0 or selection_missing > 0 or bool(selection["khong_ro"]) or bool(selection.get("hoi_mau")))
         and not is_view_request(_lower_msg)
         and not any(k in _lower_msg for k in _AVAILABILITY_KEYWORDS)
     )
     # Giỏ hàng: cộng dồn các mẫu khách chọn qua nhiều tin ("quần 4" rồi "thêm áo 46" = 2 món)
-    cart = {"ao": list(selection["ao"]), "quan": list(selection["quan"])}
+    cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _lower_msg if is_selection else "")
+    cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
+    if cart["so_luong"]:
+        _gia = tinh_gia(cart["so_luong"])
+        cart_total_k = _gia["tong_tien"] // 1000
+    else:
+        cart_total_k = 0
+    if cart["so_luong"] and not is_selection:
+        full_messages.append({
+            "role": "system",
+            "content": (
+                f"GIỎ HÀNG KHÁCH ĐÃ CHỌN (hệ thống đếm): {mo_ta_ma_chon(cart)} = {cart['so_luong']} món, tổng {cart_total_k}k. "
+                f"Nhắc giá thì dùng ĐÚNG số này; tạo đơn thì dùng ĐÚNG danh sách này."
+            )
+        })
     if is_selection:
-        cart = merge_cart(customer_profile, selection, _lower_msg)
-        cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
-        if cart["so_luong"] and not selection_missing and not selection["khong_ro"]:
+        if cart["so_luong"] and not selection_missing and not selection["khong_ro"] and not selection.get("hoi_mau"):
             _gia = tinh_gia(cart["so_luong"])
             full_messages.append({
                 "role": "system",
@@ -312,6 +337,7 @@ async def generate_response(
         }
 
     tool_calls_made = []
+    order_ok = False  # chỉ True khi tao_don_hang LƯU ĐƠN THÀNH CÔNG (AI gọi mà bị từ chối thì vẫn False)
     reply_text = ""
     suggested_images: List[str] = []
 
@@ -489,6 +515,8 @@ async def generate_response(
                                 tool_result = await func(**f_args)
                             else:
                                 tool_result = func(**f_args)
+                            if f_name == "tao_don_hang" and isinstance(tool_result, dict) and tool_result.get("success"):
+                                order_ok = True
 
                             # Tự động lưu hồ sơ khách hàng khi tính size
                             if f_name == "tinh_size" and sender_id and isinstance(tool_result, dict):
@@ -772,17 +800,28 @@ async def generate_response(
                 reply_text
             ).strip()
 
-        if "em gửi anh xem" not in reply_text.lower() and "gửi anh xem" not in reply_text.lower():
+        if not promises_images(reply_text):
             reply_text += "\nEm gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?"
 
     # Khách vừa chọn mã: trả lời bằng câu chuẩn do code tính (đúng số món, đúng giá), không gửi ảnh
-    if is_selection and "tao_don_hang" not in tool_calls_made:
-        if selection_missing or selection["khong_ro"]:
+    if is_selection and not order_ok:
+        if selection_missing or selection["khong_ro"] or selection.get("hoi_mau"):
             reply_text = build_unclear_selection_reply(selection, cart, selection_missing)
         else:
             reply_text = build_selection_reply(cart, known_size, bool(known_weight or known_height))
         suggested_images = []
-    elif not is_selection and "tao_don_hang" not in tool_calls_made:
+        # "lấy bóng rổ trắng đen, có quần ko": trả giỏ + gửi ảnh quần để khách chọn thêm
+        if not cart["quan"] and re.search(r"(?:có|co|còn|con|xem|thêm|them)\s*(?:quần|quan|short)|(?:quần|quan|short)\s*(?:nào|nao|gì|gi|ko|không|khong|k)\b", _lower_msg):
+            first_line = reply_text.split("\n")[0]
+            reply_text = f"{first_line}\nBên em có quần short, em gửi anh xem, anh ưng quần số mấy ạ?"
+            suggested_images = list(ALL_ANH_QUAN)
+    elif not is_selection and not order_ok and is_missing_photos_complaint(_lower_msg):
+        # Khách báo không thấy ảnh: gửi lại đúng ảnh lần trước
+        last_imgs = (customer_profile or {}).get("anh_gan_nhat") or []
+        suggested_images = list(last_imgs) if last_imgs else suggested_images
+        if suggested_images:
+            reply_text = "Dạ em gửi lại ảnh cho anh nha, anh ưng mẫu nào ạ?"
+    elif not is_selection and not order_ok:
         # Khách chỉ gửi số đo ("m8 80kg", "1m75 70"): trả size bằng code, không để AI đoán thành mã mẫu
         msg_w, msg_h = extract_body_measurements_from_text(normalized_user_message)
         only_measure = bool(msg_w) and is_measurement_only(_lower_msg)
@@ -851,10 +890,27 @@ async def generate_response(
         suggested_images = suggested_images[:2]
         follow_up_text = "Anh đã chọn được mẫu nào chưa ạ? 💪"
 
-    # CHỈ GỬI ẢNH khi khách hỏi xem, hoặc lần đầu tiên khách chưa được xem mẫu nào
-    if suggested_images and not is_view_request(lower_user):
+    # CHỈ GỬI ẢNH khi khách hỏi xem, lần đầu chưa xem mẫu nào, hoặc bot đã NÓI là gửi ảnh (nói gửi thì phải gửi)
+    if suggested_images and not is_view_request(lower_user) and not promises_images(reply_text):
         if has_sent_product_photos or is_selection:
             suggested_images = []
+    # NÓI GỬI ẢNH THÌ PHẢI GỬI ẢNH
+    if promises_images(reply_text) and not suggested_images and not follow_up_text:
+        promise = re.search(r'(?i)[^.!?\n]*em gửi (?:lại )?(?:anh|chị|bạn)[^.!?\n]*[.!?]?', reply_text)
+        if promise and promise.group(0).rstrip().endswith("?"):
+            # Chỉ là lời mời ("em gửi anh xem thêm mẫu nha?") -> hỏi cho rõ, chưa gửi
+            reply_text = reply_text.replace(promise.group(0), " Anh muốn em gửi thêm mẫu cho xem không ạ?").strip()
+        else:
+            # Đã nói là gửi -> gửi 2 ảnh anh chưa xem
+            da_gui = set((customer_profile or {}).get("anh_gan_nhat") or [])
+            suggested_images = [x for x in ALL_ANH_AO if x not in da_gui][:2] or ALL_ANH_AO[:2]
+
+    # CHẶN GIÁ SAI: khách đã có giỏ hàng mà AI tự nói một số tiền khác -> trả câu chuẩn do code tính
+    if cart["so_luong"] and not order_ok and not is_selection and not follow_up_text:
+        amounts = {int(a) for a in re.findall(r'(\d{3})\s*k\b', reply_text.lower())}
+        amounts |= {int(a) // 1000 for a in re.findall(r'(\d{3})\.000', reply_text)}
+        if amounts and cart_total_k not in amounts:
+            reply_text = build_selection_reply(cart, known_size, bool(known_weight or known_height))
 
     if not follow_up_text and not is_selection:
         # BẢO VỆ 2 LỚP: Nếu đã biết số đo / size mà bot lỡ hỏi lại chiều cao cân nặng
@@ -896,9 +952,7 @@ async def generate_response(
         reply_text = f"{reply_text}\n{question}"
 
     # Đơn đã lên xong thì làm trống giỏ để lần mua sau đếm lại từ đầu
-    if sender_id and "tao_don_hang" in tool_calls_made and any(
-        k in reply_text.lower() for k in ["chốt đơn", "lên đơn thành công", "đã lên đơn", "cảm ơn"]
-    ):
+    if sender_id and order_ok:
         try:
             save_customer_profile(sender_id, gio_hang={"ao": [], "quan": [], "luc": ""})
         except Exception:
@@ -911,7 +965,7 @@ async def generate_response(
     # Ghi nhận cờ đã gửi ảnh sản phẩm nếu đợt này bot quyết định gửi ảnh sản phẩm
     if sender_id and any(not str(img).endswith("bang_size.jpg") for img in suggested_images):
         try:
-            save_customer_profile(sender_id, has_sent_product_photos=True)
+            save_customer_profile(sender_id, has_sent_product_photos=True, anh_gan_nhat=list(suggested_images))
         except Exception:
             pass
 

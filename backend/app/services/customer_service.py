@@ -78,6 +78,7 @@ def save_customer_profile(sender_id: str, data_dict: Optional[Dict[str, Any]] = 
         "ad_photo_url",
         "first_ad_click_at",
         "gio_hang",
+        "anh_gan_nhat",
         "has_sent_product_photos"
     ]
 
