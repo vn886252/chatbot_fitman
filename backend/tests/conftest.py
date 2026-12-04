@@ -9,6 +9,10 @@ from pathlib import Path
 
 _TMP_DATA_DIR = tempfile.mkdtemp(prefix="fitman_test_data_")
 os.environ["DATA_DIR"] = _TMP_DATA_DIR
+# Test KHÔNG BAO GIỜ được nhắn thật cho khách / chủ shop, kể cả khi máy chạy test có file .env thật:
+# biến môi trường rỗng được ưu tiên hơn giá trị trong .env (04/12: test đơn tự thiết kế đã gửi ảnh logo vào Telegram chủ shop)
+for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB_ADS_ACCESS_TOKEN", "FB_AD_ACCOUNT_ID"):
+    os.environ[_k] = ""
 # Test chạy nhanh: không chờ "đang soạn tin..." như khi nhắn khách thật
 os.environ["HUMAN_TYPING_DELAY"] = "0"
 

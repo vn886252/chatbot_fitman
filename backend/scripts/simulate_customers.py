@@ -16,6 +16,9 @@ import tempfile
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="fitman_sim_"))
 os.environ["HUMAN_TYPING_DELAY"] = "0"  # giả lập: không chờ "đang soạn tin..."
+# Giả lập không được nhắn thật cho khách / chủ shop (chỉ giữ OPENAI_API_KEY để chạy --real)
+for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB_ADS_ACCESS_TOKEN", "FB_AD_ACCOUNT_ID"):
+    os.environ[_k] = ""
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import shutil  # noqa: E402
