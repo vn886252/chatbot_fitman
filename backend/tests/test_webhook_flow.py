@@ -210,7 +210,8 @@ class TestWebhookAndRoutes:
 
     @pytest.mark.anyio
     async def test_custom_order_endpoint(self):
-        with patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock) as mock_tg:
+        with patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock) as mock_tg, \
+                patch("app.services.telegram_service.send_telegram_photo_file", new_callable=AsyncMock):
             payload = {
                 "ten_khach_hang": "Test Customer",
                 "so_dien_thoai": "0987654321",
@@ -262,7 +263,8 @@ class TestWebhookAndRoutes:
 
     @pytest.mark.anyio
     async def test_quick_order_and_tracking_flow(self):
-        with patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock) as mock_tg:
+        with patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock) as mock_tg, \
+                patch("app.services.telegram_service.send_telegram_photo_file", new_callable=AsyncMock):
             payload = {
                 "customer_name": "Trần Quốc Toản",
                 "customer_phone": "0912345678",

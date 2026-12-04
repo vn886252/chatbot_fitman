@@ -55,14 +55,13 @@ async def test_kyle_case_three_items_not_six_and_no_images():
         mock_post.return_value = _llm(wrong)
         res = await generate_response(list(ALREADY_SENT), "mẫu 1 mẫu 6 quần mẫu 4")
     reply = res["reply_text"]
-    assert "áo 1, áo 6, quần Q4" in reply
-    assert "3 món" in reply and "400k" in reply
+    assert "áo 1, 6 và quần Q4" in reply
+    assert "400k" in reply
     assert "6 món" not in reply and "790" not in reply
     assert reply.rstrip().endswith("?")
     assert res["suggested_images"] == []
-    # AI cũng được báo đúng số món trước khi trả lời
-    sent = mock_post.call_args[1]["json"]["messages"]
-    assert any("3 món" in str(m.get("content")) and m["role"] == "system" for m in sent)
+    # Khách chọn mã: code đếm và trả lời luôn, không hỏi AI (AI hay đếm sai)
+    mock_post.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -110,7 +109,7 @@ async def test_availability_question_is_not_a_selection():
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = _llm("Dạ mẫu 46 còn đủ size ạ, anh cao nặng bao nhiêu ạ?")
         res = await generate_response(list(ALREADY_SENT), "mẫu 46 còn không shop")
-    assert "còn hàng đủ size" in res["reply_text"]
+    assert "mẫu 46 còn đủ size" in res["reply_text"]
 
 
 # ---- Lỗi kyle báo lần 2 (2026-12-03) ----
@@ -121,7 +120,9 @@ async def test_availability_question_is_not_a_selection():
     ("lấy 2 áo quần 4", [], ["Q4"], [], 2),
     ("2 áo 1 quần mẫu 46 47 q4", ["46", "47"], ["Q4"], [], 0),
     ("lấy mẫu M8", [], [], ["M8"], 0),
-    ("lấy m1 với q2", ["M1"], ["Q2"], [], 0),
+    # Chủ shop không có mã M1, M2 (04/12); R9 có trong ảnh mẫu mới
+    ("lấy m1 với q2", [], ["Q2"], ["M1"], 0),
+    ("lấy r9 với q2", ["R9"], ["Q2"], [], 0),
 ])
 def test_parse_quantities_names_and_unknown_codes(text, ao, quan, khong_ro, thieu):
     from app.tools.business_rules import mon_con_thieu
@@ -139,7 +140,7 @@ async def test_basketball_white_black_plus_short_is_three_items():
         mock_post.return_value = _llm("Dạ anh chọn quần Q4, 180k ạ")
         res = await generate_response(list(ALREADY_SENT), "lấy anh 2 mẫu bóng rổ trắng đen. quần 4")
     r = res["reply_text"]
-    assert "áo B2, áo B1, quần Q4 = 3 món" in r and "400k" in r
+    assert "áo B2, B1 và quần Q4" in r and "400k" in r
     assert r.rstrip().endswith("?")
 
 
@@ -192,10 +193,10 @@ async def test_cart_adds_up_across_messages_and_resets_on_change():
         r1 = await generate_response(list(ALREADY_SENT), "quần 4", sender_id=sid)
         assert "quần Q4" in r1["reply_text"] and "180k" in r1["reply_text"]
         r2 = await generate_response(list(ALREADY_SENT), "thêm áo 46", sender_id=sid)
-        assert "áo 46, quần Q4" in r2["reply_text"] and "300k" in r2["reply_text"]
+        assert "áo 46 và quần Q4" in r2["reply_text"] and "300k" in r2["reply_text"]
         # Sau đó khách gửi số đo: bot nhắc đúng giỏ và xin SĐT
         r3 = await generate_response(list(ALREADY_SENT), "1m75 70kg", sender_id=sid)
-        assert "áo 46, quần Q4" in r3["reply_text"] and "SĐT" in r3["reply_text"]
+        assert "áo 46 và quần Q4" in r3["reply_text"] and "sđt" in r3["reply_text"]
         r4 = await generate_response(list(ALREADY_SENT), "đổi lấy áo 30 thôi", sender_id=sid)
         assert "áo 30" in r4["reply_text"] and "Q4" not in r4["reply_text"] and "180k" in r4["reply_text"]
 

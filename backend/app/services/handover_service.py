@@ -284,6 +284,8 @@ def check_human_request_intent(text: str) -> bool:
 
     text_lower = text.lower().strip()
 
+    # "bot hả", "có ai không", "alo shop" KHÔNG nằm ở đây: bot tự trả lời (chào / nói thật là trợ lý tự động
+    # và hỏi khách có cần gặp nhân viên không) thay vì im lặng 2 tiếng chờ người.
     keywords = [
         "gặp nhân viên", "gap nhan vien",
         "gặp người thật", "gap nguoi that",
@@ -308,13 +310,9 @@ def check_human_request_intent(text: str) -> bool:
         "người trực page", "nguoi truc page",
         "không nói chuyện với bot", "khong noi chuyen voi bot",
         "đổi người", "doi nguoi",
-        "alo shop", "alo shop ơi", "alo shop oi",
-        "có ai không", "co ai khong",
-        "có ai ko", "co ai ko",
         "có ai trực không", "co ai truc khong",
         "có ai trực ko", "co ai truc ko",
         "shop đâu rồi", "shop dau roi",
-        "bot à", "bot a", "bot hả", "bot ha",
         "cho gặp người", "cho gap nguoi"
     ]
 

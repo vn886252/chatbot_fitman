@@ -336,7 +336,7 @@ async def test_manual_order_command(tmp_path):
     from app.services.telegram_service import handle_manual_order_command
     from app.services.customer_service import save_customer_profile
     from app.services.order_service import get_daily_summary
-    from datetime import datetime
+    from datetime import datetime, timezone, timedelta
 
     orders_file = tmp_path / "test_manual_orders.json"
     customers_file = tmp_path / "test_manual_customers.json"
@@ -368,7 +368,7 @@ async def test_manual_order_command(tmp_path):
         assert "1523979186418810" in sent_text
 
         # Xác nhận đơn được lưu và tính doanh thu
-        today_str = datetime.now().strftime("%Y-%m-%d")
+        today_str = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")  # giờ VN như order_service
         summary = get_daily_summary(today_str)
         assert summary["total_orders"] == 1
         assert summary["total_revenue"] == 300000

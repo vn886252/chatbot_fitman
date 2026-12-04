@@ -83,6 +83,20 @@ async def get_customer_name(recipient_id: str) -> str:
     return "Khách hàng"
 
 
+async def send_sender_action(recipient_id: str, action: str = "typing_on") -> bool:
+    """Hiện "đang soạn tin..." cho khách (typing_on / typing_off / mark_seen). Lỗi thì bỏ qua."""
+    if not settings.FB_PAGE_ACCESS_TOKEN:
+        return False
+    url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.post(url, json={"recipient": {"id": recipient_id}, "sender_action": action})
+            return response.status_code == 200
+    except Exception as e:
+        logger.warning(f"sender_action {action} failed: {e}")
+        return False
+
+
 async def send_text_message(recipient_id: str, text: str, notification_type: str = "REGULAR") -> bool:
     record_bot_outgoing(recipient_id, text)
     url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
@@ -356,10 +370,10 @@ async def send_image_carousel(recipient_id: str, images: list[str]) -> bool:
         subtitle = "Cotton 100% 260GSM, Form Oversize Gym Bro"
         img_low = img.lower()
         if "mau_moi_1" in img_low or "moi1" in img_low:
-            title = "Mẫu mới 1: Trắng / Kem"
+            title = "Mẫu mới: B1, B2, YL10-YL12, R6-R9"
             subtitle = "Form Oversize CBUM, Cotton 260GSM"
         elif "mau_moi_2" in img_low or "moi2" in img_low:
-            title = "Mẫu mới 2: Đen"
+            title = "Mẫu mới: R1-R4"
             subtitle = "Form Oversize CBUM, Cotton 260GSM"
         elif "model_b1" in img_low:
             title = "Mẫu B1: Basketball Đen"

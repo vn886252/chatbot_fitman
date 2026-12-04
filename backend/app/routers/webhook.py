@@ -1,12 +1,15 @@
+import re
 import time
 import asyncio
 import logging
 from collections import defaultdict, OrderedDict
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 from app.config import settings
 from app.storage import data_file, read_json, write_json
 from app.services.llm_service import generate_response
-from app.services.facebook_service import send_text_message, send_image_message, send_image_grid, get_customer_name
+from app.services.facebook_service import (send_text_message, send_image_message, send_image_grid, get_customer_name,
+                                           send_sender_action)
+from app.services import human_reply as hr
 from app.services.handover_service import (
     is_bot_sent,
     is_recent_bot_outgoing,
@@ -88,6 +91,41 @@ async def send_welcome(sender_id: str, user_text: str = "") -> None:
     _conversation_history[sender_id].append({"role": "user", "content": user_text or "Bắt đầu"})
     _conversation_history[sender_id].append({"role": "assistant", "content": f"{welcome}\n[Đã gửi 2 ảnh mẫu mới]"})
 
+# "có ai không", "alo shop" ở tin ĐẦU TIÊN chỉ là lời chào -> bot chào lại, không im lặng chờ người
+_SOFT_CALL_RE = re.compile(
+    r"^\s*(?:alo+\s*)?(?:shop\s*(?:ơi|oi)?\s*)?(?:có ai (?:không|ko|k|khong)|co ai (?:khong|ko)|alo shop(?:\s*(?:ơi|oi))?|alo+)"
+    r"\s*(?:shop|ạ|a|vậy|v|ơi|oi)?\s*[?.!]*\s*$"
+)
+
+
+async def send_like_human(sender_id: str, text: str, started: float = 0.0) -> None:
+    """
+    Gửi tin như người thật nhắn: hiện "đang soạn tin...", chờ chút theo độ dài tin,
+    tin 2 dòng thì tách thành 2 tin liên tiếp. Chủ shop vào chat giữa chừng thì dừng.
+    """
+    bubbles = hr.split_bubbles(text)
+    for i, bubble in enumerate(bubbles):
+        if settings.HUMAN_TYPING_DELAY > 0:
+            await send_sender_action(sender_id, "typing_on")
+            wait = settings.HUMAN_TYPING_DELAY * min(0.8 + len(bubble) / 45.0, 3.0)
+            if i == 0 and started:
+                wait -= time.monotonic() - started  # thời gian bot đã nghĩ cũng tính là thời gian gõ
+            if wait > 0:
+                await asyncio.sleep(wait)
+            paused, _ = is_bot_paused(sender_id)
+            if paused:
+                return
+        await send_text_message(sender_id, bubble)
+
+
+def _customer_profile(sender_id: str) -> dict:
+    try:
+        from app.services.customer_service import get_customer_profile
+        return get_customer_profile(sender_id) or {}
+    except Exception:
+        return {}
+
+
 def is_mid_duplicate(mid: str) -> bool:
     """Kiểm tra và ghi nhận mid. Trả về True nếu mid đã từng được xử lý trong cache."""
     if not mid:
@@ -145,12 +183,21 @@ async def verify_webhook(request: Request):
 
 
 @router.post("/webhook")
-async def handle_webhook(request: Request):
+async def handle_webhook(request: Request, background_tasks: BackgroundTasks):
     try:
         data = await request.json()
     except Exception:
         return {"status": "INVALID_JSON"}
+    if data.get("object") != "page":
+        return {"status": "NOT_A_PAGE_EVENT"}
+    # Trả 200 cho Facebook ngay, việc trả lời khách (có "đang soạn tin..." như người thật) chạy ngay sau đó.
+    # Facebook chỉ chờ webhook khoảng 20 giây, chờ lâu hơn sẽ bị gửi lại / đánh dấu webhook lỗi.
+    background_tasks.add_task(process_webhook_data, data)
+    return {"status": "EVENT_RECEIVED"}
 
+
+async def process_webhook_data(data: dict) -> None:
+    """Xử lý các tin nhắn trong 1 lần Facebook gọi webhook (tin của cùng 1 khách chạy lần lượt theo khóa từng khách)."""
     if data.get("object") == "page":
         for entry in data.get("entry", []):
             for event in entry.get("messaging", []):
@@ -384,16 +431,23 @@ async def handle_webhook(request: Request):
                                 )
 
                                 # Phản hồi nhẹ nhàng giữ chân khách trên Facebook Messenger
-                                image_reply = "Dạ em nhận được ảnh mẫu rồi, nhân viên kiểm tra ngay ạ! Anh cho em xin chiều cao cân nặng để chọn size nha? 💪"
+                                prof = _customer_profile(sender_id)
+                                image_reply = hr.apply_xung_ho(
+                                    hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao"))),
+                                    prof.get("xung_ho"))
 
-                                await send_text_message(sender_id, image_reply)
+                                await send_like_human(sender_id, image_reply)
                                 history_entry = f"[Khách gửi ảnh mẫu]{f': {user_text}' if user_text else ''}"
                                 _conversation_history[sender_id].append({"role": "user", "content": history_entry})
                                 _conversation_history[sender_id].append({"role": "assistant", "content": image_reply})
                                 continue
 
                             # Kiểm tra nếu khách hàng yêu cầu gặp người thật / nhân viên
-                            if check_human_request_intent(user_text):
+                            wants_human = check_human_request_intent(user_text)
+                            if wants_human and _SOFT_CALL_RE.match((user_text or "").lower()) and not any(
+                                    m.get("role") == "assistant" for m in _conversation_history[sender_id]):
+                                wants_human = False  # tin đầu tiên "có ai không shop": chào lại khách
+                            if wants_human:
                                 logger.info(f"[Handover] Customer {sender_id} requested human: '{user_text}'")
                                 pause_bot(sender_id, reason="customer_requested")
                                 customer_name = await get_customer_name(sender_id)
@@ -407,7 +461,7 @@ async def handle_webhook(request: Request):
                                 )
 
                                 # Phản hồi nhẹ nhàng cho khách rồi dừng tự động
-                                handoff_reply = "Dạ em báo nhân viên vào ngay, anh đợi em chút được không ạ? 💪"
+                                handoff_reply = hr.apply_xung_ho(hr.HANDOFF_REPLY, _customer_profile(sender_id).get("xung_ho"))
                                 await send_text_message(sender_id, handoff_reply)
                                 _conversation_history[sender_id].append({"role": "user", "content": user_text})
                                 _conversation_history[sender_id].append({"role": "assistant", "content": handoff_reply})
@@ -419,6 +473,9 @@ async def handle_webhook(request: Request):
                             # Lấy tên khách hàng từ Facebook Graph API
                             customer_name = await get_customer_name(sender_id)
 
+                            started = time.monotonic()
+                            if settings.HUMAN_TYPING_DELAY > 0:
+                                await send_sender_action(sender_id, "typing_on")
                             res = await generate_response(
                                 history,
                                 user_text,
@@ -430,6 +487,29 @@ async def handle_webhook(request: Request):
                             if not suggested_images and res.get("suggested_image"):
                                 suggested_images = [res.get("suggested_image")]
                             follow_up_text = res.get("follow_up_text", "")
+                            if res.get("handover"):
+                                # Khách đồng ý gặp nhân viên: dừng bot, báo chủ shop vào chat
+                                pause_bot(sender_id, reason="customer_requested")
+                                try:
+                                    await send_handover_alert(
+                                        customer_id=sender_id,
+                                        customer_name=customer_name,
+                                        event_type="customer_requested",
+                                        user_text=user_text,
+                                    )
+                                except Exception as ex:
+                                    logger.warning(f"handover alert failed: {ex}")
+                            elif res.get("need_owner"):
+                                # Bot không chắc câu trả lời -> báo chủ shop vào trả lời
+                                try:
+                                    await send_handover_alert(
+                                        customer_id=sender_id,
+                                        customer_name=customer_name,
+                                        event_type="bot_unsure",
+                                        user_text=user_text,
+                                    )
+                                except Exception as ex:
+                                    logger.warning(f"bot_unsure alert failed: {ex}")
 
                             # Cập nhật lịch sử — chỉ lưu user + assistant có text content
                             # Bỏ: role=system, role=tool, assistant chỉ có tool_calls (không có text)
@@ -448,6 +528,9 @@ async def handle_webhook(request: Request):
 
                             # KIỂM TRA LẦN CUỐI: Trong lúc bot đang suy nghĩ (gọi LLM), nếu người thật đã vào nhắn tin thì HỦY BỎ câu trả lời của bot ngay lập tức!
                             paused_now, _ = is_bot_paused(sender_id)
+                            if paused_now and res.get("handover"):
+                                await send_text_message(sender_id, reply_text)
+                                continue
                             if paused_now:
                                 logger.info(f"[Handover] Admin intervened during generation for {sender_id}. Suppressing bot reply!")
                                 continue
@@ -461,7 +544,7 @@ async def handle_webhook(request: Request):
                                     else:
                                         logger.warning(f"[Webhook] Suppressed repeated busy error message for {sender_id}.")
                                 else:
-                                    await send_text_message(sender_id, reply_text)
+                                    await send_like_human(sender_id, reply_text, started)
 
                             # Gửi ảnh đính kèm dạng ảnh gốc (Native Photo Attachment):
                             # - Cho phép khách chạm vào là phóng to / zoom xem chi tiết từng mã số và form áo.
@@ -482,8 +565,8 @@ async def handle_webhook(request: Request):
                             if follow_up_text:
                                 paused_during_followup, _ = is_bot_paused(sender_id)
                                 if not paused_during_followup:
-                                    await asyncio.sleep(0.5)
-                                    await send_text_message(sender_id, follow_up_text)
+                                    await asyncio.sleep(0.5 if settings.HUMAN_TYPING_DELAY > 0 else 0)
+                                    await send_like_human(sender_id, follow_up_text)
 
                         except Exception as e:
                             logger.error(f"Error handling message for {sender_id}: {e}", exc_info=True)
@@ -496,5 +579,3 @@ async def handle_webhook(request: Request):
                                 logger.warning(f"[Webhook] Suppressed repeated exception error message for {sender_id}.")
 
         _persist_history()
-        return {"status": "EVENT_RECEIVED"}
-    return {"status": "NOT_A_PAGE_EVENT"}

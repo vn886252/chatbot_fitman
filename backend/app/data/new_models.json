@@ -15,15 +15,32 @@
       "added_at": "2026-10-14T02:19:46.947127"
     },
     {
-      "id": "M1",
+      "id": "ANH_MOI_1",
       "image_url": "/static/products/mau_moi_1.png",
-      "description": "Mẫu mới 1: Áo thun Oversize Fitman (Màu trắng/kem)",
+      "description": "Ảnh tổng hợp mẫu mới: YL10, YL11, YL12, B1 (bóng rổ đen), B2 (bóng rổ trắng), R6, R7, R8, R9",
+      "codes": [
+        "YL10",
+        "YL11",
+        "YL12",
+        "B1",
+        "B2",
+        "R7",
+        "R6",
+        "R8",
+        "R9"
+      ],
       "added_at": "2026-10-18T00:00:00"
     },
     {
-      "id": "M2",
+      "id": "ANH_MOI_2",
       "image_url": "/static/products/mau_moi_2.png",
-      "description": "Mẫu mới 2: Áo thun Oversize Fitman (Màu đen)",
+      "description": "Ảnh tổng hợp mẫu mới: R1, R2, R3, R4",
+      "codes": [
+        "R3",
+        "R4",
+        "R2",
+        "R1"
+      ],
       "added_at": "2026-10-18T00:00:00"
     }
   ]

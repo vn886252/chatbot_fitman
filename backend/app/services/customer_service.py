@@ -82,7 +82,9 @@ def save_customer_profile(sender_id: str, data_dict: Optional[Dict[str, Any]] = 
         "adset_name",
         "meta_campaign_name",
         "anh_gan_nhat",
-        "has_sent_product_photos"
+        "has_sent_product_photos",
+        "xung_ho",
+        "ma_vua_xem"
     ]
 
     for field in valid_fields:

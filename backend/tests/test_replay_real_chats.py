@@ -84,15 +84,15 @@ def test_chat_1_quan_q6_q7_plus_two_basketball_is_four_items_530k():
     chat = Chat("replay_chat_1")
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=gpt.handler()):
         r1, img1 = chat.send("lấy a thêm q6 q7")
-        assert "quần Q6, quần Q7" in r1 and "300k" in r1 and img1 == []
+        assert "quần Q6, Q7" in r1 and "300k" in r1 and img1 == []
 
         r2, img2 = chat.send("2 áo bóng rổ nữa e")
         # Chỉ có 2 mẫu bóng rổ (B1 đen, B2 trắng) -> lấy cả 2, cộng với 2 quần đã chọn
-        assert "áo B1, áo B2, quần Q6, quần Q7 = 4 món" in r2 and "530k" in r2, r2
+        assert "áo B1, B2 và quần Q6, Q7" in r2 and "530k" in r2, r2
         assert img2 == []
 
         r3, img3 = chat.send("bóng rổ đen trăng")
-        assert "4 món" in r3 and "530k" in r3 and "400k" not in r3, r3
+        assert "áo B1, B2 và quần Q6, Q7" in r3 and "530k" in r3 and "400k" not in r3, r3
         assert r3.rstrip().endswith("?")
 
 
@@ -110,7 +110,7 @@ def test_chat_2_size_then_basketball_and_asks_for_shorts_then_complains_no_photo
         assert "M6" not in r1 and "1m60" in r1 and "80kg" in r1, r1
 
         r2, img2 = chat.send("lấy a bóng rổ trắng đen đi e, có quần ko e")
-        assert "áo B2, áo B1" in r2 and "300k" in r2, r2
+        assert "áo B2, B1" in r2 and "300k" in r2, r2
         # Khách hỏi có quần không -> bot nói gửi ảnh quần và PHẢI gửi ảnh quần thật
         assert "quần" in r2 and len(img2) >= 1, (r2, img2)
         assert all("nhom_3" in x or "nhom_5" in x for x in img2), img2
