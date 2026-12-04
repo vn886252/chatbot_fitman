@@ -4,7 +4,7 @@ Giả lập 10 khách nhắn Page như người thật, chạy qua đúng đư�
 Chạy với GPT thật (cần OPENAI_API_KEY trong .env, mạng vào được api.openai.com):
     cd backend && python scripts/simulate_customers.py --real
 Chạy với "AI giả" cố tình mắc các lỗi GPT hay mắc (gọi tạo đơn bừa, nói sai giá, hứa gửi ảnh):
-    cd backend && python scripts/simulate_customers.py
+    cd backend && python scripts/simulate_customers.py          (--all: thêm khách tự nhiên, --longtail: thêm câu lạ)
 
 Không gửi gì lên Facebook / Telegram: mọi lệnh gửi tin đều bị chặn lại và chỉ in ra màn hình.
 """
@@ -60,6 +60,24 @@ SCENARIOS = [
         "162.63kg", "63 jg", "đơn dưới 300k có freeship không", "vải gì vậy shop", "ship ra hà nội mất mấy ngày"]),
 ]
 
+
+# Câu lạ mà code không có sẵn câu trả lời -> GPT trả lời. Chạy với --real hoặc --longtail để xem GPT thật nói gì
+# (không được bịa: không biết thì phải "hỏi lại chủ shop").
+LONGTAIL_SCENARIOS = [
+    ("Lạ: mặc đi chơi", ["hi", "áo này mặc đi chơi được không"]),
+    ("Lạ: giờ giao", ["lấy 46 size L", "giao giờ hành chính được không"]),
+    ("Lạ: so 2 mẫu", ["cho mình hỏi áo 46 với 47 khác nhau sao"]),
+    ("Lạ: giặt máy", ["áo giặt máy được ko"]),
+    ("Lạ: mới tập gym", ["a mới tập gym được 2 tháng, nên mặc size nào cho đẹp", "a 1m70 68kg"]),
+    ("Lạ: gói quà", ["mua làm quà sinh nhật được ko, có gói quà ko"]),
+    ("Lạ: phối đồ", ["áo 46 với quần 4 phối với nhau đẹp ko"]),
+    ("Lạ: so giá shop khác", ["sao shop khác bán 120k mà shop bán 180k"]),
+    ("Lạ: tập nặng", ["áo này tập nặng có rách ko"]),
+    ("Lạ: tiếng Anh", ["hello, do you ship to Singapore?"]),
+    ("Lạ: giáo án", ["shop có tư vấn giáo án tập gym ko"]),
+    ("Lạ: đùa", ["mặc vào có to như CBUM ko 😂"]),
+    ("Lạ: chưa nhận ra size", ["lấy 46", "a mặc áo thun bình thường size L thì bên e size gì"]),
+]
 
 # Khách nói chuyện tự nhiên như khách thật từ quảng cáo (không theo kịch bản đẹp)
 REAL_SCENARIOS = [
@@ -205,6 +223,8 @@ def find_issues(text, replies, images, prev_replies=()):
 def run(real: bool) -> int:
     problems = 0
     scenarios = SCENARIOS + REAL_SCENARIOS if (real or "--all" in sys.argv) else SCENARIOS
+    if real or "--longtail" in sys.argv:
+        scenarios = scenarios + LONGTAIL_SCENARIOS
     for idx, (title, turns) in enumerate(simulate(real, scenarios), 1):
         print(f"\n===== Khách {idx}: {title} =====")
         prev = ()

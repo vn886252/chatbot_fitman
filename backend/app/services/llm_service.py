@@ -1052,6 +1052,10 @@ async def generate_response(
             det_reply = f"Dạ vâng, em ghi {hr.fmt_w(_w_now)} rồi nha anh, mình mặc size {known_size} ạ.\n{q}"
     elif det_reply is None and not _w_now and known_weight and fit_q and (asked or which_size_q):
         det_reply = _size_answer(known_weight, known_height)
+    elif det_reply is None and not _w_now and not known_weight and re.search(
+            r"\bnên (?:mặc|lấy|chọn|mua)|mặc size (?:nào|gì|mấy)|lấy size (?:nào|gì|mấy)|chọn size|"
+            r"size (?:nào|gì|mấy) (?:cho )?(?:vừa|hợp|đẹp|chuẩn)", _lower_msg):
+        det_reply = hr.ask_measure_for_size(asked)
     elif det_reply is None and not _w_now and not known_weight and fit_q and asked:
         faq = hr.answer_policy_question(_lower_msg, recent_bot)
         det_reply = hr.ask_measure_for_size(asked, lead=faq if faq and faq != hr.OWNER_REPLY else "")

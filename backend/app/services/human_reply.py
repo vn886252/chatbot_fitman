@@ -707,11 +707,13 @@ POLICY_FAQ = [
      r"ra màu|phai màu|bay màu|co rút|co rut|co lại|bị co|có co\b(?! giãn| dãn)|xù lông|xu long|bị xù|\bbai\b|giãn ra|bạc màu|lem màu|"
      r"hỏa tốc|hoả tốc|trong ngày|\bgrab\b|giống hình|giống ảnh|ảnh thật|hình thật|có video|quay video|\bclip\b|"
      r"in hay thêu|thêu hay in|bị bong|bong tróc|bong (?:chữ|hình)|áo trơn|hoá đơn|hóa đơn|xuất xứ|made in|có túi|túi quần|"
-     r"(?:chuyển khoản|\bck\b)(?! trước)|\bmomo\b|zalo|hotline|số (?:của )?shop|sđt (?:của )?shop",
+     r"(?:chuyển khoản|\bck\b)(?! trước)|\bmomo\b|zalo|hotline|số (?:của )?shop|sđt (?:của )?shop|"
+     r"giờ hành chính|giờ giao|hẹn giờ|giao (?:vào )?(?:buổi |lúc )?(?:sáng|chiều|tối|trưa|thứ \d|chủ nhật|cuối tuần)|gói quà",
      OWNER_REPLY,
      {"owner"}),
     ("hot",
-     r"nóng không|nóng ko|nóng k\b|có nóng|bí không|bí ko|thoáng không|thoáng ko|mặc (?:đi )?tập|đi tập|tập gym|mồ hôi|thấm hút",
+     r"nóng không|nóng ko|nóng k\b|có nóng|bí không|bí ko|thoáng không|thoáng ko|mồ hôi|thấm hút|"
+     r"(?:mặc|đi|để) (?:đi )?tập (?:gym )?(?:được|đc|dc|ok|ổn|thích|hợp)",
      "Dạ áo cotton 100% thoáng mát, mặc đi tập thoải mái lắm anh.",
      {"hot"}),
     ("fabric",
