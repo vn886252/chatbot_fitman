@@ -125,6 +125,8 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
         )
         assert len(res["suggested_images"]) == 2
         assert "Em gửi anh 2 mẫu mới nhất" in res["reply_text"]
+        # Câu freeship trả lời theo chính sách cố định, không theo AI
+        assert "180k đã gồm ship" in res["reply_text"]
 
 
 @pytest.mark.asyncio
@@ -159,7 +161,9 @@ async def test_ask_model_choice_does_not_attach_images_when_already_sent():
         )
         # Vì đã gửi ảnh trước đó nên không tự động đính kèm thêm ảnh
         assert len(res["suggested_images"]) == 0
-        assert "Anh đã chọn được mẫu nào chưa ạ?" in res["reply_text"]
+        # AI bịa "thun lạnh co giãn 4 chiều" -> code trả lời đúng chất vải thật
+        assert "cotton 100%" in res["reply_text"] and "thun lạnh" not in res["reply_text"]
+        assert res["reply_text"].rstrip().endswith("?")
 
 
 
@@ -172,7 +176,7 @@ def test_enforce_brevity_without_question_keeps_first_sentence():
 @pytest.mark.parametrize("llm_text,user_msg", [
     ("Dạ áo bên em là cotton 100% 260GSM thoáng mát ạ! 💪", "vải gì shop"),
     ("Dạ bên em được kiểm tra hàng trước khi thanh toán nha anh.", "có được kiểm tra hàng không"),
-    ("Dạ em ghi nhận rồi ạ. Bên em giao toàn quốc nha. Ship 2-3 ngày ạ.", "ship bao lâu"),
+    ("Dạ em ghi nhận rồi ạ. Bên em giao toàn quốc nha. Ship 2-3 ngày ạ.", "ok e"),  # "ship bao lâu" giờ trả lời cố định: hỏi lại chủ shop
 ])
 @pytest.mark.asyncio
 async def test_every_reply_ends_with_question(llm_text, user_msg):

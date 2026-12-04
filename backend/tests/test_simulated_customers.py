@@ -111,3 +111,34 @@ def test_size_over_limit_and_typo():
     assert tinh_size(120, 1.6).get("het_size")
     assert not tinh_size(105, 1.8).get("het_size")
     assert phan_tich_ma_chon("quàn 2")["quan"] == ["Q2"]
+
+
+def test_kyle_real_chat_2026_12_04_noon(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Chat thật 04/12 trưa: số đo viết liền, hỏi freeship"]))
+    # "162.63kg" = cao 1m62 nặng 63kg, không phải 162kg
+    assert "1m62" in reply["162.63kg"] and "63kg" in reply["162.63kg"] and "chật" not in reply["162.63kg"]
+    assert "63kg" in reply["63 jg"]
+    # Câu hỏi chính sách: trả lời cố định, không để AI bịa
+    ship = reply["đơn dưới 300k có freeship không"]
+    assert "180k đã gồm ship" in ship and "Dạ không ạ" not in ship
+    assert "cotton" in reply["vải gì vậy shop"]
+
+
+def test_unknown_question_alerts_owner():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+    from app.services.llm_service import generate_response
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=sim._resp(
+            {"role": "assistant", "content": "Dạ để em hỏi lại chủ shop rồi báo anh ngay ạ."})):
+        res = asyncio.run(generate_response([], "ship ra cà mau mất mấy ngày"))
+    assert res["need_owner"] is True
+
+
+def test_invented_ship_fee_is_replaced():
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+    from app.services.llm_service import generate_response
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=sim._resp(
+            {"role": "assistant", "content": "Dạ không ạ, đơn hàng dưới 300k sẽ tính phí ship 35k. Anh có muốn xem bảng giá không?"})):
+        res = asyncio.run(generate_response([], "mua 1 cái tính sao e"))
+    assert "35k" not in res["reply_text"] and "180k đã gồm ship" in res["reply_text"]

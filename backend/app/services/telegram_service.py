@@ -472,6 +472,14 @@ async def send_handover_alert(
 
 💡 <i>Khách vừa gửi ảnh mẫu qua Messenger. Bấm <b>💬 Mở chat trên Fanpage</b> bên dưới để mở ngay cuộc trò chuyện này trên Meta Business Suite nhé!</i>"""
 
+    elif event_type == "bot_unsure":
+        msg = f"""❓ <b>KHÁCH HỎI CÂU BOT KHÔNG CÓ CÂU TRẢ LỜI</b>
+👤 <b>Khách hàng:</b> {c_name}
+🆔 <b>ID:</b> <code>{c_id}</code>
+💬 <b>Khách hỏi:</b> <i>"{u_text}"</i>{extra_info_block}
+
+💡 <i>Bot đã nhắn khách "em hỏi lại chủ shop". Anh vào trả lời giúp, bot sẽ tự dừng với khách này.</i>"""
+
     else:
         msg = f"🔔 <b>THÔNG BÁO TỪ KHÁCH HÀNG</b>\n👤 <b>{c_name}</b> (<code>{c_id}</code>): {u_text}{extra_info_block}"
 

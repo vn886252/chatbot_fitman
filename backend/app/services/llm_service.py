@@ -53,10 +53,18 @@ def extract_body_measurements_from_text(text: str) -> tuple[Optional[float], Opt
     """
     if not text:
         return None, None
-    kg_m = re.search(r'(?:(?:nặng|nang)\s*)?(\d{2,3}(?:\.\d+)?)\s*(?:kg|kí|ký|ki|cân|can)\b', text, re.IGNORECASE)
+    # "162.63kg", "162,63", "170 65", "165/60 ký": chiều cao (cm) + cân nặng viết liền
+    combo = re.search(r'(?<![\d.,])(1[4-9]\d)\s*[.,/\s-]\s*(\d{2,3})\s*(?:kg|kí|ký|ki|jg|kq|kgs|cân|can|k)?(?![\d.,])', text, re.IGNORECASE)
+    if combo and 35 <= int(combo.group(2)) <= 150 and (
+            re.search(r'(?:kg|kí|ký|ki|jg|kq|cân|can|k)\b', text[combo.end() - 4:combo.end() + 1], re.IGNORECASE)
+            or len(re.findall(r"\S+", text)) <= 6):
+        return float(combo.group(2)), int(combo.group(1)) / 100.0
+    kg_m = re.search(r'(?:(?:nặng|nang)\s*)?(\d{2,3}(?:\.\d+)?)\s*(?:kg|kí|ký|ki|cân|can|jg|kq|kgs|kilo)\b', text, re.IGNORECASE)
     if not kg_m:
         kg_m = re.search(r'(?:nặng|nang)\s*(\d{2,3}(?:\.\d+)?)\b', text, re.IGNORECASE)
     weight = float(kg_m.group(1)) if kg_m else None
+    if weight is not None and not (35 <= weight <= 160):
+        weight = None  # số vô lý (vd "1620kg") -> coi như chưa có, để bot hỏi lại
 
     # Chiều cao: 1m60, 1m7, 1.70m, 170cm, cao 165
     h_m1 = re.search(r'\b1[mM](\d{1,2})\b', text)
@@ -126,7 +134,7 @@ def is_measurement_only(text_lower: str) -> bool:
     if not tokens:
         return False
     for t in tokens:
-        if t in _MEASURE_FILLER or re.fullmatch(r"\d+(?:[.,]\d+)?(?:kg|kí|ký|ki|cm|m)?|1?m\d{1,2}|1m|\d", t):
+        if t in _MEASURE_FILLER or re.fullmatch(r"\d+(?:[.,]\d+)?(?:kg|kí|ký|ki|cm|m|jg|kq|kgs)?|1?m\d{1,2}|1m|\d|jg|kq|kgs|kilo", t):
             continue
         return False
     return True
@@ -249,6 +257,29 @@ def _code_images(selection: Dict[str, Any]) -> List[str]:
             if img not in imgs:
                 imgs.append(img)
     return imgs
+
+
+# Câu hỏi chính sách: trả lời CỐ ĐỊNH bằng code, không để AI tự chế (yêu cầu chủ shop)
+_POLICY_FAQ = [
+    (r"free\s?ship|phí ship|phi ship|tiền ship|tien ship|ship bao nhiêu|ship bao nhieu|mất phí ship|tính ship|phí vận chuyển|(?:dưới|duoi) \d+k?.*ship",
+     "Dạ 1 món 180k đã gồm ship 30k, từ 2 món (300k) là freeship toàn quốc ạ."),
+    (r"\bcod\b|thanh toán khi nhận|kiểm tra hàng|kiem tra hang|xem hàng|được kiểm|coi hàng",
+     "Dạ bên em giao COD, anh được kiểm tra hàng rồi mới thanh toán ạ."),
+    (r"đổi (?:size|hàng|trả|được|đc|dc)|đổi trả|trả hàng|tra hang|không vừa|ko vừa|k vừa|bảo hành",
+     "Dạ mặc không vừa thì shipper đổi size tận nhà miễn phí trong 7 ngày ạ."),
+    (r"vải|chất liệu|chat lieu|chất vải|cotton|dày không|dày ko|nóng không|nóng ko|co giãn|xù lông|ra màu",
+     "Dạ vải cotton 100%, dày 260GSM, mặc thoáng và giữ form ạ."),
+    (r"mấy ngày|bao lâu|bao giờ (?:nhận|tới|đến|có)|khi nào (?:nhận|tới|đến|có)|giao (?:mất|trong)|nhanh không|nhanh ko",
+     "Dạ để em hỏi lại chủ shop rồi báo anh ngay ạ."),
+    (r"shop ở đâu|shop o dau|cửa hàng|cua hang|ghé shop|ghé xem|tới shop|đến shop|qua shop|địa chỉ shop|shop mình ở",
+     "Dạ bên em chỉ bán online, giao toàn quốc ạ."),
+]
+
+
+def answer_policy_question(text_lower: str) -> str:
+    """Trả lời cố định cho câu hỏi về ship, COD, đổi trả, chất vải, cửa hàng. Không khớp thì trả rỗng."""
+    answers = [ans for pat, ans in _POLICY_FAQ if re.search(pat, text_lower)]
+    return " ".join(answers[:2])
 
 
 def merge_cart(profile: Optional[Dict[str, Any]], selection: Dict[str, Any], lower_msg: str) -> Dict[str, Any]:
@@ -956,6 +987,8 @@ async def generate_response(
         if not promises_images(reply_text):
             reply_text += "\nEm gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?"
 
+    need_owner = False
+    order_done_before = bool(cart["so_luong"] and info.get("da_len_don") and info["da_len_don"] == cart_signature(cart))
     # TỰ LÊN ĐƠN: đã đủ giỏ + size + SĐT + địa chỉ thì code tự tạo đơn (không phụ thuộc AI có gọi tool hay không)
     has_measure = bool(known_weight or known_height)
     auto_order_text = ""
@@ -1051,6 +1084,7 @@ async def generate_response(
             or bool(re.search(r"\bsize\b|\bsai\b|\bsz\b|vừa (?:ko|không|k)\b|mặc (?:được|đc|dc|vừa)", _lower_msg))
         )
         from app.tools.business_rules import tinh_size, MAX_CAN_NANG_KG
+        msg_h = msg_h or (known_height if only_measure else None)
         sz = tinh_size(msg_w, msg_h) if only_measure else {}
         if only_measure and sz.get("het_size"):
             # Quá size lớn nhất: nói thật, không nói "có ạ", không xin SĐT
@@ -1071,6 +1105,38 @@ async def generate_response(
                 q = "Anh ưng mẫu nào để em giữ size cho mình ạ?"
             reply_text = f"Dạ anh {h_txt}nặng {int(msg_w)}kg mặc {size_txt} là vừa đẹp ạ.\n{q}"
             suggested_images = []
+        elif is_measurement_only(_lower_msg) and re.search(r"\d", _lower_msg) and re.search(r"kg|kí|ký|jg|cân|cao|nặng|\d{3}", _lower_msg):
+            # Gửi số đo nhưng đọc không ra (vd "1620kg"): hỏi lại, không đoán
+            reply_text = "Dạ anh gửi lại giúp em chiều cao cân nặng theo kiểu 1m70 65kg được không ạ?"
+            suggested_images = []
+        else:
+            faq = answer_policy_question(_lower_msg)
+            if faq:
+                if order_done_before:
+                    q = ""
+                elif "hỏi lại chủ shop" in faq:
+                    q = ""
+                elif not cart["so_luong"] and not has_sent_product_photos:
+                    q = "Em gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?"
+                elif cart["so_luong"]:
+                    q = next_cart_question(info, known_size, has_measure)
+                elif not (known_weight or known_size):
+                    q = "Anh cao nặng bao nhiêu để em chọn size ạ?"
+                else:
+                    q = "Anh ưng mẫu nào để em lên đơn ạ?"
+                reply_text = f"{faq}\n{q}".strip()
+                suggested_images = []
+                if q.startswith("Em gửi anh 2 mẫu"):
+                    try:
+                        from app.services.new_models_service import get_new_models
+                        suggested_images = [m["image_url"] for m in get_new_models() if m.get("image_url")][:2]
+                    except Exception:
+                        suggested_images = []
+                    suggested_images = suggested_images or ["/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"]
+
+    # Câu AI không chắc (ngoài chính sách) -> báo chủ shop qua Telegram
+    if "hỏi lại chủ shop" in (reply_text or "").lower():
+        need_owner = True
 
     follow_up_text = ""
 
@@ -1173,6 +1239,12 @@ async def generate_response(
                     sz_txt = f"size {known_size} " if known_size else ""
                     reply_text += f"\nAnh ưng mẫu nào để em giữ {sz_txt}ạ?"
 
+    # CHẶN AI TỰ CHẾ PHÍ SHIP: AI nói về ship kèm số tiền mà không phải câu chuẩn của code -> thay bằng chính sách thật
+    _code_ship_phrases = ["đã gồm ship", "freeship ạ", "là freeship toàn quốc", "freeship, giao", "(ship 30k)", "freeship. Anh"]
+    if (reply_text and not follow_up_text and re.search(r"(?i)ship", reply_text) and re.search(r"\d+\s*k\b|\d+\.000", reply_text.lower())
+            and not any(ph in reply_text for ph in _code_ship_phrases)):
+        reply_text = "Dạ 1 món 180k đã gồm ship 30k, từ 2 món (300k) là freeship toàn quốc ạ."
+
     # LƯỚI AN TOÀN ĐỘ DÀI: cắt bớt nếu bot vẫn nói dài
     reply_text = enforce_brevity(reply_text)
 
@@ -1187,7 +1259,7 @@ async def generate_response(
 
     # LUẬT CHỦ SHOP: MỌI tin nhắn phải kết thúc bằng 1 câu hỏi để giữ tương tác với khách
     # (tin báo giá thì câu hỏi nằm ở follow_up_text gửi ngay sau ảnh)
-    if reply_text and not follow_up_text and "?" not in reply_text and not order_done:
+    if reply_text and not follow_up_text and "?" not in reply_text and not order_done and "hỏi lại chủ shop" not in reply_text.lower():
         order_created = "tao_don_hang" in tool_calls_made and any(
             k in reply_text.lower() for k in ["chốt đơn", "lên đơn", "cảm ơn"]
         )
@@ -1235,5 +1307,6 @@ async def generate_response(
         "suggested_image": suggested_image,
         "suggested_images": suggested_images,
         "follow_up_text": follow_up_text,
-        "updated_messages": full_messages
+        "updated_messages": full_messages,
+        "need_owner": need_owner,
     }

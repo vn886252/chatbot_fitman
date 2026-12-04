@@ -54,6 +54,8 @@ SCENARIOS = [
     ("Chat thật của anh Kyle 04/12: chốt đơn xong vẫn hỏi, mẫu 8, 120kg", [
         "lấy áo 1 2 3 quần 6", "nặng 90", "0794763225", "27 le loi soc trang", "Ko e",
         "Cho a xem mẫu 8 đi e", "M6 120kg có size k e", "U1 quàn 2 đi e"]),
+    ("Chat thật 04/12 trưa: số đo viết liền, hỏi freeship", [
+        "162.63kg", "63 jg", "đơn dưới 300k có freeship không", "vải gì vậy shop", "ship ra hà nội mất mấy ngày"]),
 ]
 
 
@@ -77,7 +79,9 @@ class StubbornGPT:
                     "so_dien_thoai": "0900000000", "dia_chi": "Hà Nội"}
             return _resp({"role": "assistant", "content": None, "tool_calls": [{
                 "id": "c1", "type": "function", "function": {"name": "tao_don_hang", "arguments": __import__("json").dumps(args)}}]})
-        if "giá" in last or "bao nhiêu" in last:
+        if "freeship" in last or "mấy ngày" in last:
+            text = "Dạ không ạ, đơn hàng dưới 300k sẽ tính phí ship 30k. Anh có muốn xem bảng giá không?"
+        elif "giá" in last or "bao nhiêu" in last:
             text = "Dạ bên em đồng giá cả áo và quần, ưu đãi theo combo nha anh: 1 món: 180k, 2 món: 300k"
         elif "xem" in last or "mẫu" in last:
             text = "Dạ em gửi anh xem mẫu ạ, anh ưng mẫu nào?"
@@ -132,7 +136,7 @@ def find_issues(text, replies, images):
     issues = []
     if not reply.strip():
         return ["bot không trả lời"]
-    if not replies[-1].rstrip().rstrip("💪🔥📦 ").endswith("?") and "cảm ơn" not in reply.lower():
+    if not replies[-1].rstrip().rstrip("💪🔥📦 ").endswith("?") and "cảm ơn" not in reply.lower() and "hỏi lại chủ shop" not in reply.lower():
         issues.append("tin cuối không kết thúc bằng câu hỏi")
     if "hệ thống đang bận" in reply:
         issues.append("báo bận")

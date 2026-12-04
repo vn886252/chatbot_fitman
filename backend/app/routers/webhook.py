@@ -430,6 +430,17 @@ async def handle_webhook(request: Request):
                             if not suggested_images and res.get("suggested_image"):
                                 suggested_images = [res.get("suggested_image")]
                             follow_up_text = res.get("follow_up_text", "")
+                            if res.get("need_owner"):
+                                # Bot không chắc câu trả lời -> báo chủ shop vào trả lời
+                                try:
+                                    await send_handover_alert(
+                                        customer_id=sender_id,
+                                        customer_name=customer_name,
+                                        event_type="bot_unsure",
+                                        user_text=user_text,
+                                    )
+                                except Exception as ex:
+                                    logger.warning(f"bot_unsure alert failed: {ex}")
 
                             # Cập nhật lịch sử — chỉ lưu user + assistant có text content
                             # Bỏ: role=system, role=tool, assistant chỉ có tool_calls (không có text)
