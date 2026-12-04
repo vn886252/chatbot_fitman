@@ -722,6 +722,7 @@ POLICY_FAQ = [
      {"hot"}),
     ("fabric",
      r"vải|chất liệu|chat lieu|chất vải|chất áo|chất gì|chat gi|cotton|dày không|dày ko|mỏng không|mỏng ko|co giãn|nhăn|"
+     r"\brách\b|\bbền\b|độ bền|\bsờn\b|mau hỏng|dễ hỏng|"
      r"\bchất\b.{0,10}(?:sao|thế nào|như nào|ok|tốt)",
      "Dạ áo cotton 100%, dày 260GSM, chống nhăn giữ form lâu anh nha.",
      {"fabric"}),
@@ -737,7 +738,7 @@ POLICY_FAQ = [
      "Dạ bên em chỉ bán online thôi anh, giao tận nơi toàn quốc, được kiểm tra hàng rồi mới trả tiền ạ.",
      {"online", "cod"}),
     ("expensive",
-     r"đắt|mắc|giá cao|chát",
+     r"đắt|mắc|giá cao|chát|(?:shop|chỗ|bên|nơi|tiệm) khác (?:bán|có|chỉ|giá|rẻ)",
      "Dạ áo cotton 100% dày 260GSM nên giá vậy anh ạ, lấy combo thì rẻ hơn nhiều: 2 món 300k, 3 món 400k freeship.",
      {"discount", "expensive"}),
     ("discount",

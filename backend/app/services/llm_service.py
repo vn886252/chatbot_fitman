@@ -422,6 +422,14 @@ def _guard_prices(text: str, cart_n: int, cart_total_k: int) -> str:
     return " ".join(out).strip()
 
 
+def _guard_policy(text: str) -> str:
+    """Shop chỉ có: kiểm tra hàng trước khi trả tiền + đổi size tận nhà miễn phí 7 ngày. AI hứa hơn thì sửa / hỏi chủ shop."""
+    if re.search(r"(?i)hoàn tiền|hoàn lại tiền|trả lại tiền|refund|bảo hành|1 đổi 1|một đổi một", text or ""):
+        return hr.OWNER_REPLY
+    return re.sub(r"(?i)(?:chính sách\s+)?đổi\s*trả(?:\s+hàng)?(?:\s+miễn phí)?(?:\s+trong\s+\d+\s+ngày)?",
+                  "đổi size tận nhà miễn phí trong 7 ngày", text or "")
+
+
 def _guard_ship(text: str) -> str:
     """AI nói sai chính sách ship / thời gian giao -> thay đúng câu chính sách."""
     if not text:
@@ -850,9 +858,12 @@ async def generate_response(
     # "cái màu trắng", "cái thứ 2": mẫu khách vừa được xem ảnh
     ref_codes = _resolve_picture_ref(_sel_low, _shown_models(customer_profile, has_sent_product_photos)) if (
         det_reply is None and no_codes) else []
+    _ref_note = ""
     if ref_codes:
         if re.search(r"\b(?:lấy|lay|chốt|chot|đặt)\b", _sel_low) or selection.get("so_ao_noi"):
             _select(ref_codes, max(1, int(selection.get("so_ao_noi") or 1)))
+            _m_mau = re.search(r"\b(trắng|đen|kem|xám|xanh|đỏ|be|nâu|hồng|vàng|cam|tím)\b", _sel_low)
+            _ref_note = f" màu {_m_mau.group(1)}" if _m_mau and len(ref_codes) == 1 else ""
         else:
             ma_vua_xem_new = ref_codes
             q = f"Anh lấy size {known_size} luôn không ạ?" if known_size else hr.pick("size", recent_bot)
@@ -917,7 +928,10 @@ async def generate_response(
         except Exception:
             pass
     placed_before = order_already_placed(info, cart, known_size)
-    sel_clear = not (selection_missing or selection["khong_ro"] or selection.get("hoi_mau"))
+    # "U1 quần 2": U1 không có nhưng Q2 có -> vẫn làm theo Q2, báo khách U1 không có
+    _bad_codes = list(selection["khong_ro"]) if (selection["khong_ro"] and selection["so_luong"]
+                                                  and not selection_missing and not selection.get("hoi_mau")) else []
+    sel_clear = not (selection_missing or (selection["khong_ro"] and not _bad_codes) or selection.get("hoi_mau"))
     codes_now = list(dict.fromkeys(selection["ao"] + selection["quan"]))
     n_noi = int(selection.get("so_ao_noi") or 0) + int(selection.get("so_quan_noi") or 0)
     order_ok = False
@@ -991,6 +1005,12 @@ async def generate_response(
                     extra = faq[3:] if faq.startswith("Dạ ") else faq
                     det_reply = "\n".join([lines[0] + " " + hr.upper_first(extra)] + lines[1:])
 
+    if det_reply is not None and _bad_codes and (order_ok or is_selection) and det_reply.startswith("Dạ "):
+        bad = ", ".join(x if x.startswith(("mẫu", "quần")) else f"mẫu {x}" for x in _bad_codes)
+        det_reply = f"Dạ bên em không có {bad} anh ơi, {hr.lower_first(det_reply[3:])}"
+    if det_reply is not None and _ref_note and is_selection and len(codes_now) == 1:
+        det_reply = det_reply.replace(f"áo {codes_now[0]}", f"áo {codes_now[0]}{_ref_note}", 1)
+
     # 3. Khách gửi SĐT / địa chỉ: ghi nhận, hỏi đúng phần còn thiếu
     if det_reply is None and (msg_phone or msg_addr):
         det_reply = hr.contact_reply(bool(msg_phone), bool(msg_addr), cart["so_luong"], info, known_size, has_measure, recent_bot)
@@ -1016,15 +1036,21 @@ async def generate_response(
             det_reply = f"Dạ bên em không có {', '.join(selection['khong_ro'])} ạ, " + hr.lower_first(det_reply[4:])
         ma_vua_xem_new = codes_now
 
-    # 6. "46 bao nhiêu", "mẫu 46 giá sao"
+    # 6. "46 bao nhiêu", "mẫu 46 giá sao", "46 với 47 khác nhau sao"
     if det_reply is None and code_question:
         ma_vua_xem_new = codes_now
         if _PRICE_Q_RE.search(_lower_msg):
             det_reply = hr.code_price_reply(hr.ten_mau(codes_now), known_size, recent_bot)
+        elif len(codes_now) >= 2 and re.search(
+                r"khác nhau|khác gì|khác sao|so sánh|cái nào (?:đẹp|hơn|ok)|mẫu nào (?:đẹp|hơn|ok)|nên (?:lấy|chọn|mua) (?:cái|mẫu) nào",
+                _lower_msg) and _code_images(selection):
+            det_images = _code_images(selection)
+            det_reply = f"Dạ em gửi anh ảnh {hr.ten_mau(codes_now)} để anh so cho dễ nha.\nAnh ưng mẫu nào hơn ạ?"
         else:
             full_messages.append({"role": "system", "content": (
                 f"Khách đang HỎI về {mo_ta_ma_chon(selection)} (mẫu có thật, còn đủ size), chưa chốt mua. "
-                f"Trả lời đúng câu khách hỏi, giá 1 món 180k đã gồm ship.")})
+                f"Trả lời đúng câu khách hỏi, giá 1 món 180k đã gồm ship. Không tự nói màu hay chi tiết mẫu mà em không biết."
+                + ("" if known_size or known_weight else " Câu hỏi cuối: xin chiều cao cân nặng (không hỏi khách chọn size nào)."))})
 
     # 7. "k thấy hình": gửi lại đúng ảnh lần trước
     if det_reply is None and is_missing_photos_complaint(_lower_msg):
@@ -1292,6 +1318,8 @@ async def generate_response(
                 suggested_images = []
             # c. Giá / ship: chỉ được nói đúng bảng giá và chính sách
             reply_text = _guard_prices(_guard_ship(reply_text), cart["so_luong"], cart_total_k)
+            # c2. Chính sách AI tự nâng lên ("đổi trả miễn phí", "hoàn tiền", "bảo hành"): chỉ có đổi size 7 ngày
+            reply_text = _guard_policy(reply_text)
             # d. Đã biết số đo / size mà AI hỏi lại chiều cao cân nặng
             if (known_weight or known_size) and reply_text:
                 ask_hw = re.compile(r'(?i)\s*(?:anh|chị|bạn)?\s*(?:cho em xin|xin|nhắn em|báo em|gửi em)\s*(?:chiều cao|cân nặng|chiều cao và cân nặng|chiều cao cân nặng|số đo)[^!.?\n]*[!.?]?(\s*💪)?')

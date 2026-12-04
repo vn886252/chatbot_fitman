@@ -42,6 +42,9 @@ EXTRA = [
     ("Áo bóng rổ size", ["áo bóng rổ có size m ko"]),
     ("Xin phép hỏi", ["cho mình hỏi chút"]),
     ("Trả hàng", ["nhận hàng ko ưng có trả lại đc ko"]),
+    ("So 2 mẫu", ["cho mình hỏi áo 46 với 47 khác nhau sao"]),
+    ("So giá shop khác", ["sao shop khác bán 120k mà shop bán 180k"]),
+    ("Tập nặng", ["áo này tập nặng có rách ko"]),
 ]
 
 
@@ -242,7 +245,7 @@ def test_ok_after_availability_selects_that_model(runs):
 
 def test_white_one_refers_to_new_model_just_sent(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Chỉ vào ảnh mẫu mới vừa gửi"]))
-    assert "áo M1 giá 180k" in reply["lấy cái màu trắng"]
+    assert "áo M1 màu trắng giá 180k" in reply["lấy cái màu trắng"]
 
 
 def test_size_change_after_order_updates_order(runs):
@@ -328,3 +331,39 @@ def test_basketball_size_question_answers_size(runs):
 def test_ask_permission_is_invited(runs):
     (text, reply, _), = _all(runs["Xin phép hỏi"])
     assert "cứ hỏi" in reply and "chủ shop" not in reply
+
+
+# ---------------------------------------------------------------- lỗi thấy khi chạy GPT thật trên máy anh Kyle (04/12)
+
+def test_compare_two_models_sends_photos_not_made_up_differences(runs):
+    (text, reply, imgs), = _all(runs["So 2 mẫu"])
+    assert imgs and "so cho dễ" in reply and "màu sắc" not in reply
+
+
+def test_other_shop_price_and_durability_use_shop_facts(runs):
+    (text, reply, _), = _all(runs["So giá shop khác"])
+    assert "260GSM" in reply and "đổi trả" not in reply and "tốt hơn" not in reply
+    (text, reply, _), = _all(runs["Tập nặng"])
+    assert "260GSM" in reply and "không lo" not in reply and "rách" not in reply
+
+
+def test_add_valid_code_after_order_even_with_unknown_code(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Chat thật của anh Kyle 04/12: chốt đơn xong vẫn hỏi, mẫu 8, 120kg"]))
+    r = reply["U1 quàn 2 đi e"]
+    assert "không có mẫu U1" in r and "cập nhật đơn" in r and "Q2" in r
+    orders = json.load(open(os.path.join(os.environ["DATA_DIR"], "orders.json"), encoding="utf-8"))
+    mine = [o for o in orders if o.get("so_dien_thoai") == "0794763225"]
+    assert len(mine) == 1 and mine[0]["so_luong"] == 5
+
+
+def test_colour_pick_says_the_colour(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Chị mua cho chồng"]))
+    assert "áo M2 màu đen" in reply["lấy 1 cái màu đen"]
+    assert "áo B1" in reply["mẫu bóng rổ đó"] and "M2" not in reply["mẫu bóng rổ đó"]
+
+
+def test_gpt_policy_overclaims_are_fixed():
+    from app.services.llm_service import _guard_policy
+    out = _guard_policy("Dạ, bên em có chính sách đổi trả miễn phí ạ.")
+    assert "đổi trả" not in out and "đổi size tận nhà miễn phí trong 7 ngày" in out
+    assert "chủ shop" in _guard_policy("Dạ không ưng bên em hoàn tiền 100% ạ.")
