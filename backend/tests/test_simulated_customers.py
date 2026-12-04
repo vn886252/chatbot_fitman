@@ -122,6 +122,7 @@ def test_kyle_real_chat_2026_12_04_noon(runs):
     ship = reply["đơn dưới 300k có freeship không"]
     assert "180k đã gồm ship" in ship and "Dạ không ạ" not in ship
     assert "cotton" in reply["vải gì vậy shop"]
+    assert "1-4 ngày" in reply["ship ra hà nội mất mấy ngày"]
 
 
 def test_unknown_question_alerts_owner():
@@ -130,7 +131,7 @@ def test_unknown_question_alerts_owner():
     from app.services.llm_service import generate_response
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=sim._resp(
             {"role": "assistant", "content": "Dạ để em hỏi lại chủ shop rồi báo anh ngay ạ."})):
-        res = asyncio.run(generate_response([], "ship ra cà mau mất mấy ngày"))
+        res = asyncio.run(generate_response([], "có bán sỉ không shop"))
     assert res["need_owner"] is True
 
 

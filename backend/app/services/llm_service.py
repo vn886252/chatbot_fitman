@@ -270,7 +270,7 @@ _POLICY_FAQ = [
     (r"vải|chất liệu|chat lieu|chất vải|cotton|dày không|dày ko|nóng không|nóng ko|co giãn|xù lông|ra màu",
      "Dạ vải cotton 100%, dày 260GSM, mặc thoáng và giữ form ạ."),
     (r"mấy ngày|bao lâu|bao giờ (?:nhận|tới|đến|có)|khi nào (?:nhận|tới|đến|có)|giao (?:mất|trong)|nhanh không|nhanh ko",
-     "Dạ để em hỏi lại chủ shop rồi báo anh ngay ạ."),
+     "Dạ bên em giao toàn quốc từ 1-4 ngày ạ."),
     (r"shop ở đâu|shop o dau|cửa hàng|cua hang|ghé shop|ghé xem|tới shop|đến shop|qua shop|địa chỉ shop|shop mình ở",
      "Dạ bên em chỉ bán online, giao toàn quốc ạ."),
 ]
