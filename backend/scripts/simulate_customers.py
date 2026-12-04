@@ -59,6 +59,29 @@ SCENARIOS = [
 ]
 
 
+# Khách nói chuyện tự nhiên như khách thật từ quảng cáo (không theo kịch bản đẹp)
+REAL_SCENARIOS = [
+    ("Khách từ quảng cáo, hỏi chung chung", [
+        "Shop ơi", "tư vấn cho mình với", "mình 1m7 68kg", "mẫu trong video còn không", "lấy cái đó", "ok"]),
+    ("Chê đắt, hỏi giảm, để tham khảo", [
+        "giá sao shop", "sao đắt vậy", "có giảm giá ko", "thôi để a tham khảo thêm"]),
+    ("Hỏi chất áo khi đi tập", [
+        "áo này có nóng không", "mặc đi tập gym được không", "giặt có bị ra màu không", "co rút ko"]),
+    ("Chị mua cho chồng", [
+        "chị mua cho chồng, chồng chị 1m68 75kg", "lấy 1 cái màu đen", "mẫu bóng rổ đó", "chị ở hà nội"]),
+    ("Khách nghi là bot", ["bot hả", "nói chuyện với người thật đi"]),
+    ("Khách trả lời cụt", ["hi", "ok", "uk", "👍", "dạ"]),
+    ("Hỏi size L", ["size L còn ko", "L có rộng ko", "a 58kg mặc L đc ko"]),
+    ("Ở xa, hỏi ship", ["có ship cod ko", "ở cà mau có ship ko", "mấy ngày tới", "phí ship bao nhiêu"]),
+    ("Chỉ theo ảnh, không nói mã", ["cái thứ 2 trong ảnh", "cái màu trắng", "cái có chữ R to"]),
+    ("Chọn size rồi đổi size", ["mẫu 46 có size S ko", "lấy 46 size S", "đổi sang M được ko"]),
+    ("Hỏi quần", ["Xin chào", "có quần không", "quần bao nhiêu", "lấy quần 1 và 3"]),
+    ("Hỏi đơn đã đặt", ["hôm qua a đặt rồi, bao giờ giao", "a đặt 2 áo 46 47 đó"]),
+    ("Hỏi in áo theo yêu cầu", ["áo có in theo yêu cầu không", "in tên team được ko"]),
+    ("Khách nữ", ["em là nữ mặc được không", "em 1m55 48kg", "mặc oversize có bị dài quá ko"]),
+]
+
+
 def _resp(message):
     r = MagicMock()
     r.raise_for_status = MagicMock()
@@ -159,7 +182,8 @@ def find_issues(text, replies, images):
 
 def run(real: bool) -> int:
     problems = 0
-    for idx, (title, turns) in enumerate(simulate(real), 1):
+    scenarios = SCENARIOS + REAL_SCENARIOS if (real or "--all" in sys.argv) else SCENARIOS
+    for idx, (title, turns) in enumerate(simulate(real, scenarios), 1):
         print(f"\n===== Khách {idx}: {title} =====")
         for text, replies, images in turns:
             print(f"KHÁCH: {text}")
