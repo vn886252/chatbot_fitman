@@ -887,6 +887,12 @@ def main():
         register_fanpage(app)
     except Exception as e:
         print(f"[Warning] Không bật được agent fanpage: {e}")
+    # Bot quảng cáo Facebook (/qc, /qc_mau, /tat, /bat, /ngansach, /qc_tudong)
+    try:
+        from ads_agent import register as register_ads
+        register_ads(app)
+    except Exception as e:
+        print(f"[Warning] Không bật được bot quảng cáo: {e}")
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("layclip", layclip_command))
     app.add_handler(CommandHandler("layvideo", layclip_command))

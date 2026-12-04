@@ -80,3 +80,23 @@ Cần điền trong `marketing/.env`: `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` (quy�
 Máy phải bật (bot + ComfyUI) đúng giờ hẹn thì mới đăng tự động.
 
 Test: `cd marketing && python -m pytest tests -q`
+
+---
+
+## 📈 Bot quảng cáo Facebook (`ads_agent.py`)
+
+Gắn sẵn vào `bot_automation.py`. Mọi thay đổi đều phải bấm **✅ Đồng ý** mới gửi lên Meta.
+
+| Lệnh | Việc làm |
+|---|---|
+| `/qc` | Báo cáo hôm nay theo nhóm quảng cáo, kèm cảnh báo và nút Tắt/Bật/−20%/+20% |
+| `/qc homqua`, `/qc 7ngay`, `/qc 30ngay` | Đổi kỳ báo cáo |
+| `/qc_mau 7ngay` | Báo cáo từng quảng cáo (so sánh hình/video) |
+| `/qc_chiendich` | Báo cáo theo chiến dịch |
+| `/tat 2`, `/bat 2` | Tắt/bật số 2 trong báo cáo gần nhất |
+| `/ngansach 2 150k` | Đổi ngân sách ngày (tự sửa ngân sách chiến dịch nếu nhóm dùng ngân sách chiến dịch) |
+| `/qc_tudong 21:30` | Báo cáo + cảnh báo mỗi ngày lúc 21:30 (`/qc_tudong tat` để tắt) |
+| `/qc_lichsu` | 10 lần chỉnh gần nhất |
+
+Cảnh báo dựa trên mốc hoà vốn `ADS_BREAKEVEN_COST_PER_ORDER` (mặc định 165k/đơn) và `ADS_MAX_COST_PER_CHAT` (30k/tin nhắn).
+Cần `FB_AD_ACCOUNT_ID` + `FB_ADS_ACCESS_TOKEN` (quyền `ads_read`, `ads_management`).
