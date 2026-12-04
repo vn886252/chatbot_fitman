@@ -196,10 +196,29 @@ async def handle_webhook(request: Request, background_tasks: BackgroundTasks):
     return {"status": "EVENT_RECEIVED"}
 
 
+_comment_tasks: set = set()
+
+
+async def _handle_comment(page_id: str, value: dict) -> None:
+    try:
+        from app.services.comment_service import handle_feed_change
+        action = await handle_feed_change(page_id, value)
+        logger.info(f"[Comment] {action}")
+    except Exception as e:
+        logger.error(f"[Comment] lỗi xử lý bình luận: {e}", exc_info=True)
+
+
 async def process_webhook_data(data: dict) -> None:
     """Xử lý các tin nhắn trong 1 lần Facebook gọi webhook (tin của cùng 1 khách chạy lần lượt theo khóa từng khách)."""
     if data.get("object") == "page":
         for entry in data.get("entry", []):
+            # Bình luận mới trên bài / quảng cáo (webhook field "feed")
+            # Chạy riêng từng bình luận (có chờ 20-60s cho giống người) để không làm chậm tin nhắn Messenger
+            for change in entry.get("changes", []) or []:
+                if change.get("field") == "feed":
+                    task = asyncio.create_task(_handle_comment(str(entry.get("id") or ""), change.get("value") or {}))
+                    _comment_tasks.add(task)
+                    task.add_done_callback(_comment_tasks.discard)
             for event in entry.get("messaging", []):
                 sender_id = event.get("sender", {}).get("id")
                 message = event.get("message", {})
