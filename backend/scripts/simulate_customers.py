@@ -15,6 +15,7 @@ import sys
 import tempfile
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="fitman_sim_"))
+os.environ["HUMAN_TYPING_DELAY"] = "0"  # giả lập: không chờ "đang soạn tin..."
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import shutil  # noqa: E402
@@ -30,6 +31,7 @@ from starlette.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.tools.business_rules import tinh_gia, _ma_ao_hop_le  # noqa: E402
+from app.services import human_reply as hr  # noqa: E402
 
 SCENARIOS = [
     ("Khách mới bấm Bắt đầu, chốt 2 áo + 1 quần, gửi SĐT địa chỉ", [
@@ -115,10 +117,16 @@ class StubbornGPT:
         return _resp({"role": "assistant", "content": text})
 
 
+# (khách, lượt) nào phải hỏi AI (còn lại là code tự trả lời)
+AI_TURNS = set()
+
+
 def simulate(real: bool = False, scenarios=None):
     """Chạy các khách, trả về [(tiêu đề, [(tin khách, [tin bot], [ảnh])])]."""
+    import app.services.llm_service as llm_service
     client = TestClient(app)
     fake = StubbornGPT()
+    orig_ask = llm_service._ask_llm
     out = []
     for idx, (title, msgs) in enumerate(scenarios or SCENARIOS, 1):
         psid = f"sim_{idx}_{abs(hash(title)) % 10**6}"
@@ -132,17 +140,23 @@ def simulate(real: bool = False, scenarios=None):
                 patch("app.routers.webhook.send_image_message", new_callable=AsyncMock),
                 patch("app.routers.webhook.send_image_grid", new_callable=AsyncMock),
                 patch("app.routers.webhook.get_customer_name", new_callable=AsyncMock, return_value="Khách"),
-                patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock),
+                patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock, return_value=True),
+                patch("app.routers.webhook.send_sender_action", new_callable=AsyncMock),
                 patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock),
             ]
             if not real:
                 patches.append(patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=fake.post))
+            ai_spy = patch("app.services.llm_service._ask_llm", new_callable=AsyncMock, side_effect=orig_ask)
             mocks = [p.start() for p in patches]
+            ai_mock = ai_spy.start()
             try:
                 client.post("/webhook", json=payload)
             finally:
+                ai_spy.stop()
                 for p in patches:
                     p.stop()
+            if ai_mock.await_count:
+                AI_TURNS.add((idx, n))
             t_mock, i_mock, g_mock = mocks[0], mocks[1], mocks[2]
             replies = [c.args[1] for c in t_mock.await_args_list]
             images = [os.path.basename(c.args[1]) for c in i_mock.await_args_list] + \
@@ -152,15 +166,23 @@ def simulate(real: bool = False, scenarios=None):
     return out
 
 
-def find_issues(text, replies, images):
+def find_issues(text, replies, images, prev_replies=()):
     """Các lỗi tự bắt được trong 1 lượt trả lời."""
     ma_co = _ma_ao_hop_le() | {f"Q{i}" for i in "123467"}
     reply = "\n".join(replies)
     issues = []
     if not reply.strip():
         return ["bot không trả lời"]
-    if not replies[-1].rstrip().rstrip("💪🔥📦 ").endswith("?") and "cảm ơn" not in reply.lower() and "hỏi lại chủ shop" not in reply.lower():
+    waiting = hr.needs_owner(reply) or "gọi nhân viên" in reply.lower() or "đợi em chút" in reply.lower()
+    if not replies[-1].rstrip().rstrip("💪🔥📦❤️😊 ").endswith("?") and "cảm ơn" not in reply.lower() and not waiting:
         issues.append("tin cuối không kết thúc bằng câu hỏi")
+    if prev_replies and reply.strip() == "\n".join(prev_replies).strip():
+        issues.append("lặp y nguyên tin trước")
+    if re.search(r"\bchị\b", "\n".join(prev_replies)) and re.search(r"\banh\b(?! ấy| nhà| xã)", reply):
+        issues.append("đang gọi chị lại gọi anh")
+    for n_mon, tong in re.findall(r"(\d+) món[^.\n]{0,15}?(\d{3})k", reply):
+        if 1 < int(n_mon) <= 15 and tinh_gia(int(n_mon))["tong_tien"] // 1000 != int(tong) and "/" not in reply:
+            issues.append(f"{n_mon} món mà báo {tong}k")
     if "hệ thống đang bận" in reply:
         issues.append("báo bận")
     if re.search(r"(?i)em gửi (?:lại )?(?:anh|chị|bạn)", reply) and not images:
@@ -185,15 +207,19 @@ def run(real: bool) -> int:
     scenarios = SCENARIOS + REAL_SCENARIOS if (real or "--all" in sys.argv) else SCENARIOS
     for idx, (title, turns) in enumerate(simulate(real, scenarios), 1):
         print(f"\n===== Khách {idx}: {title} =====")
-        for text, replies, images in turns:
+        prev = ()
+        for n, (text, replies, images) in enumerate(turns, 1):
             print(f"KHÁCH: {text}")
-            print("BOT  : " + "\n".join(replies).replace("\n", "\n       "))
+            tag = "BOT AI" if (idx, n) in AI_TURNS else "BOT  "
+            print(f"{tag}: " + "\n".join(replies).replace("\n", "\n       "))
             if images:
                 print(f"ẢNH  : {images}")
-            for i in find_issues(text, replies, images):
+            issues = find_issues(text, replies, images, prev)
+            prev = tuple(replies)
+            for i in issues:
                 print(f"  !! LỖI: {i}")
                 problems += 1
-    print(f"\nTỔNG: {problems} lỗi")
+    print(f"\nTỔNG: {problems} lỗi. AI trả lời {len(AI_TURNS)} lượt (đánh dấu 'BOT AI'), còn lại code trả lời.")
     return problems
 
 

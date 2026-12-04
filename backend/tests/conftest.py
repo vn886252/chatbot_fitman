@@ -9,6 +9,8 @@ from pathlib import Path
 
 _TMP_DATA_DIR = tempfile.mkdtemp(prefix="fitman_test_data_")
 os.environ["DATA_DIR"] = _TMP_DATA_DIR
+# Test chạy nhanh: không chờ "đang soạn tin..." như khi nhắn khách thật
+os.environ["HUMAN_TYPING_DELAY"] = "0"
 
 # Chép các file cấu hình mẫu (mẫu mới, chiến dịch ads) để test có dữ liệu giống thật
 _BUNDLED = Path(__file__).resolve().parent.parent / "app" / "data"

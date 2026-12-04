@@ -57,10 +57,10 @@ async def test_webhook_customer_sends_image_only():
         assert call_kwargs["image_url"] == image_url
 
         # 2. Phản hồi cho khách trên Messenger
-        mock_send.assert_called_once()
-        reply_sent = mock_send.call_args[0][1]
-        assert "nhận được ảnh mẫu" in reply_sent
-        assert "chiều cao" in reply_sent
+        # Trả lời như người thật: 2 tin ngắn liên tiếp (đã nhận ảnh / hỏi cao nặng)
+        reply_sent = "\n".join(c.args[1] for c in mock_send.call_args_list)
+        assert "nhận được ảnh" in reply_sent
+        assert "cao nặng" in reply_sent
 
 
 @pytest.mark.asyncio
@@ -100,9 +100,8 @@ async def test_webhook_customer_sends_image_with_caption():
         assert call_kwargs["user_text"] == "áo này còn size L không shop ơi"
         assert call_kwargs["image_url"] == image_url
 
-        mock_send.assert_called_once()
-        reply_sent = mock_send.call_args[0][1]
-        assert "nhận được ảnh mẫu" in reply_sent
+        reply_sent = "\n".join(c.args[1] for c in mock_send.call_args_list)
+        assert "nhận được ảnh" in reply_sent
 
 
 @pytest.mark.asyncio

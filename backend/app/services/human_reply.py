@@ -1,0 +1,988 @@
+"""
+Câu trả lời giống người thật bán hàng: ngắn, tự nhiên, không lặp lại, đúng xưng hô.
+
+Mọi câu bot tự nói bằng code (không qua AI) nằm ở đây để dễ sửa giọng văn một chỗ.
+Nguyên tắc:
+- Trả lời đúng câu khách hỏi trước, rồi mới hỏi bước tiếp theo.
+- Không lặp lại y nguyên câu hỏi bot vừa hỏi ở các tin trước (có nhiều cách hỏi để thay phiên).
+- Không văn mẫu kiểu "= 3 món", không viết hoa "SĐT", không liệt kê dài.
+- Chỉ nói thông tin shop đã có; câu nào shop chưa có câu trả lời thì "hỏi lại chủ shop".
+"""
+import re
+import unicodedata
+from typing import Any, Dict, Iterable, List, Optional
+
+# ---------------------------------------------------------------------------
+# Câu hỏi bước tiếp theo: mỗi loại có vài cách nói, chọn cách chưa dùng gần đây
+# ---------------------------------------------------------------------------
+QUESTIONS: Dict[str, List[str]] = {
+    "size": [
+        "Anh cao nặng bao nhiêu để em chọn size chuẩn ạ?",
+        "Anh cho em xin chiều cao cân nặng để em lấy size cho mình nha?",
+        "Anh nặng nhiêu ký, cao bao nhiêu để em chọn size ạ?",
+    ],
+    "contact": [
+        "Anh gửi em sđt với địa chỉ để em lên đơn nha?",
+        "Anh cho em xin sđt và địa chỉ nhận hàng ạ?",
+        "Anh nhắn em sđt + địa chỉ để em gửi hàng cho mình nha?",
+    ],
+    "phone": [
+        "Anh cho em xin thêm sđt nhận hàng nha?",
+        "Anh gửi em số điện thoại nhận hàng ạ?",
+    ],
+    "address": [
+        "Anh gửi em thêm địa chỉ nhận hàng nha?",
+        "Anh cho em xin địa chỉ nhận hàng (số nhà, đường, phường, tỉnh) ạ?",
+    ],
+    "model": [
+        "Anh ưng mẫu nào ạ?",
+        "Anh thích mẫu số mấy để em giữ size cho mình ạ?",
+        "Anh xem ưng mẫu nào thì nhắn em số mẫu nha?",
+    ],
+    "more": [
+        "Anh cần em gửi thêm mẫu cho dễ chọn không ạ?",
+        "Anh muốn xem thêm mẫu nào nữa không ạ?",
+    ],
+    "style": [
+        "Anh thích áo thun oversize hay áo bóng rổ để em gợi ý mẫu cho mình ạ?",
+        "Anh cần em tư vấn thêm gì không ạ?",
+    ],
+}
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", s or "").lower()).strip()
+
+
+def pick(kind: str, recent_bot: Iterable[str]) -> str:
+    """Chọn cách hỏi chưa xuất hiện trong mấy tin bot vừa gửi (tránh lặp như máy)."""
+    options = QUESTIONS[kind]
+    recent = [_norm(t) for t in recent_bot if t]
+    for q in options:
+        if not any(_norm(q) in r for r in recent):
+            return q
+    # Đã dùng hết: lấy câu không trùng tin vừa gửi
+    for q in options:
+        if recent and _norm(q) not in recent[-1]:
+            return q
+    return options[0]
+
+
+def question_kind(info: Dict[str, Any], known_size: Optional[str], has_measurements: bool) -> str:
+    """Bước còn thiếu để lên đơn ("" = đủ rồi, không hỏi gì thêm)."""
+    if not known_size and not has_measurements:
+        return "size"
+    if not info.get("sdt") and not info.get("dia_chi"):
+        return "contact"
+    if not info.get("sdt"):
+        return "phone"
+    if not info.get("dia_chi"):
+        return "address"
+    return ""
+
+
+def lower_first(s: str) -> str:
+    return s[:1].lower() + s[1:] if s else s
+
+
+def upper_first(s: str) -> str:
+    return s[:1].upper() + s[1:] if s else s
+
+
+def fmt_h(h: Optional[float]) -> str:
+    """1.7 -> "1m70"."""
+    if not h:
+        return ""
+    return ("%.2f" % h).replace("1.", "1m", 1)
+
+
+def fmt_w(w: float) -> str:
+    return f"{int(w) if float(w).is_integer() else w}kg"
+
+
+# ---------------------------------------------------------------------------
+# Mô tả giỏ hàng như người nói: "áo 46, 47 và quần Q4", "2 áo B1, áo B2"
+# ---------------------------------------------------------------------------
+def mo_ta_gio(cart: Dict[str, Any]) -> str:
+    parts = []
+    for loai, key in (("áo", "ao"), ("quần", "quan")):
+        ds = list(cart.get(key) or [])
+        if not ds:
+            continue
+        codes = list(dict.fromkeys(ds))
+        multis = [f"{ds.count(c)} {loai} {c}" for c in codes if ds.count(c) > 1]
+        singles = [c for c in codes if ds.count(c) == 1]
+        group = multis + ([f"{loai} " + ", ".join(singles)] if singles else [])
+        parts.append(", ".join(group))
+    return " và ".join(parts)
+
+
+def ten_mau(codes: List[str]) -> str:
+    """["46", "47"] -> "mẫu 46, 47"; ["Q2"] -> "quần Q2"; ["46", "Q2"] -> "mẫu 46 và quần Q2"."""
+    codes = list(dict.fromkeys(codes))
+    ao = [c for c in codes if not c.upper().startswith("Q")]
+    quan = [c for c in codes if c.upper().startswith("Q")]
+    parts = []
+    if ao:
+        parts.append("mẫu " + ", ".join(ao))
+    if quan:
+        parts.append("quần " + ", ".join(quan))
+    return " và ".join(parts)
+
+
+def gia_gio(n: int, tong_k: int) -> str:
+    if n == 1:
+        return "giá 180k đã gồm ship rồi"
+    return f"là {tong_k}k freeship"
+
+
+def selection_reply(cart: Dict[str, Any], tong_k: int, known_size: Optional[str], has_measurements: bool,
+                    info: Dict[str, Any], recent_bot: List[str]) -> str:
+    """Khách vừa chọn mẫu: báo đúng giỏ + giá, gợi ý combo 1 lần, hỏi bước tiếp theo."""
+    n = len(cart.get("ao") or []) + len(cart.get("quan") or [])
+    items = mo_ta_gio(cart)
+    first = f"Dạ {items} {gia_gio(n, tong_k)} anh nha"
+    da_goi_y = any("thêm 1 món nữa" in (t or "") for t in recent_bot)
+    if not da_goi_y and n == 1:
+        first += ", lấy thêm 1 món nữa là 2 món 300k freeship luôn ạ"
+    elif not da_goi_y and n == 2:
+        first += ", thêm 1 món nữa là combo 3 món 400k ạ"
+    first += "."
+    kind = question_kind(info, known_size, has_measurements)
+    if not kind:
+        return first
+    q = pick(kind, recent_bot)
+    if known_size and kind in ("contact", "phone", "address") and not mentioned_size(known_size, recent_bot):
+        q = f"Size {known_size} nha anh, {lower_first(q)}"
+    return f"{first}\n{q}"
+
+
+def mentioned_size(size: str, recent_bot: List[str]) -> bool:
+    """Bot đã nhắc size này ở mấy tin gần đây chưa (người thật không nhắc lại size mỗi tin)."""
+    return any(re.search(rf"\b(?:size|áo) {re.escape(size.lower())}\b", _norm(t)) for t in recent_bot[-2:])
+
+
+def unclear_reply(selection: Dict[str, Any], cart: Dict[str, Any], missing: int, text_lower: str) -> str:
+    """Khách nói số món / màu / mã mà chưa rõ mẫu: hỏi lại tự nhiên, không đoán."""
+    known = mo_ta_gio(cart)
+    ghi = f"em ghi {known} rồi nha, " if known else ""
+    if selection.get("hoi_mau"):
+        sz = asked_size(text_lower)
+        co_size = f"áo bóng rổ có size {sz} nha anh, có " if sz else "áo bóng rổ có "
+        return f"Dạ {ghi}{co_size}màu đen (B1) với trắng (B2), anh lấy màu nào ạ?"
+    if selection.get("khong_ro"):
+        bad = ", ".join(x if x.startswith(("mẫu", "quần")) else f"mẫu {x}" for x in selection["khong_ro"])
+        return f"Dạ bên em không có {bad} anh ơi{', ' + ghi.rstrip(', ') if ghi else ''}.\nAnh xem lại số mẫu giúp em nha?"
+    mau = re.search(r"\b(?:màu\s*)?(đen|trắng|xám|xanh|đỏ|be|kem|nâu)\b", text_lower)
+    if mau and not known:
+        return f"Dạ màu {mau.group(1)} bên em có nhiều mẫu lắm, anh ưng mẫu số mấy ạ?"
+    thieu_ao = max(0, selection.get("so_ao_noi", 0) - len(selection.get("ao", [])))
+    thieu_quan = max(0, selection.get("so_quan_noi", 0) - len(selection.get("quan", [])))
+    con = " và ".join(x for x in [f"{thieu_ao} áo" if thieu_ao else "", f"{thieu_quan} quần" if thieu_quan else ""] if x) or f"{missing} món"
+    if known:
+        return f"Dạ {ghi}còn {con} nữa anh lấy mẫu số mấy ạ?"
+    return f"Dạ {con} anh lấy mẫu số mấy ạ?"
+
+
+def which_one_reply(codes: List[str]) -> str:
+    """Khách nói "lấy cái đó" mà vừa xem nhiều mẫu: hỏi lại mẫu nào."""
+    codes = list(dict.fromkeys(codes))
+    if len(codes) == 2:
+        return f"Dạ anh lấy {ten_mau(codes[:1])} hay {codes[1]} ạ, hay lấy cả 2 luôn?"
+    return f"Dạ anh lấy mẫu nào trong {', '.join(codes)} ạ?"
+
+
+# ---------------------------------------------------------------------------
+# Size
+# ---------------------------------------------------------------------------
+_SIZE_ORDER = ["S", "M", "L", "XL", "XXL"]
+
+
+def size_reply(w: float, h: Optional[float], ao: str, quan: Optional[str], show_quan: bool,
+               saved_cart: Dict[str, Any], info: Dict[str, Any], recent_bot: List[str],
+               asked: Optional[str] = None, viewing: Optional[List[str]] = None) -> str:
+    """Báo size theo bảng size. Khách hỏi "mặc L được không" thì so với size đúng.
+    viewing: mẫu khách vừa hỏi/xem (chưa chọn) -> hỏi luôn "anh lấy mẫu 46 size M luôn không"."""
+    who = f"{fmt_h(h)} {fmt_w(w)}" if h else fmt_w(w)
+    if asked and asked != ao:
+        to_hon = _SIZE_ORDER.index(asked) > _SIZE_ORDER.index(ao) if asked in _SIZE_ORDER and ao in _SIZE_ORDER else True
+        first = (f"Dạ {who} mặc size {ao} là vừa đẹp nha anh, "
+                 f"size {asked} sẽ {'rộng' if to_hon else 'chật'} hơn ạ.")
+    elif asked:
+        first = f"Dạ {who} mặc size {ao} là vừa đẹp luôn nha anh."
+    else:
+        first = f"Dạ {who} mặc áo {ao}" + (f", quần {quan}" if show_quan and quan else "") + " là vừa đẹp nha anh."
+    if saved_cart.get("ao") or saved_cart.get("quan"):
+        kind = question_kind(info, ao, True)
+        if not kind:
+            return first
+        return f"{first}\nEm giữ size {ao} cho {mo_ta_gio(saved_cart)}, {lower_first(pick(kind, recent_bot))}"
+    if viewing and len(viewing) == 1:
+        return f"{first}\nAnh lấy {ten_mau(viewing)} size {ao} luôn không ạ?"
+    return f"{first}\n{pick('model', recent_bot)}"
+
+
+def over_size_reply(w: float, h: Optional[float], max_kg: int) -> str:
+    who = f"{fmt_h(h)} {fmt_w(w)}" if h else fmt_w(w)
+    return (f"Dạ {who} thì size lớn nhất bên em (XL, vừa tới {max_kg}kg) mặc sẽ bị chật ạ, em xin lỗi anh nha.\n"
+            f"Anh có mua cho người thân hay bạn bè không ạ?")
+
+
+def under_size_reply(w: float, h: Optional[float], min_kg: int) -> str:
+    who = f"{fmt_h(h)} {fmt_w(w)}" if h else fmt_w(w)
+    return (f"Dạ size nhỏ nhất bên em là S, mặc vừa từ {min_kg}kg trở lên, {who} mặc sẽ hơi rộng ạ.\n"
+            f"Mặc rộng kiểu oversize vẫn đẹp, em lấy size S cho mình nha anh?")
+
+
+def size_change_reply(size: str) -> str:
+    return f"Dạ được anh, em đổi qua size {size} cho mình nha."
+
+
+def ask_measure_for_size(asked: Optional[str], lead: str = "") -> str:
+    q = (f"anh cao nặng bao nhiêu để em xem size {asked} có vừa không ạ?" if asked
+         else "anh cao nặng bao nhiêu để em chọn size chuẩn cho mình ạ?")
+    if lead:
+        return f"{lead}\n{upper_first(q)}"
+    return f"Dạ {q}"
+
+
+# ---------------------------------------------------------------------------
+# Liên hệ / đơn hàng
+# ---------------------------------------------------------------------------
+def contact_reply(got_phone: bool, got_addr: bool, cart_n: int, info: Dict[str, Any], known_size: Optional[str],
+                  has_measurements: bool, recent_bot: List[str]) -> str:
+    nhan = "sđt và địa chỉ" if got_phone and got_addr else ("sđt" if got_phone else "địa chỉ")
+    if not cart_n:
+        return f"Dạ em lưu {nhan} rồi nha anh.\nAnh ưng mẫu nào để em lên đơn luôn ạ?"
+    kind = question_kind(info, known_size, has_measurements)
+    first = f"Dạ em nhận {nhan} rồi nha anh."
+    return f"{first}\n{pick(kind, recent_bot)}" if kind else first
+
+
+def order_reply(cart: Dict[str, Any], tong_k: int, size_ao: Optional[str], size_quan: Optional[str],
+                info: Dict[str, Any], updated: bool, goi: str = "anh") -> str:
+    """Tóm tắt đơn vừa lên. Không hỏi thêm gì (yêu cầu chủ shop)."""
+    n = len(cart.get("ao") or []) + len(cart.get("quan") or [])
+    sz = []
+    if cart.get("ao") and size_ao:
+        if cart.get("quan") and size_quan and size_quan != size_ao:
+            sz += [f"áo size {size_ao}", f"quần size {size_quan}"]
+        else:
+            sz.append(f"size {size_ao}")
+    elif cart.get("quan") and (size_quan or size_ao):
+        sz.append(f"size {size_quan or size_ao}")
+    sz_txt = f" ({', '.join(sz)})" if sz else ""
+    gia = "180k (đã gồm ship)" if n == 1 else f"{tong_k}k freeship"
+    lam = "cập nhật đơn" if updated else "lên đơn"
+    return (f"Dạ em {lam} rồi nha {goi}:\n"
+            f"{upper_first(mo_ta_gio(cart))}{sz_txt}\n"
+            f"Tổng {gia}, giao {info.get('dia_chi')}, sđt {info.get('sdt')}.\n"
+            f"Hàng tới trong 1-4 ngày, {goi} để ý điện thoại giúp em nha, em cảm ơn {goi} ạ ❤️")
+
+
+def order_followup_reply() -> str:
+    """Khách nhắc lại đơn cũ ngay sau khi bot nói sẽ kiểm tra đơn."""
+    return "Dạ em ghi lại rồi nha anh, em báo chủ shop kiểm tra đơn cho anh liền ạ."
+
+
+def location_reply(place: str, cart_n: int, info: Dict[str, Any], known_size: Optional[str],
+                   has_measurements: bool, recent_bot: List[str]) -> str:
+    first = f"Dạ bên em giao tới {place} 1-4 ngày nha anh"
+    if cart_n and not info.get("dia_chi"):
+        kind = question_kind(info, known_size, has_measurements)
+        if kind in ("contact", "address", "phone"):
+            return f"{first}, anh gửi em địa chỉ cụ thể với sđt để em lên đơn ạ?"
+        return f"{first}.\n{pick(kind, recent_bot)}" if kind else f"{first}."
+    if cart_n:
+        kind = question_kind(info, known_size, has_measurements)
+        return f"{first}.\n{pick(kind, recent_bot)}" if kind else f"{first}."
+    return f"{first}.\n{pick('model', recent_bot)}"
+
+
+# ---------------------------------------------------------------------------
+# Hỏi mẫu cụ thể / xem mẫu / giá
+# ---------------------------------------------------------------------------
+def availability_reply(ten: str, asked_size: Optional[str], known_size: Optional[str], recent_bot: List[str]) -> str:
+    if asked_size:
+        return f"Dạ {ten} có size {asked_size} nha anh.\nAnh lấy luôn không ạ?"
+    first = f"Dạ {ten} còn đủ size nha anh."
+    if known_size:
+        return f"{first}\nAnh lấy size {known_size} luôn không ạ?"
+    return f"{first}\n{pick('size', recent_bot)}"
+
+
+def view_code_reply(ten: str, known_size: Optional[str], recent_bot: List[str], order_done: bool = False) -> str:
+    if order_done:
+        return f"Dạ {ten} đây anh ơi, anh ưng thì em thêm vào đơn cho mình nha?"
+    if known_size:
+        return f"Dạ {ten} đây anh ơi, anh ưng thì em giữ size {known_size} cho mình nha?"
+    return f"Dạ {ten} đây anh ơi.\n{pick('size', recent_bot)}"
+
+
+def code_price_reply(ten: str, known_size: Optional[str], recent_bot: List[str]) -> str:
+    first = f"Dạ {ten} giá 180k đã gồm ship nha anh, lấy 2 món thì 300k freeship luôn ạ."
+    if known_size:
+        return f"{first}\nAnh lấy size {known_size} luôn không ạ?"
+    return f"{first}\n{pick('size', recent_bot)}"
+
+
+PRICE_TABLE = (
+    "Dạ bên em đồng giá cả áo và quần nha anh:\n"
+    "1 món 180k (đã gồm ship 30k)\n"
+    "2 món 300k freeship\n"
+    "3 món 400k freeship\n"
+    "Từ món thứ 4 chỉ 130k/món thôi ạ 🔥"
+)
+
+
+def view_more_reply(recent_bot: List[str], text_lower: str = "") -> str:
+    if "màu" in (text_lower or ""):
+        return f"Dạ bên em còn nhiều màu khác nữa anh, em gửi anh xem thêm nha.\n{pick('model', recent_bot)}"
+    return f"Dạ em gửi anh xem thêm mẫu nha.\n{pick('model', recent_bot)}"
+
+
+def view_new_reply(known_size: Optional[str], has_measurements: bool, recent_bot: List[str]) -> str:
+    if not known_size and not has_measurements:
+        return f"Dạ em gửi anh 2 mẫu mới nhất nha, bên em còn nhiều mẫu khác nữa ạ.\n{pick('size', recent_bot)}"
+    return f"Dạ em gửi anh 2 mẫu mới nhất nha, bên em còn nhiều mẫu khác nữa ạ.\n{pick('model', recent_bot)}"
+
+
+def view_quan_reply(recent_bot: List[str]) -> str:
+    return "Dạ bên em có quần short tập nha anh, em gửi anh xem mẫu quần ạ.\nAnh ưng quần số mấy nhắn em nha?"
+
+
+def view_size_chart_reply(known_size: Optional[str], recent_bot: List[str]) -> str:
+    if known_size:
+        return f"Dạ em gửi anh bảng size nha, anh mặc size {known_size} là vừa ạ.\n{pick('model', recent_bot)}"
+    return f"Dạ em gửi anh bảng size nha.\n{pick('size', recent_bot)}"
+
+
+def resend_photos_reply(recent_bot: List[str]) -> str:
+    return f"Dạ em gửi lại ảnh cho anh nha.\n{pick('model', recent_bot)}"
+
+
+def not_sold_reply(has_sent_photos: bool, recent_bot: List[str]) -> str:
+    first = "Dạ bên em chỉ có áo thun oversize, áo bóng rổ với quần short tập gym thôi anh ạ."
+    if not has_sent_photos:
+        return f"{first}\nEm gửi anh 2 mẫu mới nhất, anh ưng mẫu nào ạ?"
+    return f"{first}\n{pick('more', recent_bot)}"
+
+
+# ---------------------------------------------------------------------------
+# Tin nhắn ngắn / xã giao: trả lời như người, theo ngữ cảnh tin bot vừa hỏi
+# ---------------------------------------------------------------------------
+_GREETING_RE = re.compile(
+    r"^\s*(?:hi+|hello|helo|hey|alo+|al[oô]|chào(?: shop| em| bạn| ad)?|xin chào|chao shop|shop ơi|shop oi|ad ơi|ad oi|"
+    r"e ơi|em ơi|có ai không|co ai ko|có ai ko|có ai k|alo shop|shop|ê shop|shop đâu rồi)\s*[.!?]*\s*"
+    r"(?:ạ|a|shop|em|e|ơi|oi|ơi ạ)?\s*[.!?]*\s*$"
+)
+_ADVICE_RE = re.compile(
+    r"^\s*(?:shop ơi\s*|shop oi\s*)?(?:cho (?:mình|em|anh|a|tôi|t|e) )?tư vấn(?: (?:giúp|cho|dùm|giùm))?"
+    r"(?: (?:mình|em|anh|a|tôi|t|e|với|vs|nha|nhé|đi|ạ|size|mẫu))*\s*[.!?]*\s*$"
+)
+_ACK_RE = re.compile(
+    r"^\s*(?:ok+|oke+|okie|okela|okay|uk|uh|ừ+|ừm|um|dạ|vâng|vang|được|đc|dc|rồi|r|👍+|❤️|🥰|😊|ok e|ok em|oke e|"
+    r"dạ vâng|ok shop|okk|oki|ok ạ|dạ ok|ok nha|ok nhé|vâng ạ|dạ ạ|hihi+|hehe+|haha+|kk+|😍+|😂+|🤣+|😁+|😄+|🙏+|💪+|🔥+|❤+|♥️+|😘+|🥰+)"
+    r"\s*[.!]*\s*$"
+)
+_YES_RE = re.compile(
+    r"^\s*(?:có|co|ừ|uh|ok+|oke|okie|okay|được|đc|dc|lấy|lay|chốt|chot|vâng|dạ|uk|đúng rồi|đúng|chuẩn|gọi đi|gọi luôn|"
+    r"lấy luôn|chốt luôn|lấy đi|ok lấy|ok luôn|dạ có|dạ được|có ạ|được ạ|lấy nha|chốt nha|lấy nhé|chốt đi|lấy cả 2|lấy cả hai|"
+    r"lấy hết)\s*(?:e|em|nha|nhé|ạ|a|luôn|đi|shop)?\s*[.!👍]*\s*$"
+)
+_NO_RE = re.compile(
+    r"^\s*(?:không|ko|k|hông|hok|khỏi|thôi|chưa|ko cần|không cần|khỏi cần|chưa cần|dạ không|dạ thôi|thôi khỏi|ko đâu|không đâu)"
+    r"\s*(?:e|em|ạ|a|nha|nhé|shop|đâu|nữa)?\s*(?:e|em|ạ|a|nha|nhé)?\s*[.!]*\s*$"
+)
+_THINK_RE = re.compile(
+    r"suy nghĩ|suy nghi|tham khảo|tham khao|để (?:a|anh|e|em|c|chị|mình|t|tôi)? ?(?:xem|coi|tính) (?:đã|lại|thêm)|"
+    r"để sau|để mai|chưa mua|chưa cần|xem thêm đã|xem đã|hỏi vợ|hỏi ý|bàn với|"
+    r"để (?:a|anh|e|em|c|chị|mình|t|tôi)?\s?(?:xem|coi|tính)\s*(?:đã|lại|thêm|thử|sao|nha|nhé|nhe|ạ|e|em|shop)?\s*[.!]*\s*$"
+)
+_BOT_RE = re.compile(
+    r"\bbot\b|người máy|máy trả lời|trả lời tự động|tự động à|có phải người|(?:là|phải) người thật (?:không|ko|k|hả|à)|"
+    r"ai đang trả lời|là ai vậy|\bai\s+(?:hả|à)\b|chatgpt|\bgpt\b"
+)
+_PICTURE_REF_RE = re.compile(
+    r"cái thứ|mẫu thứ|cái đầu|cái cuối|trong ảnh|trong hình|trên ảnh|trên hình|cái này|mẫu này|cái đó|mẫu đó|"
+    r"trong video|trong clip|quảng cáo|cái kia|mẫu kia|cái (?:màu|có chữ|có hình|in chữ|in hình|chữ)|mẫu (?:màu|có chữ|có hình)|"
+    r"áo (?:có chữ|in chữ|có hình)"
+)
+_ORDER_STATUS_RE = re.compile(
+    r"(?:đã|mới|vừa|hôm qua|hôm kia|bữa trước|bữa|tuần trước)\b.{0,15}\bđặt\b|đặt rồi|đặt hàng rồi|"
+    r"chưa (?:nhận|thấy) (?:được )?hàng|đơn (?:của )?(?:a|anh|e|em|c|chị|mình|tôi|t)\b.{0,20}(?:sao|chưa|đâu|bao giờ|khi nào)|"
+    r"(?:kiểm tra|check|xem) (?:giúp |dùm |giùm )?(?:đơn|đơn hàng)|mã vận đơn|hủy đơn|huỷ đơn"
+)
+_CUSTOM_PRINT_RE = re.compile(r"\bin (?:theo|tên|logo|hình|chữ|số|team|lên|ảnh)|in ấn|đặt in|\bcustom\b|thiết kế riêng|in áo")
+_WHOLESALE_RE = re.compile(r"\bsỉ\b|bán buôn|đại lý|cộng tác viên|\bctv\b|hợp tác|số lượng lớn")
+_FEMALE_FIT_RE = re.compile(r"nữ (?:mặc|mang|có mặc)|con gái (?:mặc|có mặc)|(?:mặc|dành|đồ|áo) cho nữ|\bunisex\b|phụ nữ mặc")
+_NOT_SOLD_RE = re.compile(
+    r"(?:bán|ban)\s+(?:giày|giay|dép|dep|găng|gang tay|túi|tui|balo|ba lô|bình nước|binh nuoc|nón|non\b|mũ|mu\b|"
+    r"tất|vớ|vo\b|đai lưng|dai lung|whey|thực phẩm|phụ kiện|phu kien|dây kéo|quần lót|đồ lót|bra|legging|váy|vay\b)"
+    r"|(?:có|co)\s+(?:giày|giay|dép|găng tay|balo|bình nước|whey|legging|váy)\b"
+)
+_LOCATION_RE = re.compile(
+    r"^\s*(?:a|anh|c|chị|e|em|mình|t|tôi|nhà (?:a|anh|c|chị|e|em|mình))?\s*(?:ở|o|ơ)\s+([^\d?]{3,30}?)\s*(?:nha|nhé|ạ|a|e|em|shop)?\s*[.!]*\s*$"
+)
+
+
+def is_greeting(t: str) -> bool:
+    return bool(_GREETING_RE.match(t or ""))
+
+
+def is_advice(t: str) -> bool:
+    return bool(_ADVICE_RE.match(t or ""))
+
+
+def is_ack(t: str) -> bool:
+    return bool(_ACK_RE.match(t or ""))
+
+
+def is_yes(t: str) -> bool:
+    return bool(_YES_RE.match(t or ""))
+
+
+def is_no(t: str) -> bool:
+    return bool(_NO_RE.match(t or ""))
+
+
+def is_thinking(t: str) -> bool:
+    return bool(_THINK_RE.search(t or ""))
+
+
+# "cho mình hỏi chút", "shop ơi cho hỏi xíu": khách xin phép hỏi, chưa hỏi gì
+_ASK_FIRST_RE = re.compile(
+    r"^(?:(?:shop|sốp|ad|admin|em|e|bạn)\s*(?:ơi|oi)?\s*,?\s*)?"
+    r"(?:cho\s+)?(?:mình|minh|em|e|anh|a|chị|c|tôi|t|tui)?\s*(?:hỏi|hoi)\s*"
+    r"(?:chút|chut|xíu|xiu|tí|ti|cái|cai|1 chút|1 xíu|1 câu|một chút|một câu|cái này|cai nay|này|nay|với|voi|tý)?\s*"
+    r"(?:xíu|chút|tí|nha|nhé|nhe|với|đc|được|ko|không|k|shop|ạ|a|e|em|ad)?\s*(?:không|ko|k|shop|ạ|nha|nhé)?\s*[?.!]*\s*$")
+
+
+def is_ask_first(t: str) -> bool:
+    return bool(_ASK_FIRST_RE.search((t or "").strip()))
+
+
+def ask_first_reply() -> str:
+    return "Dạ anh cứ hỏi nha, anh cần em tư vấn gì ạ?"
+
+
+# "ib", "check ib", "?", ".": khách gõ cho có / bấm từ quảng cáo
+_PING_RE = re.compile(r"^\s*(?:check\s*|chek\s*|xin\s*)?(?:ib|inbox|in box|ibx)(?:\s*(?:shop|e|em|ạ|a|mình|nha|giá|gia))?\s*[.!?]*\s*$"
+                      r"|^\s*[.?!…,]+\s*$")
+# "rep đi", "sao ko rep", "lâu vậy": khách chờ lâu
+_SLOW_RE = re.compile(
+    r"\brep\b|\brép\b|sao (?:không|ko|k|hông) trả lời|trả lời đi|trả lời (?:giúp|dùm) ?(?:a|anh|c|chị|mình)?\s*(?:với|đi)|"
+    r"lâu (?:vậy|thế|quá|vại|v)\b|sao im|im re|đâu rồi|shop đâu|seen (?:không|ko|k|mà)|xem (?:mà )?(?:không|ko|k) (?:trả lời|rep)|"
+    r"ơi ơi|alo alo|có ai (?:trực|ở đó|đó)")
+# "cảm ơn shop", "thanks"
+_THANKS_RE = re.compile(r"^\s*(?:dạ\s*|ok\s*|vâng\s*)?(?:cảm ơn|cám ơn|cam on|camon|thanks|thank you|thank|thks|tks|tk)\b"
+                        r"[^?]{0,20}$")
+# "a muốn đổi địa chỉ", "sửa lại sđt", "nhầm số"
+_CHANGE_CONTACT_RE = re.compile(
+    r"(?:đổi|sửa|thay|nhầm|sai|ghi lại|cập nhật)\s*(?:lại\s*)?(?:cái\s*)?"
+    r"(?:(địa chỉ|đc|dc|đ/c|chỗ nhận|nơi nhận)|(sđt|sdt|số điện thoại|số đt|số phone|số))\b")
+
+
+def is_ping(t: str) -> bool:
+    return bool(_PING_RE.search(t or ""))
+
+
+def is_slow_complaint(t: str) -> bool:
+    return bool(_SLOW_RE.search(t or ""))
+
+
+def is_thanks(t: str) -> bool:
+    return bool(_THANKS_RE.search(t or ""))
+
+
+def change_contact_kind(t: str) -> Optional[str]:
+    m = _CHANGE_CONTACT_RE.search(t or "")
+    if not m:
+        return None
+    return "address" if m.group(1) else "phone"
+
+
+def change_contact_reply(kind: str, order_done: bool) -> str:
+    what = "địa chỉ mới" if kind == "address" else "số mới"
+    where = "sửa đơn" if order_done else "ghi lại"
+    return f"Dạ được anh, anh gửi em {what} để em {where} cho mình nha?"
+
+
+def _kind_from_last(last_bot: str) -> Optional[str]:
+    """Câu bot vừa hỏi thuộc loại nào (để nhắc lại bằng cách nói khác)."""
+    lb = _norm(last_bot)
+    if "sđt" in lb or "địa chỉ" in lb or "số điện thoại" in lb:
+        if "địa chỉ" in lb and "sđt" not in lb and "số điện thoại" not in lb:
+            return "address"
+        if ("sđt" in lb or "số điện thoại" in lb) and "địa chỉ" not in lb:
+            return "phone"
+        return "contact"
+    if "cao nặng" in lb or "chiều cao" in lb or "cân nặng" in lb or "nặng nhiêu" in lb:
+        return "size"
+    if "mẫu" in lb or "áo hay quần" in lb:
+        return "model"
+    return None
+
+
+def nudge_reply(last_bot: str, recent_bot: List[str], fallback_q: str, slow: bool, order_done: bool) -> str:
+    """Khách nhắn "?" / "rep đi" giữa chừng: xin lỗi (nếu chờ lâu) rồi hỏi tiếp đúng bước đang dở."""
+    head = "Dạ em xin lỗi để anh đợi ạ" if slow else "Dạ em đây anh ơi"
+    if order_done:
+        return f"{head}, đơn của anh em lên rồi nha, hàng tới trong 1-4 ngày ạ."
+    lb = _norm(last_bot)
+    if "hỏi lại chủ shop" in lb or "báo chủ shop" in lb or "kiểm tra đơn" in lb:
+        return f"{head}, em đang hỏi chủ shop rồi, có câu trả lời em nhắn anh liền nha."
+    kind = _kind_from_last(last_bot)
+    q = pick(kind, recent_bot) if kind else fallback_q
+    return f"{head}, {lower_first(q)}"
+
+
+def thanks_reply(order_done: bool, recent_bot: List[str]) -> str:
+    if order_done:
+        return "Dạ em cảm ơn anh nhiều ạ ❤️"
+    return f"Dạ không có gì anh ơi, {lower_first(pick('more', recent_bot))}"
+
+
+def is_bot_question(t: str) -> bool:
+    return bool(_BOT_RE.search(t or ""))
+
+
+def is_picture_ref(t: str) -> bool:
+    return bool(_PICTURE_REF_RE.search(t or ""))
+
+
+def asks_not_sold(t: str) -> bool:
+    return bool(_NOT_SOLD_RE.search(t or ""))
+
+
+def location_of(t: str) -> Optional[str]:
+    """"chị ở hà nội" -> "hà nội" (câu kể, không phải câu hỏi)."""
+    m = _LOCATION_RE.match(t or "")
+    if not m:
+        return None
+    place = m.group(1).strip(" ,.")
+    if re.search(r"\b(?:đâu|nào|không|ko|sao|gì)\b", place):
+        return None
+    if place in ("hcm", "tphcm", "tp hcm", "sg"):
+        return "TP.HCM"
+    return " ".join(w[:1].upper() + w[1:] for w in place.split())
+
+
+def greeting_reply(recent_bot: List[str]) -> str:
+    if any(t for t in recent_bot):
+        return "Dạ em đây anh ơi, anh cần em tư vấn gì ạ?"
+    return "Dạ em chào anh, anh đang tìm áo hay quần tập ạ?"
+
+
+def advice_reply(known_size: Optional[str], has_measurements: bool, recent_bot: List[str], send_photos: bool) -> str:
+    if send_photos:
+        first = "Dạ em gửi anh 2 mẫu mới nhất nha, bên em còn nhiều mẫu khác nữa ạ."
+        if known_size:
+            return f"{first}\n{pick('model', recent_bot)}"
+        return f"{first}\nAnh cao nặng bao nhiêu để em tư vấn size cho mình ạ?"
+    if known_size:
+        return f"Dạ anh mặc size {known_size} nha.\n{pick('model', recent_bot)}"
+    return "Dạ anh cao nặng bao nhiêu để em tư vấn size với mẫu hợp cho mình nha?"
+
+
+def offered_more(last_bot_lower: str) -> bool:
+    """Bot vừa HỎI "anh cần em gửi thêm mẫu không ạ?" (không phải câu "em gửi anh xem thêm mẫu nha")."""
+    return bool(re.search(r"(?:gửi thêm mẫu|xem thêm mẫu|gửi (?:anh|chị) xem thêm)[^.?!\n]*\?", last_bot_lower or ""))
+
+
+def offered_staff(last_bot_lower: str) -> bool:
+    return "gặp nhân viên" in last_bot_lower and "gọi" in last_bot_lower
+
+
+def offered_take(last_bot_lower: str) -> bool:
+    """Bot vừa hỏi "anh lấy luôn không", "em giữ size L cho mình nha?", "em thêm vào đơn nha?"."""
+    return bool(re.search(r"lấy (?:(?:mẫu|áo|quần) [\w ,]+? )?(?:size \w+ )?luôn không|em giữ size \w+ cho mình nha\?"
+                          r"|thêm vào đơn cho mình nha\?", last_bot_lower or ""))
+
+
+def ack_reply(order_done: bool, last_bot: str, recent_bot: List[str], prev_acks: int = 0) -> Optional[str]:
+    """Khách nhắn "ok", "dạ", "👍": đáp theo câu bot vừa hỏi. Không rõ ngữ cảnh thì trả None (để AI)."""
+    lb = _norm(last_bot)
+    if order_done or "em cảm ơn" in lb:
+        return "Dạ em cảm ơn anh nhiều ạ ❤️"
+    if "hỏi lại chủ shop" in lb or "báo chủ shop" in lb or "kiểm tra đơn" in lb:
+        return "Dạ anh đợi em chút xíu nha."
+    if prev_acks >= 2:
+        return f"Dạ vâng, {lower_first(pick('style', recent_bot))}"
+    if prev_acks == 1:
+        return f"Dạ, {lower_first(pick('more', recent_bot))}"
+    kind = _kind_from_last(last_bot)
+    if kind:
+        return f"Dạ vâng, {lower_first(pick(kind, recent_bot))}"
+    return None
+
+
+def no_reply(last_bot: str, order_done: bool, recent_bot: List[str]) -> Optional[str]:
+    """Khách trả lời "không", "thôi" cho câu bot vừa hỏi."""
+    lb = _norm(last_bot)
+    if order_done or "em cảm ơn" in lb:
+        return "Dạ em cảm ơn anh nhiều ạ ❤️"
+    if "người thân hay bạn bè" in lb:
+        return "Dạ vâng, em cảm ơn anh đã ghé shop nha, có size lớn hơn em báo anh liền ạ ❤️"
+    if "gặp nhân viên" in lb:
+        return f"Dạ vâng, {lower_first(pick('model', recent_bot))}"
+    if "gửi thêm mẫu" in lb or "xem thêm mẫu" in lb or "tư vấn thêm" in lb:
+        return "Dạ vâng anh cứ xem thoải mái nha, ưng mẫu nào nhắn em liền ạ 😊"
+    if "lấy luôn không" in lb or "giữ size" in lb or "thêm vào đơn" in lb or "thêm 1 món" in lb:
+        return f"Dạ vâng anh, {lower_first(pick('more', recent_bot))}"
+    return None
+
+
+def thinking_reply(recent_bot: List[str]) -> str:
+    return "Dạ vâng anh cứ thong thả nha, ưng mẫu nào nhắn em giữ size cho mình ạ.\n" + pick("more", recent_bot)
+
+
+def bot_question_reply() -> str:
+    return "Dạ em là trợ lý tự động của shop ạ, anh cần gặp nhân viên thì em gọi liền nha?"
+
+
+HANDOFF_REPLY = "Dạ anh đợi em chút xíu nha, em gọi nhân viên vào nhắn với anh liền ạ."
+
+
+def image_received_reply(known_size: Optional[str], has_measurements: bool) -> str:
+    first = "Dạ em nhận được ảnh rồi nha anh, em kiểm tra mẫu này rồi báo anh liền ạ."
+    if known_size:
+        return f"{first}\nAnh vẫn lấy size {known_size} đúng không ạ?"
+    if has_measurements:
+        return first
+    return f"{first}\nAnh cao nặng bao nhiêu để em chọn size luôn ạ?"
+
+
+def picture_ref_reply(ad_codes: List[str], known_size: Optional[str], recent_bot: List[str], text_lower: str = "") -> str:
+    if ad_codes:
+        ten = ", ".join(ad_codes[:3])
+        q = f"Anh lấy size {known_size} luôn không ạ?" if known_size else pick("size", recent_bot)
+        return f"Dạ mẫu trong quảng cáo là mẫu {ten} đó anh, còn đủ size nha.\n{q}"
+    if re.search(r"video|clip|quảng cáo", text_lower or ""):
+        return ("Dạ mẫu nào bên em cũng còn đủ size nha anh, anh chụp màn hình mẫu trong video gửi em, "
+                "em kiểm tra liền cho mình ạ?")
+    if any("video" in _norm(t) for t in recent_bot[-2:]):
+        return "Dạ anh chụp màn hình mẫu đó gửi em giúp em nha, em lên đơn liền cho mình ạ?"
+    options = [
+        "Dạ anh nhắn giúp em số mẫu ghi trên ảnh nha, hoặc chụp lại cái anh ưng gửi em cũng được ạ?",
+        "Dạ anh chụp lại đúng mẫu anh ưng gửi em nha, em xem liền cho mình ạ?",
+        "Dạ bên em nhiều mẫu giống nhau lắm, em sợ đoán sai, anh gửi em ảnh mẫu đó giúp em nha?",
+    ]
+    recent = [_norm(t) for t in recent_bot[-2:]]
+    return next((o for o in options if _norm(o) not in recent), options[0])
+
+
+# ---------------------------------------------------------------------------
+# Câu hỏi chính sách: trả lời CỐ ĐỊNH, không để AI tự chế (yêu cầu chủ shop)
+# ---------------------------------------------------------------------------
+OWNER_REPLY = "Dạ để em hỏi lại chủ shop rồi báo anh ngay nha."
+
+# (chủ đề, mẫu câu hỏi, câu trả lời, các chủ đề câu trả lời đã bao gồm). Thứ tự = ưu tiên.
+# Câu trả lời chỉ dùng thông tin shop đã công bố.
+POLICY_FAQ = [
+    ("ship_place",
+     r"(?:ship|giao|gửi)\s+(?:ra|về|tới|đến|vô|vào|lên|xuống|đi)\s+[^\d?]{2,25}(?:không|ko|k|hông|được không|đc ko|dc ko)\b"
+     r"|\bở\s+[^\d?]{2,20}\s+có\s+(?:ship|giao)|có (?:ship|giao) (?:ra|về|tới|đến|vô|vào) [^\d?]{2,25}(?:không|ko|k|hông)\b",
+     "Dạ có ạ, bên em giao toàn quốc 1-4 ngày, nhận hàng kiểm tra rồi mới trả tiền nha anh.",
+     {"ship_place", "delivery", "cod"}),
+    ("ship_fee",
+     r"free\s?ship|phí ship|phi ship|tiền ship|tien ship|ship bao nhiêu|ship bao nhieu|mất phí ship|tính ship|phí vận chuyển|"
+     r"(?:dưới|duoi) \d+k?.*ship|ship (?:mấy|bao nhiêu) (?:tiền|k)",
+     "Dạ 1 món 180k là đã gồm ship 30k rồi anh, từ 2 món trở lên freeship luôn ạ.",
+     {"ship_fee"}),
+    ("cod",
+     r"\bcod\b|thanh toán khi nhận|kiểm tra hàng|kiem tra hang|xem hàng|được kiểm|coi hàng|trả tiền khi|chuyển khoản trước|ck trước|"
+     r"trả tiền (?:sao|thế nào|như nào|kiểu gì|ra sao)|thanh toán (?:sao|thế nào|như nào|kiểu gì|bằng gì|ra sao)",
+     "Dạ bên em ship COD, anh nhận hàng kiểm tra xong mới trả tiền nha.",
+     {"cod"}),
+    ("return",
+     r"trả lại|hoàn tiền|hoàn hàng|refund|(?:không|ko|k|hông) ưng",
+     "Dạ anh được kiểm tra hàng rồi mới trả tiền nha, còn trả lại hàng thì em hỏi lại chủ shop rồi báo anh ngay ạ.",
+     {"return", "exchange", "cod"}),
+    ("exchange",
+     r"đổi (?:size|hàng|trả|được|đc|dc)|đổi trả|trả hàng|tra hang|không vừa|ko vừa|k vừa|bảo hành",
+     "Dạ mặc không vừa anh cứ báo em, shipper qua đổi size tận nhà miễn phí trong 7 ngày ạ.",
+     {"exchange"}),
+    ("owner",
+     r"ra màu|phai màu|bay màu|co rút|co rut|co lại|bị co|có co\b(?! giãn| dãn)|xù lông|xu long|bị xù|\bbai\b|giãn ra|bạc màu|lem màu|"
+     r"hỏa tốc|hoả tốc|trong ngày|\bgrab\b|giống hình|giống ảnh|ảnh thật|hình thật|có video|quay video|\bclip\b|"
+     r"in hay thêu|thêu hay in|bị bong|bong tróc|bong (?:chữ|hình)|áo trơn|hoá đơn|hóa đơn|xuất xứ|made in|có túi|túi quần|"
+     r"(?:chuyển khoản|\bck\b)(?! trước)|\bmomo\b|zalo|hotline|số (?:của )?shop|sđt (?:của )?shop",
+     OWNER_REPLY,
+     {"owner"}),
+    ("hot",
+     r"nóng không|nóng ko|nóng k\b|có nóng|bí không|bí ko|thoáng không|thoáng ko|mặc (?:đi )?tập|đi tập|tập gym|mồ hôi|thấm hút",
+     "Dạ áo cotton 100% thoáng mát, mặc đi tập thoải mái lắm anh.",
+     {"hot"}),
+    ("fabric",
+     r"vải|chất liệu|chat lieu|chất vải|chất áo|chất gì|chat gi|cotton|dày không|dày ko|mỏng không|mỏng ko|co giãn|nhăn|"
+     r"\bchất\b.{0,10}(?:sao|thế nào|như nào|ok|tốt)",
+     "Dạ áo cotton 100%, dày 260GSM, chống nhăn giữ form lâu anh nha.",
+     {"fabric"}),
+    ("delivery",
+     r"mấy ngày|bao lâu|bao giờ (?:nhận|tới|đến|có)|khi nào (?:nhận|tới|đến|có)|giao (?:mất|trong)|nhanh không|nhanh ko|"
+     r"mai (?:có|nhận|tới|đến|giao)|nay đặt|đặt (?:hôm )?nay|kịp (?:không|ko|k)\b",
+     "Dạ bên em giao toàn quốc 1-4 ngày là tới anh nha.",
+     {"delivery"}),
+    ("online",
+     r"shop ở đâu|shop o dau|cửa hàng|cua hang|ghé shop|ghé xem|tới shop|đến shop|qua shop|địa chỉ shop|shop mình ở|"
+     r"\bstore\b|showroom|chi nhánh|cơ sở|^\s*ở đâu|bên (?:e|em|shop) ở đâu|"
+     r"thử (?:đồ|trực tiếp)|xem trực tiếp|mua trực tiếp",
+     "Dạ bên em chỉ bán online thôi anh, giao tận nơi toàn quốc, được kiểm tra hàng rồi mới trả tiền ạ.",
+     {"online", "cod"}),
+    ("expensive",
+     r"đắt|mắc|giá cao|chát",
+     "Dạ áo cotton 100% dày 260GSM nên giá vậy anh ạ, lấy combo thì rẻ hơn nhiều: 2 món 300k, 3 món 400k freeship.",
+     {"discount", "expensive"}),
+    ("discount",
+     r"\bgiảm\b(?! cân| mỡ| béo)|giam gia|\bbớt\b|khuyến mãi|khuyến mại|\bsale\b|rẻ hơn|ưu đãi|voucher|freeship thêm|"
+     r"\btặng\b|\bkm\b",
+     "Dạ bên em giảm theo combo anh nha: 2 món 300k, 3 món 400k freeship, tính ra hơn 133k/cái thôi ạ.",
+     {"discount"}),
+    ("bigsize",
+     r"(?:size|sz)\s*(?:2xl|xxl|3xl|xxxl|lớn nhất|to nhất)|có (?:2xl|xxl|3xl)|size lớn|size to",
+     "Dạ bên em có S, M, L, XL, size XL mặc vừa tới 105kg anh nha.",
+     {"bigsize", "sizes"}),
+    ("retail",
+     r"bán lẻ|mua lẻ|lấy lẻ|(?:mua|lấy|đặt) (?:1|một) (?:cái|áo|món) (?:được|đc|dc) (?:không|ko|k)",
+     "Dạ có ạ, lấy 1 món bên em 180k đã gồm ship luôn nha anh.",
+     {"retail"}),
+    ("unisex",
+     r"nữ (?:mặc|mang|có mặc)|con gái (?:mặc|có mặc)|(?:mặc|dành|đồ|áo) cho nữ|\bunisex\b|phụ nữ mặc|"
+     r"(?:đồ|áo|size) nữ\b|cho nữ\b|\bnam (?:mặc|mang)|nam nữ",
+     "Dạ áo bên em form unisex, nam nữ mặc đều được nha anh.",
+     {"unisex"}),
+    ("sizes",
+     r"size nào|size nao|những size|size gì|size gi|mấy size|may size|các size|cac size|có size gì|có size cho|"
+     r"^\s*(?:sz|size|sai|xai|sie)\s*(?:sao|ntn|thế nào|như nào|gì|j|nào|ạ|shop|e)?\s*[?]*\s*$",
+     "Dạ bên em có size S, M, L, XL, mặc vừa từ 55kg tới 105kg nha anh.",
+     {"sizes"}),
+    ("length",
+     r"dài không|dài ko|có dài|dài quá|dài bao nhiêu|độ dài|dài mấy|dài nhiêu|ngắn không|ngắn ko|có ngắn|số đo áo|thông số|"
+     r"vai bao nhiêu|ngực bao nhiêu|rộng bao nhiêu",
+     "Dạ áo dài từ 70cm (size S) tới 75cm (size XL) nha anh, em gửi anh bảng size có đủ số đo vai, ngực, dài áo ạ.",
+     {"length", "form"}),
+    ("form",
+     r"rộng không|rộng ko|có rộng|chật không|chật ko|có chật|form (?:rộng|to|như nào|sao|chuẩn)|oversize",
+     "Dạ áo form oversize nên mặc rộng thoải mái anh ạ.",
+     {"form"}),
+    ("stock",
+     r"còn (?:size|hàng|màu|đủ)|size \w+ còn|hết hàng|còn không shop|còn ko shop|có sẵn|có hàng|"
+     r"^\s*(?:còn|con)\s*(?:không|ko|k|hông|hk|hok|hem|hong)\s*(?:shop|em|e|ạ|a|bạn)?\s*[?]*\s*$",
+     "Dạ mẫu nào bên em cũng còn đủ size nha anh.",
+     {"stock"}),
+]
+
+# Câu hỏi shop chưa có câu trả lời: báo chủ shop (không bịa)
+OWNER_TOPICS = [_WHOLESALE_RE]
+
+
+def faq_topics(text_lower: str) -> List[str]:
+    """Các chủ đề chính sách khách đang hỏi ("ship_fee", "length"...)."""
+    t = text_lower or ""
+    return [topic for topic, pat, _ans, _cov in POLICY_FAQ if re.search(pat, t)]
+
+
+# Cách nói khác khi khách hỏi lại cùng chủ đề (người thật không trả lời y chang 2 lần)
+FAQ_ALT = {
+    "ship_place": "Dạ ship được hết anh, toàn quốc 1-4 ngày là tới nơi ạ.",
+    "ship_fee": "Dạ lấy từ 2 món là freeship luôn anh, 1 món thì 180k đã gồm ship rồi ạ.",
+    "cod": "Dạ có anh, nhận hàng kiểm tra rồi mới trả tiền nha.",
+    "exchange": "Dạ anh yên tâm, không vừa thì bên em đổi size tận nhà miễn phí trong 7 ngày ạ.",
+    "hot": "Dạ được anh, vải cotton thoáng nên mặc tập gym thoải mái lắm ạ.",
+    "fabric": "Dạ vải cotton 100% dày 260GSM, mặc đứng form lắm anh.",
+    "delivery": "Dạ tầm 1-4 ngày là anh nhận được hàng rồi nha.",
+    "online": "Dạ bên em bán online thôi anh, ship tận nơi được kiểm tra hàng ạ.",
+    "discount": "Dạ lấy combo là rẻ nhất anh ạ, 3 món chỉ 400k freeship thôi.",
+    "form": "Dạ form oversize mặc rộng, thoải mái lắm anh.",
+    "stock": "Dạ còn đủ size hết anh nha.",
+}
+
+
+def answer_policy_question(text_lower: str, recent_bot: Optional[List[str]] = None) -> str:
+    """Trả lời cố định cho câu hỏi về ship, COD, đổi trả, chất vải, giá... Không khớp thì trả rỗng."""
+    t = text_lower or ""
+    if any(r.search(t) for r in OWNER_TOPICS):
+        return OWNER_REPLY
+    recent = [_norm(x) for x in (recent_bot or [])[-3:]]
+    answers: List[str] = []
+    covered: set = set()
+    for topic, pat, ans, covers in POLICY_FAQ:
+        if topic in covered or not re.search(pat, t):
+            continue
+        if ans == OWNER_REPLY:
+            return OWNER_REPLY
+        if topic in FAQ_ALT and any(_norm(ans) in r for r in recent):
+            ans = FAQ_ALT[topic]
+        elif topic == "discount" and any("3 món 400k" in r for r in recent):
+            ans = "Dạ hiện bên em chỉ giảm theo combo thôi anh, lấy 3 món là rẻ nhất, chỉ 400k freeship ạ."
+        answers.append(ans)
+        covered |= covers
+    out = answers[:1]
+    for a in answers[1:2]:
+        out[0] = re.sub(r",?\s*(?:nha anh|anh nha|anh ạ|nha|ạ)\.$", ".", out[0])
+        rest = a[3:] if a.startswith("Dạ ") else a
+        out.append(upper_first(rest))
+    return " ".join(out)
+
+
+DAI_AO_CM = {"S": 70, "M": 72, "L": 74, "XL": 75}
+
+
+def length_reply(known_size: Optional[str]) -> str:
+    """Theo bảng size: dài áo S 70cm, M 72cm, L 74cm, XL 75cm."""
+    if known_size in DAI_AO_CM:
+        return (f"Dạ size {known_size} áo dài {DAI_AO_CM[known_size]}cm nha anh, "
+                f"em gửi anh bảng size có đủ số đo vai, ngực, dài áo ạ.")
+    return "Dạ áo dài từ 70cm (size S) tới 75cm (size XL) nha anh, em gửi anh bảng size có đủ số đo vai, ngực, dài áo ạ."
+
+
+def combo_price_reply(n: int, tong_k: int, discount: bool = False) -> str:
+    """"mua 3 cái có bớt ko": báo đúng giá combo cho số món khách nói."""
+    if n <= 1:
+        return "Dạ 1 món 180k là đã gồm ship rồi anh, lấy 2 món thì 300k freeship luôn ạ."
+    tb = tong_k * 1000 // n // 1000
+    if discount:
+        return f"Dạ mua {n} món là bên em giảm theo combo rồi anh, chỉ {tong_k}k freeship, tính ra khoảng {tb}k/cái thôi ạ."
+    return f"Dạ {n} món bên em chỉ {tong_k}k freeship thôi anh, tính ra khoảng {tb}k/cái ạ."
+
+
+def special_reply(text_lower: str) -> Optional[str]:
+    """Hỏi tình trạng đơn / in theo yêu cầu: cần chủ shop trả lời."""
+    if _ORDER_STATUS_RE.search(text_lower):
+        return "Dạ để em kiểm tra đơn rồi báo anh ngay nha."
+    if _CUSTOM_PRINT_RE.search(text_lower):
+        return "Dạ để em báo chủ shop tư vấn in theo yêu cầu cho anh nha."
+    return None
+
+
+OWNER_REPLY_ALT = [
+    "Dạ câu này em cũng hỏi lại chủ shop luôn rồi báo anh nha.",
+    "Dạ em báo chủ shop câu này luôn, có câu trả lời em nhắn anh liền ạ.",
+]
+
+
+def owner_reply_variant(recent_bot: List[str]) -> str:
+    recent = [_norm(t) for t in recent_bot[-2:]]
+    return next((o for o in OWNER_REPLY_ALT if _norm(o) not in recent), OWNER_REPLY_ALT[0])
+
+
+def needs_owner(reply: str) -> bool:
+    r = _norm(reply)
+    return "hỏi lại chủ shop" in r or "báo chủ shop" in r or "kiểm tra đơn rồi báo" in r
+
+
+# ---------------------------------------------------------------------------
+# Xưng hô: khách nữ thì gọi "chị"
+# ---------------------------------------------------------------------------
+_FEMALE_RE = re.compile(
+    r"(?:^|\s)(?:chị|c)\s+(?:mua|lấy|muốn|ở|cao|nặng|đặt|hỏi|xem|là|cần|thích|ưng|mặc|tính|định|gửi)\b"
+    r"|\bcho chị\b|\b(?:em|mình|tôi|t|e)\s+là\s+(?:nữ|con gái|gái)\b|\bchồng (?:chị|c|em|e|mình)\b|\bmua cho chồng\b|\bnữ mặc\b"
+    r"|\bem gái\b(?= mặc)|\bmua cho (?:bạn trai|người yêu|ny|anh xã|ông xã)\b"
+    r"|^\s*(?:chị|c)\s+(?=1m|\d)|(?:^|\s)chị\s+(?:cao|nặng)\b"
+)
+
+
+def detect_female(text_lower: str) -> bool:
+    return bool(_FEMALE_RE.search(text_lower or ""))
+
+
+def apply_xung_ho(text: str, xung_ho: Optional[str]) -> str:
+    """Đổi "anh" -> "chị" khi khách là nữ (giữ nguyên "anh ấy", "anh nhà", "anh xã")."""
+    if xung_ho != "chị" or not text:
+        return text
+    text = re.sub(r"\banh\b(?!\s+(?:ấy|nhà|xã|trai))", "chị", text)
+    text = re.sub(r"\bAnh\b(?!\s+(?:ấy|nhà|xã|trai))", "Chị", text)
+    return text
+
+
+# ---------------------------------------------------------------------------
+# Đổi size: "đổi sang M được ko", "lấy 46 size S", "size L nha"
+# ---------------------------------------------------------------------------
+_SIZE_CHANGE_RE = re.compile(r"(?:đổi|chuyển|lấy lại|đổi lại)\s*(?:sang|qua|thành|lại)?\s*(?:size|sz)?\s*\b(xxl|xl|[sml])\b(?![\w])")
+_SIZE_STATED_RE = re.compile(r"\b(?:size|sz|sai)\s*(xxl|xl|[sml])\b(?![\w])")
+_SIZE_ASKED_RE = re.compile(
+    r"\b(?:size|sz|sai)\s*(xxl|xl|[sml])\b(?![\w])"
+    r"|\bmặc\s+(?:size\s+)?(xxl|xl|[sml])\b(?![\w])"
+    r"|(?:^|\s)(xxl|xl|[sml])\s+(?:có\s+)?(?:vừa|được|đc|dc|ok|rộng|chật|nhỏ|to)\b"
+)
+
+
+def size_from_message(text_lower: str, is_question: bool, has_order_verb: bool) -> Optional[str]:
+    """Size khách CHỐT trong tin này (hỏi "size L còn ko" thì không tính)."""
+    m = _SIZE_CHANGE_RE.search(text_lower or "")
+    if m:
+        return m.group(1).upper()
+    m = _SIZE_STATED_RE.search(text_lower or "")
+    if m and (has_order_verb or not is_question):
+        return m.group(1).upper()
+    return None
+
+
+def asked_size(text_lower: str) -> Optional[str]:
+    """Size khách nhắc tới trong câu hỏi: "mặc L đc ko", "size M có vừa ko", "L có rộng ko"."""
+    m = _SIZE_ASKED_RE.search(text_lower or "")
+    if not m:
+        return None
+    return next(g for g in m.groups() if g).upper()
+
+
+def asks_size_fit(text_lower: str) -> bool:
+    """Khách hỏi mình mặc size gì / size đó có vừa không."""
+    t = text_lower or ""
+    return bool(
+        re.search(r"\bsize\b|\bsai\b|\bsz\b|vừa (?:ko|không|k)\b|mặc (?:được|đc|dc|vừa)|mặc size|size gì|size nào|size mấy", t)
+        or _SIZE_ASKED_RE.search(t)
+    )
+
+
+def is_size_change(text_lower: str) -> bool:
+    return bool(_SIZE_CHANGE_RE.search(text_lower or ""))
+
+
+# ---------------------------------------------------------------------------
+# Lưới cuối: không hỏi lại y nguyên câu vừa hỏi
+# ---------------------------------------------------------------------------
+_KIND_HINTS = [
+    ("contact", ("sđt và địa chỉ", "sđt với địa chỉ", "sđt + địa chỉ", "sdt và địa chỉ")),
+    ("phone", ("sđt", "số điện thoại")),
+    ("address", ("địa chỉ",)),
+    ("size", ("cao nặng", "chiều cao", "cân nặng", "nặng nhiêu")),
+    ("model", ("mẫu nào", "mẫu số mấy", "số mẫu")),
+]
+
+
+def avoid_repeat(reply: str, recent_bot: List[str]) -> str:
+    """Câu hỏi cuối giống hệt câu bot đã hỏi ở tin trước -> đổi sang cách hỏi khác cùng ý."""
+    if not reply or not recent_bot:
+        return reply
+    lines = reply.split("\n")
+    last = lines[-1]
+    sentences = re.split(r"(?<=[.!])\s+", last)
+    q = sentences[-1]
+    if "?" not in q:
+        return reply
+    nq = _norm(q)
+    if not any(nq and nq in _norm(t) for t in recent_bot[-2:]):
+        return reply
+    for kind, hints in _KIND_HINTS:
+        if any(h in nq for h in hints):
+            alt = pick(kind, recent_bot)
+            if _norm(alt) != nq:
+                if len(lines) == 1 and len(sentences) == 1:
+                    alt = f"Dạ {lower_first(alt)}"
+                sentences[-1] = alt
+                lines[-1] = " ".join(sentences)
+                return "\n".join(lines)
+            break
+    return reply
+
+
+def split_bubbles(text: str) -> List[str]:
+    """Tách 1 tin 2 dòng thành 2 tin nhắn liên tiếp như người thật nhắn (không tách bảng giá / tóm tắt đơn)."""
+    if not text:
+        return []
+    lines = [x.strip() for x in text.split("\n") if x.strip()]
+    if len(lines) == 2 and len(lines[0]) <= 220 and len(lines[1]) <= 160:
+        return lines
+    return [text]

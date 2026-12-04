@@ -95,7 +95,9 @@ async def test_price_quote_split():
         assert "đồng giá cả áo và quần" in res["reply_text"]
         assert "Anh có muốn chọn mẫu nào không ạ?" not in res["reply_text"]
         assert len(res["suggested_images"]) == 2
-        assert res["follow_up_text"] == "Anh đã chọn được mẫu nào chưa ạ? 💪"
+        assert res["follow_up_text"] == "Anh xem ưng mẫu nào thì nhắn em số mẫu nha?"
+        # Câu hỏi giá do code trả lời theo bảng giá, không cần hỏi AI
+        mock_post.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -126,7 +128,8 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
         assert len(res["suggested_images"]) == 2
         assert "Em gửi anh 2 mẫu mới nhất" in res["reply_text"]
         # Câu freeship trả lời theo chính sách cố định, không theo AI
-        assert "180k đã gồm ship" in res["reply_text"]
+        assert "180k" in res["reply_text"] and "gồm ship" in res["reply_text"]
+        assert "miễn phí vận chuyển" not in res["reply_text"]
 
 
 @pytest.mark.asyncio

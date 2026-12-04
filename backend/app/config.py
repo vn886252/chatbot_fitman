@@ -42,6 +42,8 @@ class Settings(BaseSettings):
         "Dạ chào anh, em gửi 2 mẫu mới nhất ạ, bên em còn hơn 50 mẫu khác nữa 🔥\n"
         "Anh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
     ))
+    # Bot nhắn như người thật: hiện "đang soạn tin..." và chờ chút trước mỗi tin (giây, 0 = tắt)
+    HUMAN_TYPING_DELAY: float = Field(default=1.0)
     BANK_BIN: str = Field(default="TCB")
     BANK_ACCOUNT_NO: str = Field(default="3386111168")
     BANK_ACCOUNT_NAME: str = Field(default="HO KINH DOANH CUA HANG FITMAN")
