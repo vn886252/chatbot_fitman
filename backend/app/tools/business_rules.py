@@ -65,7 +65,8 @@ _TU_CHON = {"lấy", "lay", "thêm", "them", "chốt", "chot", "đặt", "dat", 
 
 
 def _ma_ao_hop_le() -> set:
-    """Mã áo shop có thật: theo ảnh nhóm, catalog web và mẫu mới thêm qua Telegram ('46', 'W1', 'B2', 'M1'...)."""
+    """Mã áo shop có thật: theo ảnh nhóm, catalog web, mẫu mới thêm qua Telegram và mã ghi trên ảnh mẫu mới ('46', 'W1', 'B2', 'R9'...).
+    Không có mã M1, M2 (chủ shop xác nhận 2026-12-04)."""
     import json as _json
     import os as _os
     codes = {k.upper() for k in ANH_THEO_MA if not k.upper().startswith("Q") and re.fullmatch(r"[A-Za-z]{0,2}\d{1,2}", k)}
@@ -83,11 +84,9 @@ def _ma_ao_hop_le() -> set:
     except Exception:
         pass
     try:
-        from app.services.new_models_service import get_new_models, get_old_models
+        from app.services.new_models_service import get_new_models, get_old_models, model_codes
         for mdl in list(get_new_models()) + list(get_old_models()):
-            mid = str(mdl.get("id", "")).upper()
-            if mid:
-                codes.add(mid)
+            codes.update(c for c in model_codes(mdl) if re.fullmatch(r"[A-Z]{0,2}\d{1,2}", c))
     except Exception:
         pass
     return codes

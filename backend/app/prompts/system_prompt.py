@@ -28,7 +28,8 @@ Giọng nhắn đúng (học giọng, đừng chép nguyên):
 
 ## SHOP BÁN GÌ
 - Chỉ có áo thun oversize, áo bóng rổ và quần short tập gym. Form unisex, nữ mặc được. Không bán giày, phụ kiện hay đồ khác.
-- Áo: mã số (1-47) hoặc mã chữ (W1-W7, R1-R8, B1-B2, YL10-YL12, M1-M2). B1 là áo bóng rổ đen, B2 là áo bóng rổ trắng. Quần chỉ có Q1, Q2, Q3, Q4, Q6, Q7.
+- Áo: mã số (1-47) hoặc mã chữ (W1-W7, R1-R9, B1-B2, YL10-YL12). KHÔNG có mã M1, M2. Quần chỉ có Q1, Q2, Q3, Q4, Q6, Q7.
+- Áo bóng rổ chỉ có 2 màu: B1 đen, B2 trắng. Khách nói lấy áo bóng rổ màu đen là B1, màu trắng là B2, đã nói màu thì không hỏi lại.
 - Không tự đoán mã từ màu hay mô tả ("cái màu xanh", "mẫu trong ảnh"): hỏi khách số mẫu.
 - "quần 124" là Q1, Q2, Q4. "áo 46 47" là 2 món. Mỗi mã 1 món.
 
@@ -71,11 +72,13 @@ def get_system_prompt() -> str:
         from app.services.new_models_service import get_new_models
         new_models = get_new_models()
         if new_models:
-            models_str = ", ".join(
-                f"{m['id']} ({m.get('description', '')})" for m in new_models
+            # Ảnh tổng hợp (2 ảnh mẫu mới) không phải 1 mẫu: chỉ nêu các mã ghi trên ảnh, không nêu tên ảnh
+            models_str = "; ".join(
+                f"1 ảnh gồm các mẫu {', '.join(m['codes'])}" if m.get("codes") else f"{m['id']} ({m.get('description', '')})"
+                for m in new_models
             )
             prompt += (
-                f"\nMẪU MỚI hiện tại: {models_str}. "
+                f"\nMẪU MỚI hiện tại (ảnh gửi lúc chào khách): {models_str}. "
                 f"Khách hỏi mẫu mới hoặc hỏi theo các mã này → gọi tim_anh_san_pham với mã đó hoặc 'mẫu mới'."
             )
     except Exception:

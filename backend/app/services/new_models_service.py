@@ -14,14 +14,62 @@ def _get_data_path() -> str:
     from app.storage import data_file
     return str(data_file("new_models.json"))
 
+# 2 ảnh "mẫu mới" bot gửi khi chào là ẢNH TỔNG HỢP nhiều mẫu (mã ghi trên ảnh), không phải 1 mẫu.
+# Trước đây file dữ liệu gọi 2 ảnh này là mẫu "M1", "M2": chủ shop không có mã M1, M2 (2026-12-04).
+ANH_TONG_HOP = {
+    "/static/products/mau_moi_1.png": {
+        "id": "ANH_MOI_1",
+        "description": "Ảnh tổng hợp mẫu mới: YL10, YL11, YL12, B1 (bóng rổ đen), B2 (bóng rổ trắng), R6, R7, R8, R9",
+        "codes": ["YL10", "YL11", "YL12", "B1", "B2", "R7", "R6", "R8", "R9"],
+    },
+    "/static/products/mau_moi_2.png": {
+        "id": "ANH_MOI_2",
+        "description": "Ảnh tổng hợp mẫu mới: R1, R2, R3, R4",
+        "codes": ["R3", "R4", "R2", "R1"],
+    },
+}
+
+
+def _fix_legacy(data: Dict[str, Any]) -> Dict[str, Any]:
+    """File cũ còn mẫu "M1"/"M2" trỏ vào 2 ảnh tổng hợp: đổi thành ảnh tổng hợp có danh sách mã."""
+    for m in data.get("models", []) or []:
+        info = ANH_TONG_HOP.get(str(m.get("image_url") or ""))
+        if info and not m.get("codes"):
+            m.update({"id": info["id"], "description": info["description"], "codes": list(info["codes"])})
+    return data
+
+
 def _load_models() -> Dict[str, Any]:
     data_path = _get_data_path()
     try:
         with open(data_path, "r", encoding="utf-8") as f:
-            return json.load(f)
+            return _fix_legacy(json.load(f))
     except (FileNotFoundError, json.JSONDecodeError):
         logger.warning("Failed to load models data, returning default.")
         return {"max_display": 6, "models": []}
+
+
+def model_codes(model: Dict[str, Any]) -> List[str]:
+    """Mã áo khách có thể đặt trong 1 mục: ảnh tổng hợp -> các mã ghi trên ảnh; mẫu lẻ -> chính mã đó."""
+    if model.get("codes"):
+        return [str(c).strip().upper() for c in model["codes"] if str(c).strip()]
+    mid = str(model.get("id", "")).strip().upper()
+    return [mid] if mid else []
+
+
+def find_model_image(code: str) -> Optional[str]:
+    """Ảnh để gửi khi khách hỏi 1 mã: ảnh riêng của mẫu, không có thì ảnh tổng hợp có mã đó."""
+    if not code:
+        return None
+    clean = str(code).strip().upper()
+    models = _load_models().get("models", [])
+    for m in models:
+        if not m.get("codes") and str(m.get("id", "")).strip().upper() == clean and m.get("image_url"):
+            return m["image_url"]
+    for m in models:
+        if clean in model_codes(m) and m.get("codes") and m.get("image_url"):
+            return m["image_url"]
+    return None
 
 def _save_models(data: Dict[str, Any]) -> None:
     data_path = _get_data_path()
@@ -131,13 +179,16 @@ def remove_model(model_id: str) -> bool:
     return False
 
 def find_model_by_id(model_id: str) -> Optional[Dict[str, Any]]:
-    """Tìm model theo mã (không phân biệt hoa thường)."""
+    """Tìm model theo mã (không phân biệt hoa thường). Mã nằm trong ảnh tổng hợp thì trả về ảnh tổng hợp đó."""
     if not model_id:
         return None
     data = _load_models()
     clean_id = str(model_id).strip().upper()
     for m in data.get("models", []):
-        if str(m.get("id", "")).strip().upper() == clean_id:
+        if str(m.get("id", "")).strip().upper() == clean_id and not m.get("codes"):
+            return m
+    for m in data.get("models", []):
+        if m.get("codes") and clean_id in model_codes(m):
             return m
     return None
 

@@ -46,6 +46,17 @@ EXTRA = [
     ("So giá shop khác", ["sao shop khác bán 120k mà shop bán 180k"]),
     ("Tập nặng", ["áo này tập nặng có rách ko"]),
     ("Đơn rồi gõ mã sai", ["lấy 46 size L 0901234563 5 lê lợi q1", "U1 quàn 2 đi e", "ok"]),
+    # Chat thật 04/12 chiều: khách nói lấy áo màu đen (áo bóng rổ) mà bot hỏi lại "M1 (màu đen) hay M2 (màu trắng)"
+    ("Hỏi màu áo bóng rổ rồi lấy màu đen", ["áo bóng rổ có màu gì", "V lấy a áo màu đen nha"]),
+    ("Áo bóng rổ còn không, trả lời cụt", ["áo bóng rổ còn không", "đen"]),
+    ("Mất lịch sử chat, nhắn lấy áo màu đen", ["V lấy a áo màu đen nha", "đúng rồi"]),
+    ("Mất lịch sử chat, không phải mẫu đó", ["lấy áo màu đen", "ko phải"]),
+    ("Áo bóng rổ 1 đen 1 trắng", ["áo bóng rổ có màu gì", "lấy 1 đen 1 trắng"]),
+    ("Sau chào lấy 2 cái màu đen", ["hi", "lấy 2 cái màu đen"]),
+    ("Xem album rồi chỉ nói màu", ["hi", "xem thêm mẫu", "lấy cái màu đen"]),
+    ("Gõ mã M1 không có", ["hi", "lấy M1"]),
+    ("Mã R9 trong ảnh mẫu mới", ["hi", "lấy R9"]),
+    ("Cái thứ 2 trong ảnh tổng hợp", ["hi", "lấy cái thứ 2"]),
 ]
 
 
@@ -245,8 +256,9 @@ def test_ok_after_availability_selects_that_model(runs):
 
 
 def test_white_one_refers_to_new_model_just_sent(runs):
+    # 2 ảnh mẫu mới là ảnh tổng hợp; mẫu trắng / đen duy nhất trên ảnh là áo bóng rổ B2 / B1 (không có mã M1, M2)
     reply = dict((t, r) for t, r, _ in _all(runs["Chỉ vào ảnh mẫu mới vừa gửi"]))
-    assert "áo M1 màu trắng giá 180k" in reply["lấy cái màu trắng"]
+    assert "áo bóng rổ B2 màu trắng giá 180k" in reply["lấy cái màu trắng"]
 
 
 def test_size_change_after_order_updates_order(runs):
@@ -366,8 +378,52 @@ def test_unknown_code_after_order_asks_before_changing_order(runs):
 
 def test_colour_pick_says_the_colour(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Chị mua cho chồng"]))
-    assert "áo M2 màu đen" in reply["lấy 1 cái màu đen"]
-    assert "áo B1" in reply["mẫu bóng rổ đó"] and "M2" not in reply["mẫu bóng rổ đó"]
+    assert "áo bóng rổ B1 màu đen giá 180k" in reply["lấy 1 cái màu đen"]
+    # nói lại "mẫu bóng rổ đó" là xác nhận đúng cái vừa chọn, không cộng thêm áo thứ 2
+    assert "áo B1 giá 180k" in reply["mẫu bóng rổ đó"] and "300k" not in reply["mẫu bóng rổ đó"]
+
+
+def test_no_reply_mentions_codes_m1_m2(runs):
+    """Chủ shop: không có mẫu nào mã M1, M2 (04/12)."""
+    bad = [f"{title} / '{t}': {r}" for title, turns in runs.items() for t, r, _ in _all(turns)
+           if re.search(r"\bM[12]\b", r) and not re.search(r"\bM[12]\b", t, re.I)]
+    assert not bad, "\n".join(bad)
+
+
+def test_black_after_basketball_question_is_b1(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Hỏi màu áo bóng rổ rồi lấy màu đen"]))
+    assert "áo bóng rổ B1 màu đen giá 180k" in reply["V lấy a áo màu đen nha"]
+    assert "màu nào" not in reply["V lấy a áo màu đen nha"]
+    turns = _all(runs["Áo bóng rổ còn không, trả lời cụt"])
+    assert "áo bóng rổ còn đủ size" in turns[0][1] and "đen (B1)" in turns[0][1]
+    assert turns[0][2] == ["model_B1.jpg", "model_B2.jpg"]
+    assert "áo bóng rổ B1 màu đen giá 180k" in turns[1][1]
+    reply = dict((t, r) for t, r, _ in _all(runs["Áo bóng rổ 1 đen 1 trắng"]))
+    assert "áo B1, B2 là 300k" in reply["lấy 1 đen 1 trắng"] and "áo 1 " not in reply["lấy 1 đen 1 trắng"]
+    reply = dict((t, r) for t, r, _ in _all(runs["Sau chào lấy 2 cái màu đen"]))
+    assert "2 áo bóng rổ B1 màu đen là 300k" in reply["lấy 2 cái màu đen"]
+
+
+def test_black_without_any_context_shows_b1_and_asks(runs):
+    turns = _all(runs["Mất lịch sử chat, nhắn lấy áo màu đen"])
+    assert "có phải anh lấy áo bóng rổ B1 màu đen" in turns[0][1] and turns[0][2] == ["model_B1.jpg"]
+    assert "áo B1 giá 180k" in turns[1][1]
+    turns = _all(runs["Mất lịch sử chat, không phải mẫu đó"])
+    assert "số mẫu" in turns[1][1] and "B1" not in turns[1][1]
+
+
+def test_colour_only_with_many_models_asks_for_number(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Xem album rồi chỉ nói màu"]))
+    assert "số mẫu" in reply["lấy cái màu đen"] and "B1" not in reply["lấy cái màu đen"]
+    reply = dict((t, r) for t, r, _ in _all(runs["Cái thứ 2 trong ảnh tổng hợp"]))
+    assert "số mẫu" in reply["lấy cái thứ 2"]
+
+
+def test_m1_is_not_a_code_and_r9_is(runs):
+    reply = dict((t, r) for t, r, _ in _all(runs["Gõ mã M1 không có"]))
+    assert "không có mẫu M1" in reply["lấy M1"]
+    reply = dict((t, r) for t, r, _ in _all(runs["Mã R9 trong ảnh mẫu mới"]))
+    assert "áo R9 giá 180k" in reply["lấy R9"]
 
 
 def test_gpt_policy_overclaims_are_fixed():

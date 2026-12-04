@@ -325,13 +325,15 @@ def _album_images() -> List[str]:
 
 # Màu của các mẫu đã biết chắc (chủ shop chốt B1 đen, B2 trắng); mẫu mới lấy màu trong mô tả
 _MAU_CO_DINH = {"B1": {"đen"}, "B2": {"trắng"}}
+_B_IMG = {"B1": "/static/products/new_models/model_B1.jpg", "B2": "/static/products/new_models/model_B2.jpg"}
 _MAU_WORDS = ["trắng", "đen", "kem", "xám", "xanh", "đỏ", "be", "nâu", "hồng", "vàng", "cam", "tím"]
 
 
 def _shown_models(profile: Optional[Dict[str, Any]], has_sent_photos: bool) -> List[tuple]:
-    """[(mã, {màu})] các mẫu khách vừa được xem ảnh (để hiểu "cái màu trắng", "cái thứ 2")."""
+    """[(mã, {màu}, ảnh riêng?)] các mẫu khách vừa được xem ảnh (để hiểu "cái màu trắng", "cái thứ 2").
+    2 ảnh mẫu mới là ảnh TỔNG HỢP nhiều mẫu: lấy mọi mã ghi trên ảnh, màu chỉ tính mẫu đã biết chắc (B1 đen, B2 trắng)."""
     try:
-        from app.services.new_models_service import get_new_models
+        from app.services.new_models_service import get_new_models, model_codes
         models = get_new_models()
     except Exception:
         models = []
@@ -340,14 +342,20 @@ def _shown_models(profile: Optional[Dict[str, Any]], has_sent_photos: bool) -> L
         desc = str(m.get("description") or "").lower()
         return {w for w in _MAU_WORDS if re.search(rf"\b{w}\b", desc)}
 
+    def expand(m):
+        if m.get("codes"):
+            return [(c, set(_MAU_CO_DINH.get(c, set())), False) for c in model_codes(m)]
+        mid = str(m.get("id", "")).upper()
+        return [(mid, set(_MAU_CO_DINH.get(mid, set())) or colours(m), True)]
+
     by_img = {m.get("image_url"): m for m in models if m.get("image_url")}
     last = list((profile or {}).get("anh_gan_nhat") or [])
-    shown = [(by_img[i]["id"], colours(by_img[i])) for i in last if i in by_img]
+    shown = [x for i in last if i in by_img for x in expand(by_img[i])]
     if not shown:
         ad = [str(c).upper() for c in (profile or {}).get("ad_models") or [] if _is_valid_code(str(c))]
-        shown = [(c, _MAU_CO_DINH.get(c, set())) for c in ad]
+        shown = [(c, set(_MAU_CO_DINH.get(c, set())), True) for c in ad]
     if not shown and has_sent_photos and not last:
-        shown = [(m["id"], colours(m)) for m in models[:2]]
+        shown = [x for m in models[:2] for x in expand(m)]
     return shown
 
 
@@ -357,6 +365,8 @@ def _resolve_picture_ref(text_lower: str, shown: List[tuple]) -> List[str]:
         return []
     pos = re.search(r"(?:cái|mẫu|áo)\s+thứ\s*(\d|nhất|hai|ba)\b|(cái đầu|cái đầu tiên|cái trước|cái sau|cái cuối)", text_lower)
     if pos:
+        if not all(len(x) < 3 or x[2] for x in shown):
+            return []  # ảnh tổng hợp nhiều mẫu: "cái thứ 2" không biết là mẫu nào -> hỏi lại số mẫu
         w = pos.group(1) or pos.group(2)
         idx = {"nhất": 0, "1": 0, "hai": 1, "2": 1, "ba": 2, "3": 2, "cái đầu": 0, "cái đầu tiên": 0, "cái trước": 0,
                "cái sau": len(shown) - 1, "cái cuối": len(shown) - 1}.get(w)
@@ -365,7 +375,7 @@ def _resolve_picture_ref(text_lower: str, shown: List[tuple]) -> List[str]:
         return []
     mau = re.search(r"\b(?:màu\s+)?(trắng|đen|kem|xám|xanh|đỏ|be|nâu|hồng|vàng|cam|tím)\b", text_lower)
     if mau and re.search(r"\b(?:cái|mẫu|áo|màu)\b", text_lower):
-        hit = [c for c, cols in shown if mau.group(1) in cols]
+        hit = list(dict.fromkeys(x[0] for x in shown if mau.group(1) in x[1]))
         if len(hit) == 1:
             return hit
     return []
@@ -817,6 +827,36 @@ async def generate_response(
         selection["so_ao_noi"] = len(selection["ao"])
         selection["so_quan_noi"] = len(selection["quan"])
 
+    # Áo bóng rổ chỉ có đen (B1) và trắng (B2). Đang nói về áo bóng rổ (bot vừa hỏi "đen (B1) với trắng (B2)",
+    # khách vừa hỏi áo bóng rổ) thì "lấy màu đen", "đen nha" là B1: không hỏi lại màu khách đã nói (chat thật 04/12).
+    _shown = _shown_models(customer_profile, has_sent_product_photos)
+    _take_word = bool(re.search(r"\b(?:lấy|lay|chốt|chot|đặt|dat|order)\b"
+                                r"|\bcho\s+(?:a|anh|e|em|mình|m|tôi|t|c|chị)\s+(?:\d+\s+)?(?:cái|áo|mẫu|chiếc)\b", _sel_low))
+    _bw = [w for w in ("đen", "trắng") if re.search(rf"\b{w}\b", _sel_low)]
+    _bong_ro_ctx = bool(re.search(r"bóng rổ|\(b1\)|\(b2\)|\bb1\b|\bb2\b", last_bot_low)) or any(
+        re.search(r"bong ro|basketball", bo_dau(u.lower())) for u in prev_users[-2:])
+    _asked_colour = bool(re.search(r"lấy màu nào|màu nào ạ\?", last_bot_low))
+    _ref_bw: List[str] = []
+    # "lấy 1 đen 1 trắng", "lấy 2 đen": số ở đây là số lượng áo bóng rổ, không phải mẫu 1, mẫu 2
+    if _bw and not selection.get("quan") and (_bong_ro_ctx or any(x[0] in ("B1", "B2") for x in _shown)):
+        _cnt = {"đen": 0, "trắng": 0}
+        _used: List[str] = []
+        for _n, _w in re.findall(r"(?<!mẫu )(?<!mã )(?<!số )(?<!áo )\b(\d{1,2})\s*(?:cái\s+|áo\s+|chiếc\s+)?(?:màu\s+)?(đen|trắng)\b",
+                                 _sel_low):
+            _cnt[_w] += int(_n)
+            _used.append(str(int(_n)))
+        # chỉ khi bộ đọc mã đã hiểu nhầm các số này thành mẫu 1, 2 ("lấy áo bóng rổ 1 đen 1 trắng" đã đọc đúng rồi)
+        if any(_cnt.values()) and sum(_cnt.values()) <= 10 and set(_used) <= set(selection["ao"]):
+            _rest = list(selection["ao"])
+            for _n in _used:
+                if _n in _rest:
+                    _rest.remove(_n)
+            selection["ao"] = _rest + ["B1"] * _cnt["đen"] + ["B2"] * _cnt["trắng"]
+            selection["so_luong"] = len(selection["ao"]) + len(selection["quan"])
+            selection["so_ao_noi"] = len(selection["ao"])
+            selection["hoi_mau"] = []
+            _ref_bw = [c for c in ("B1", "B2") if c in selection["ao"]]
+
     no_codes = selection["so_luong"] == 0 and not selection["khong_ro"] and not selection.get("hoi_mau")
     sel_empty = no_codes and not mon_con_thieu(selection)
 
@@ -824,6 +864,11 @@ async def generate_response(
     if (hr.is_yes(_lower_msg) or hr.is_ack(_lower_msg)) and hr.offered_staff(last_bot_low):
         det_reply = hr.HANDOFF_REPLY
         handover = True
+
+    if det_reply is None and re.search(r"có phải (?:anh|chị) lấy áo bóng rổ", last_bot_low) and (
+            hr.is_no(_lower_msg) or re.search(r"\b(?:không|ko|k|hông|hok)\s*(?:phải|fai|đúng)\b|\bnhầm\b|mẫu khác|cái khác",
+                                              _lower_msg)) and not re.search(r"\d", _lower_msg):
+        det_reply = "Dạ vậy anh nhắn giúp em số mẫu ghi trên ảnh, hoặc chụp lại mẫu anh ưng gửi em nha?"
 
     _yes = hr.is_yes(_lower_msg) or hr.is_ack(_lower_msg)
     if det_reply is None and _yes and hr.offered_more(last_bot_low):
@@ -856,21 +901,39 @@ async def generate_response(
                 ma_vua_xem_new = cand
 
     # "cái màu trắng", "cái thứ 2": mẫu khách vừa được xem ảnh
-    ref_codes = _resolve_picture_ref(_sel_low, _shown_models(customer_profile, has_sent_product_photos)) if (
-        det_reply is None and no_codes) else []
+    ref_codes = _resolve_picture_ref(_sel_low, _shown) if (det_reply is None and no_codes and _shown) else []
+    if det_reply is None and no_codes and not ref_codes and _bw and _bong_ro_ctx and (
+            _take_word or _asked_colour or re.search(r"\b(?:cái|mẫu|áo|màu)\b", _sel_low)):
+        ref_codes = [{"đen": "B1", "trắng": "B2"}[w] for w in _bw]
     _ref_note = ""
     if ref_codes:
-        if re.search(r"\b(?:lấy|lay|chốt|chot|đặt)\b", _sel_low) or selection.get("so_ao_noi"):
-            _select(ref_codes, max(1, int(selection.get("so_ao_noi") or 1)))
+        if _take_word or selection.get("so_ao_noi") or (_asked_colour and _bong_ro_ctx):
+            _select(ref_codes, max(1, int(selection.get("so_ao_noi") or 1)) if len(ref_codes) == 1 else 1)
             _m_mau = re.search(r"\b(trắng|đen|kem|xám|xanh|đỏ|be|nâu|hồng|vàng|cam|tím)\b", _sel_low)
             _ref_note = f" màu {_m_mau.group(1)}" if _m_mau and len(ref_codes) == 1 else ""
+            _ref_bw = [c for c in ref_codes if c in ("B1", "B2")]
         else:
             ma_vua_xem_new = ref_codes
             q = f"Anh lấy size {known_size} luôn không ạ?" if known_size else hr.pick("size", recent_bot)
-            det_reply = f"Dạ {hr.ten_mau(ref_codes)} đó anh, còn đủ size nha.\n{q}"
+            if len(ref_codes) == 1 and ref_codes[0] in ("B1", "B2"):
+                det_reply = f"Dạ {hr.ten_bong_ro(ref_codes[0])} còn đủ size nha anh.\n{q}"
+            else:
+                det_reply = f"Dạ {hr.ten_mau(ref_codes)} đó anh, còn đủ size nha.\n{q}"
+    elif det_reply is None and no_codes and _take_word and _bw and not is_q:
+        # "lấy áo màu đen" mà không biết mẫu nào
+        _ctx = (has_sent_product_photos or _shown or ad_codes or xem_codes
+                or (profile.get("gio_hang") or {}).get("ao") or (profile.get("gio_hang") or {}).get("quan"))
+        if not _ctx and len(_bw) == 1:
+            # Chưa xem ảnh nào trong đoạn chat (vd. vừa cập nhật bot mất lịch sử): áo bóng rổ là mẫu đen / trắng
+            # đang chạy quảng cáo, gửi ảnh để khách xác nhận, không tự cho vào giỏ
+            _code = "B1" if _bw[0] == "đen" else "B2"
+            det_reply = f"Dạ có phải anh lấy {hr.ten_bong_ro(_code)} này không ạ?"
+            det_images = [_B_IMG[_code]]
+            ma_vua_xem_new = [_code]
+        else:
+            det_reply = f"Dạ màu {_bw[0]} bên em có nhiều mẫu lắm anh, anh nhắn giúp em số mẫu ghi trên ảnh nha?"
 
     # "lấy 1 cái màu đen" rồi "mẫu bóng rổ đó": màu khách đã nói ở tin trước
-    _colour_replace: List[str] = []
     if selection.get("hoi_mau"):
         _prev_user = bo_dau((prev_users[-1] if prev_users else "").lower())
         _den, _trang = bool(re.search(r"\bden\b", _prev_user)), bool(re.search(r"\btrang\b", _prev_user))
@@ -878,9 +941,6 @@ async def generate_response(
             selection["ao"].append("B1" if _den else "B2")
             selection["hoi_mau"] = []
             selection["so_luong"] = len(selection["ao"]) + len(selection["quan"])
-            if not re.search(r"\b(?:thêm|them|nữa|nua|với|voi|cả|ca)\b", _sel_low):
-                # Khách nói rõ lại cái màu đen/trắng vừa chọn là áo bóng rổ: thay mẫu mới cùng màu, không cộng thêm
-                _colour_replace = ["M2"] if _den else ["M1"]
 
     selection_missing = mon_con_thieu(selection)
     # "U1 quần 2": U1 không có nhưng Q2 có -> làm theo Q2, báo khách U1 không có
@@ -916,10 +976,6 @@ async def generate_response(
     # ---------------------------------------------------------------- giỏ hàng + thông tin giao hàng
     # Giỏ hàng: cộng dồn các mẫu khách chọn qua nhiều tin ("quần 4" rồi "thêm áo 46" = 2 món)
     cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _sel_low if is_selection else "")
-    if is_selection and _colour_replace:
-        _keep = [c for c in cart["ao"] if c not in _colour_replace]
-        if len(_keep) < len(cart["ao"]):
-            cart["ao"] = _keep
     cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
     info_old = cart_info(customer_profile)
     info = dict(info_old)
@@ -998,6 +1054,9 @@ async def generate_response(
     if det_reply is None and is_selection:
         if not sel_clear:
             det_reply = hr.unclear_reply(selection, cart, selection_missing, _lower_msg)
+            if selection.get("hoi_mau"):
+                ma_vua_xem_new = ["B1", "B2"]
+                det_images = [i for i in (_B_IMG["B1"], _B_IMG["B2"]) if i not in (profile.get("anh_gan_nhat") or [])]
         elif placed_before:
             det_reply = f"Dạ {hr.mo_ta_gio(cart)} em lên đơn cho anh rồi nha, hàng tới trong 1-4 ngày ạ."
         else:
@@ -1015,7 +1074,9 @@ async def generate_response(
     if det_reply is not None and _bad_codes and (order_ok or is_selection) and det_reply.startswith("Dạ "):
         bad = ", ".join(x if x.startswith(("mẫu", "quần")) else f"mẫu {x}" for x in _bad_codes)
         det_reply = f"Dạ bên em không có {bad} anh ơi, {hr.lower_first(det_reply[3:])}"
-    if det_reply is not None and _ref_note and is_selection and len(codes_now) == 1:
+    if det_reply is not None and is_selection and len(codes_now) == 1 and codes_now[0] in _ref_bw:
+        det_reply = det_reply.replace(f"áo {codes_now[0]}", hr.ten_bong_ro(codes_now[0]), 1)
+    elif det_reply is not None and _ref_note and is_selection and len(codes_now) == 1:
         det_reply = det_reply.replace(f"áo {codes_now[0]}", f"áo {codes_now[0]}{_ref_note}", 1)
 
     # 3. Khách gửi SĐT / địa chỉ: ghi nhận, hỏi đúng phần còn thiếu
@@ -1026,9 +1087,17 @@ async def generate_response(
 
     # 4a. "mẫu 46 có màu trắng ko": màu của từng mẫu shop chưa công bố -> hỏi chủ shop, không đoán
     if det_reply is None and codes_now and is_q and re.search(r"màu (?:gì|nào|khác)|mấy màu|có màu|màu (?:đen|trắng|xám|xanh|đỏ|be|kem|nâu)", _lower_msg) \
-            and not set(codes_now) <= {"B1", "B2", "M1", "M2"}:
+            and not set(codes_now) <= {"B1", "B2"}:
         det_reply = f"Dạ màu của {hr.ten_mau(codes_now)} em hỏi lại chủ shop rồi báo anh ngay nha."
         ma_vua_xem_new = codes_now
+
+    # 4b. "áo bóng rổ còn không": áo bóng rổ chỉ có đen (B1), trắng (B2) -> trả lời luôn, gửi ảnh nếu khách chưa xem
+    if det_reply is None and selection.get("hoi_mau") and is_availability:
+        _sz = hr.asked_size(_lower_msg)
+        det_reply = (f"Dạ áo bóng rổ còn {'size ' + _sz if _sz else 'đủ size'} nha anh, có màu đen (B1) với trắng (B2), "
+                     f"anh lấy màu nào ạ?")
+        ma_vua_xem_new = ["B1", "B2"]
+        det_images = [i for i in (_B_IMG["B1"], _B_IMG["B2"]) if i not in (profile.get("anh_gan_nhat") or [])]
 
     # 4. "mẫu 46 còn ko", "mẫu 46 có size S ko"
     if det_reply is None and is_availability and codes_now:
@@ -1312,8 +1381,8 @@ async def generate_response(
                 _s = phan_tich_ma_chon(u)
                 allowed |= set(_s["ao"] + _s["quan"])
             try:
-                from app.services.new_models_service import get_new_models
-                allowed |= {str(m.get("id", "")).upper() for m in get_new_models()}
+                from app.services.new_models_service import get_new_models, model_codes
+                allowed |= {c for m in get_new_models() for c in model_codes(m)}
             except Exception:
                 pass
             invented = [c.upper() for c in re.findall(

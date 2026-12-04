@@ -188,6 +188,11 @@ def unclear_reply(selection: Dict[str, Any], cart: Dict[str, Any], missing: int,
     return f"Dạ {con} anh lấy mẫu số mấy ạ?"
 
 
+def ten_bong_ro(code: str) -> str:
+    """B1 -> "áo bóng rổ B1 màu đen" (chủ shop chốt B1 đen, B2 trắng; không có mã M1, M2)."""
+    return f"áo bóng rổ {code} màu {'đen' if str(code).upper() == 'B1' else 'trắng'}"
+
+
 def which_one_reply(codes: List[str]) -> str:
     """Khách nói "lấy cái đó" mà vừa xem nhiều mẫu: hỏi lại mẫu nào."""
     codes = list(dict.fromkeys(codes))
@@ -601,7 +606,7 @@ def offered_staff(last_bot_lower: str) -> bool:
 def offered_take(last_bot_lower: str) -> bool:
     """Bot vừa hỏi "anh lấy luôn không", "em giữ size L cho mình nha?", "em thêm vào đơn nha?"."""
     return bool(re.search(r"lấy (?:(?:mẫu|áo|quần) [\w ,]+? )?(?:size \w+ )?luôn không|em giữ size \w+ cho mình nha\?"
-                          r"|thêm vào đơn cho mình nha\?", last_bot_lower or ""))
+                          r"|thêm vào đơn cho mình nha\?|có phải (?:anh|chị) lấy áo bóng rổ b[12]", last_bot_lower or ""))
 
 
 def ack_reply(order_done: bool, last_bot: str, recent_bot: List[str], prev_acks: int = 0) -> Optional[str]:

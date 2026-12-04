@@ -89,6 +89,8 @@ REAL_SCENARIOS = [
         "áo này có nóng không", "mặc đi tập gym được không", "giặt có bị ra màu không", "co rút ko"]),
     ("Chị mua cho chồng", [
         "chị mua cho chồng, chồng chị 1m68 75kg", "lấy 1 cái màu đen", "mẫu bóng rổ đó", "chị ở hà nội"]),
+    ("Chat thật 04/12 chiều: áo bóng rổ màu đen", ["áo bóng rổ còn không", "V lấy a áo màu đen nha", "1m72 68kg"]),
+    ("Chat thật 04/12 chiều: mất lịch sử chat", ["V lấy a áo màu đen nha", "đúng rồi"]),
     ("Khách nghi là bot", ["bot hả", "nói chuyện với người thật đi"]),
     ("Khách trả lời cụt", ["hi", "ok", "uk", "👍", "dạ"]),
     ("Hỏi size L", ["size L còn ko", "L có rộng ko", "a 58kg mặc L đc ko"]),
@@ -210,6 +212,8 @@ def find_issues(text, replies, images, prev_replies=()):
     for code in re.findall(r"(?:áo|quần) ([A-Z]{0,2}\d{1,2})\b", reply):
         if code not in ma_co:
             issues.append(f"nhắc mẫu không có: {code}")
+    if re.search(r"\bM[12]\b", reply) and not re.search(r"\bM[12]\b", text, re.I):
+        issues.append("nhắc mã M1/M2 (shop không có mã này)")
     for n_mon, tong in re.findall(r"= (\d+) món, tổng (\d+)k", reply):
         if tinh_gia(int(n_mon))["tong_tien"] // 1000 != int(tong):
             issues.append("tổng tiền sai so với số món")

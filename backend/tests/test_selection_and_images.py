@@ -120,7 +120,9 @@ async def test_availability_question_is_not_a_selection():
     ("lấy 2 áo quần 4", [], ["Q4"], [], 2),
     ("2 áo 1 quần mẫu 46 47 q4", ["46", "47"], ["Q4"], [], 0),
     ("lấy mẫu M8", [], [], ["M8"], 0),
-    ("lấy m1 với q2", ["M1"], ["Q2"], [], 0),
+    # Chủ shop không có mã M1, M2 (04/12); R9 có trong ảnh mẫu mới
+    ("lấy m1 với q2", [], ["Q2"], ["M1"], 0),
+    ("lấy r9 với q2", ["R9"], ["Q2"], [], 0),
 ])
 def test_parse_quantities_names_and_unknown_codes(text, ao, quan, khong_ro, thieu):
     from app.tools.business_rules import mon_con_thieu
