@@ -90,21 +90,6 @@
     "image": "/static/products/items/ao-gym-mau-moi-r4-ftgu-kem-cat.jpg"
   },
   {
-    "id": "R5",
-    "name": "Áo Thun Gym Oversize Fitman Borderline Obsessed RAW Đen",
-    "category": "raw",
-    "category_name": "RAW",
-    "price": 150000,
-    "fabric": "Cotton 100% 260GSM",
-    "color": "Đen",
-    "badge": "RAW",
-    "badge_color": "orange",
-    "desc": "Studio mockup độc quyền Fitman, lưng in hiệu ứng bụi phấn thể hình Borderline Obsessed cam rực lửa.",
-    "source": "products/619204773_1298523312297733_4382998719569518103_n.jpg",
-    "dest": "ao-gym-mau-moi-r5-borderline-obsessed-den.jpg",
-    "image": "/static/products/items/ao-gym-mau-moi-r5-borderline-obsessed-den.jpg"
-  },
-  {
     "id": "R6",
     "name": "Áo Thun Gym Oversize Fitman RAW University Rec League Trắng",
     "category": "raw",
@@ -121,6 +106,21 @@
   },
   {
     "id": "R7",
+    "name": "Áo Thun Gym Oversize Fitman Borderline Obsessed RAW Đen",
+    "category": "raw",
+    "category_name": "RAW",
+    "price": 150000,
+    "fabric": "Cotton 100% 260GSM",
+    "color": "Đen",
+    "badge": "RAW",
+    "badge_color": "orange",
+    "desc": "Studio mockup độc quyền Fitman, lưng in hiệu ứng bụi phấn thể hình Borderline Obsessed cam rực lửa.",
+    "source": "products/619204773_1298523312297733_4382998719569518103_n.jpg",
+    "dest": "ao-gym-mau-moi-r7-borderline-obsessed-den.jpg",
+    "image": "/static/products/items/ao-gym-mau-moi-r7-borderline-obsessed-den.jpg"
+  },
+  {
+    "id": "R8",
     "name": "Áo Thun Gym Oversize Fitman RAW Nutrition Xanh Rêu",
     "category": "raw",
     "category_name": "RAW",
@@ -131,11 +131,11 @@
     "badge_color": "orange",
     "desc": "Tone Xanh Rêu Forest Green đậm đà nam tính, lưng in logo R Nutrition to bản tôn lưng xô chữ V.",
     "source": "products/619322558_1298523325631065_9171161538037593705_n.jpg",
-    "dest": "ao-gym-mau-moi-r7-raw-nutrition-xanh-reu.jpg",
-    "image": "/static/products/items/ao-gym-mau-moi-r7-raw-nutrition-xanh-reu.jpg"
+    "dest": "ao-gym-mau-moi-r8-raw-nutrition-xanh-reu.jpg",
+    "image": "/static/products/items/ao-gym-mau-moi-r8-raw-nutrition-xanh-reu.jpg"
   },
   {
-    "id": "R8",
+    "id": "R9",
     "name": "Áo Thun Gym Oversize Fitman RAW From The Ground Up Đen Basic",
     "category": "raw",
     "category_name": "RAW",
@@ -146,8 +146,8 @@
     "badge_color": "orange",
     "desc": "Tone Đen ngực in logo R, lưng in chữ khối FROM THE GROUND UP bạc xám tinh tế, cực dễ phối đồ tập.",
     "source": "products/619475857_1298523308964400_3780281640011268637_n.jpg",
-    "dest": "ao-gym-mau-moi-r8-raw-ftgu-basic-den.jpg",
-    "image": "/static/products/items/ao-gym-mau-moi-r8-raw-ftgu-basic-den.jpg"
+    "dest": "ao-gym-mau-moi-r9-raw-ftgu-basic-den.jpg",
+    "image": "/static/products/items/ao-gym-mau-moi-r9-raw-ftgu-basic-den.jpg"
   },
   {
     "id": "YL10",
