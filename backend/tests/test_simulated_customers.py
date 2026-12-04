@@ -86,7 +86,7 @@ def test_discount_question_not_treated_as_selection(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Hỏi giá, hỏi giảm, lấy 3 áo bóng rổ 2 đen 1 trắng"]))
     assert "mẫu số mấy" not in reply["mua 3 cái có bớt ko"] and "3 món" in reply["mua 3 cái có bớt ko"]
     assert "400k" in reply["mua 3 cái có bớt ko"]
-    assert "2 áo B1, áo B2 là 400k" in reply["lấy 3 áo bóng rổ 2 đen 1 trắng"]
+    assert "2 áo B1 với 1 áo B2 là 400k" in reply["lấy 3 áo bóng rổ 2 đen 1 trắng"]
 
 
 def test_everything_in_one_message(runs):

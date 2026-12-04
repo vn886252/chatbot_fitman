@@ -859,6 +859,7 @@ async def generate_response(
             det_reply = f"Dạ {hr.ten_mau(ref_codes)} đó anh, còn đủ size nha.\n{q}"
 
     # "lấy 1 cái màu đen" rồi "mẫu bóng rổ đó": màu khách đã nói ở tin trước
+    _colour_replace: List[str] = []
     if selection.get("hoi_mau"):
         _prev_user = bo_dau((prev_users[-1] if prev_users else "").lower())
         _den, _trang = bool(re.search(r"\bden\b", _prev_user)), bool(re.search(r"\btrang\b", _prev_user))
@@ -866,6 +867,9 @@ async def generate_response(
             selection["ao"].append("B1" if _den else "B2")
             selection["hoi_mau"] = []
             selection["so_luong"] = len(selection["ao"]) + len(selection["quan"])
+            if not re.search(r"\b(?:thêm|them|nữa|nua|với|voi|cả|ca)\b", _sel_low):
+                # Khách nói rõ lại cái màu đen/trắng vừa chọn là áo bóng rổ: thay mẫu mới cùng màu, không cộng thêm
+                _colour_replace = ["M2"] if _den else ["M1"]
 
     selection_missing = mon_con_thieu(selection)
     # Ngay sau câu "để em kiểm tra đơn rồi báo": khách nói lại đơn cũ, không phải đặt đơn mới
@@ -891,6 +895,10 @@ async def generate_response(
     # ---------------------------------------------------------------- giỏ hàng + thông tin giao hàng
     # Giỏ hàng: cộng dồn các mẫu khách chọn qua nhiều tin ("quần 4" rồi "thêm áo 46" = 2 món)
     cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _sel_low if is_selection else "")
+    if is_selection and _colour_replace:
+        _keep = [c for c in cart["ao"] if c not in _colour_replace]
+        if len(_keep) < len(cart["ao"]):
+            cart["ao"] = _keep
     cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
     info_old = cart_info(customer_profile)
     info = dict(info_old)

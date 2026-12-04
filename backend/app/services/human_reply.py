@@ -112,8 +112,12 @@ def mo_ta_gio(cart: Dict[str, Any]) -> str:
         codes = list(dict.fromkeys(ds))
         multis = [f"{ds.count(c)} {loai} {c}" for c in codes if ds.count(c) > 1]
         singles = [c for c in codes if ds.count(c) == 1]
-        group = multis + ([f"{loai} " + ", ".join(singles)] if singles else [])
-        parts.append(", ".join(group))
+        if not multis:
+            parts.append(f"{loai} " + ", ".join(singles))
+            continue
+        # "2 áo B1 với 1 áo B2" (không viết "2 áo B1, áo B2")
+        group = multis + [f"1 {loai} {c}" for c in singles]
+        parts.append(group[0] if len(group) == 1 else ", ".join(group[:-1]) + " với " + group[-1])
     return " và ".join(parts)
 
 
