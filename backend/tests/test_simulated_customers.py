@@ -45,6 +45,7 @@ EXTRA = [
     ("So 2 mẫu", ["cho mình hỏi áo 46 với 47 khác nhau sao"]),
     ("So giá shop khác", ["sao shop khác bán 120k mà shop bán 180k"]),
     ("Tập nặng", ["áo này tập nặng có rách ko"]),
+    ("Đơn rồi gõ mã sai", ["lấy 46 size L 0901234563 5 lê lợi q1", "U1 quàn 2 đi e", "ok"]),
 ]
 
 
@@ -344,16 +345,23 @@ def test_other_shop_price_and_durability_use_shop_facts(runs):
     (text, reply, _), = _all(runs["So giá shop khác"])
     assert "260GSM" in reply and "đổi trả" not in reply and "tốt hơn" not in reply
     (text, reply, _), = _all(runs["Tập nặng"])
-    assert "260GSM" in reply and "không lo" not in reply and "rách" not in reply
+    assert "260GSM" in reply and "tập nặng" in reply and "không lo" not in reply and "rách" not in reply
 
 
-def test_add_valid_code_after_order_even_with_unknown_code(runs):
+def test_unknown_code_after_order_asks_before_changing_order(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Chat thật của anh Kyle 04/12: chốt đơn xong vẫn hỏi, mẫu 8, 120kg"]))
     r = reply["U1 quàn 2 đi e"]
-    assert "không có mẫu U1" in r and "cập nhật đơn" in r and "Q2" in r
+    assert "không có mẫu U1" in r and "quần Q2 em thêm vào đơn" in r and "cập nhật đơn" not in r
     orders = json.load(open(os.path.join(os.environ["DATA_DIR"], "orders.json"), encoding="utf-8"))
     mine = [o for o in orders if o.get("so_dien_thoai") == "0794763225"]
-    assert len(mine) == 1 and mine[0]["so_luong"] == 5
+    assert len(mine) == 1 and mine[0]["so_luong"] == 4          # đơn đã chốt không bị tự sửa
+    # Khách đồng ý thì mới thêm vào đơn
+    reply = dict((t, r) for t, r, _ in _all(runs["Đơn rồi gõ mã sai"]))
+    assert "quần Q2 em thêm vào đơn" in reply["U1 quàn 2 đi e"]
+    assert "cập nhật đơn" in reply["ok"] and "Q2" in reply["ok"] and "300k" in reply["ok"]
+    orders = json.load(open(os.path.join(os.environ["DATA_DIR"], "orders.json"), encoding="utf-8"))
+    mine = [o for o in orders if o.get("so_dien_thoai") == "0901234563"]
+    assert len(mine) == 1 and mine[0]["so_luong"] == 2
 
 
 def test_colour_pick_says_the_colour(runs):

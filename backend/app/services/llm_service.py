@@ -883,6 +883,16 @@ async def generate_response(
                 _colour_replace = ["M2"] if _den else ["M1"]
 
     selection_missing = mon_con_thieu(selection)
+    # "U1 quần 2": U1 không có nhưng Q2 có -> làm theo Q2, báo khách U1 không có
+    _bad_codes = list(selection["khong_ro"]) if (selection["khong_ro"] and selection["so_luong"]
+                                                  and not selection_missing and not selection.get("hoi_mau")) else []
+    # Đơn đã lên rồi mà tin có cả mã sai: hỏi lại khách trước khi thêm vào đơn, không tự sửa đơn
+    _hold_add = bool(_bad_codes) and bool(cart_info(customer_profile).get("da_len_don")) and det_reply is None
+    if _hold_add:
+        _valid = list(dict.fromkeys(selection["ao"] + selection["quan"]))
+        _bad = ", ".join(x if x.startswith(("mẫu", "quần")) else f"mẫu {x}" for x in _bad_codes)
+        det_reply = f"Dạ bên em không có {_bad} anh ơi.\nCòn {hr.ten_mau(_valid)} em thêm vào đơn cho mình nha?"
+        ma_vua_xem_new = _valid
     # Ngay sau câu "để em kiểm tra đơn rồi báo": khách nói lại đơn cũ, không phải đặt đơn mới
     after_status = "kiểm tra đơn rồi báo" in last_bot_low
     is_availability = any(k in _lower_msg for k in _AVAILABILITY_KEYWORDS)
@@ -928,9 +938,6 @@ async def generate_response(
         except Exception:
             pass
     placed_before = order_already_placed(info, cart, known_size)
-    # "U1 quần 2": U1 không có nhưng Q2 có -> vẫn làm theo Q2, báo khách U1 không có
-    _bad_codes = list(selection["khong_ro"]) if (selection["khong_ro"] and selection["so_luong"]
-                                                  and not selection_missing and not selection.get("hoi_mau")) else []
     sel_clear = not (selection_missing or (selection["khong_ro"] and not _bad_codes) or selection.get("hoi_mau"))
     codes_now = list(dict.fromkeys(selection["ao"] + selection["quan"]))
     n_noi = int(selection.get("so_ao_noi") or 0) + int(selection.get("so_quan_noi") or 0)
