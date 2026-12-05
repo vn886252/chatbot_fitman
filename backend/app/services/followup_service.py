@@ -1,5 +1,5 @@
 """
-Báo chủ shop qua Telegram khi khách đã chọn mẫu mà im lặng, chưa để lại SĐT / địa chỉ.
+Báo chủ shop qua Telegram khi khách đã chọn mẫu mà im lặng, chưa lên được đơn (thiếu SĐT / địa chỉ / size).
 
 Chat thật 04/12: 3 khách gần mua (đã chọn áo đen, đã cho size) nhưng bot không chốt được, mấy tiếng sau
 nhân viên mới vào hỏi địa chỉ thì khách đã nguội. Giờ khách im quá ABANDONED_CART_MINUTES phút (mặc định 10)
@@ -36,7 +36,7 @@ def _signature(profile: Dict[str, Any]) -> str:
 
 def find_stale_carts(customers: Dict[str, Dict[str, Any]], now: Optional[datetime] = None,
                      minutes: Optional[int] = None) -> List[Dict[str, Any]]:
-    """Khách đã chọn mẫu, chưa lên đơn, chưa đủ SĐT + địa chỉ, im lặng >= `minutes` phút và chưa báo cho giỏ này."""
+    """Khách đã chọn mẫu, chưa lên đơn, im lặng >= `minutes` phút và chưa báo cho giỏ này."""
     now = now or datetime.now()
     minutes = int(minutes if minutes is not None else getattr(settings, "ABANDONED_CART_MINUTES", 10))
     out = []
@@ -45,8 +45,7 @@ def find_stale_carts(customers: Dict[str, Dict[str, Any]], now: Optional[datetim
         items = _cart_items(prof)
         if not items or gio.get("da_len_don"):
             continue
-        if gio.get("sdt") and gio.get("dia_chi"):
-            continue  # đủ thông tin, bot đang lên đơn
+        # Đủ SĐT + địa chỉ mà chưa lên đơn = đang kẹt (thường là chưa có size, vd khách nặng quá 105kg): vẫn báo
         last = _parse_time(prof.get("last_msg_at"))
         if not last:
             continue
@@ -56,7 +55,8 @@ def find_stale_carts(customers: Dict[str, Dict[str, Any]], now: Optional[datetim
         sig = _signature(prof)
         if prof.get("cart_alert_sig") == sig:
             continue
-        missing = [x for x, ok in (("SĐT", gio.get("sdt")), ("địa chỉ", gio.get("dia_chi"))) if not ok]
+        missing = [x for x, ok in (("size (cao nặng người mặc)", prof.get("size_ao")), ("SĐT", gio.get("sdt")),
+                                   ("địa chỉ", gio.get("dia_chi"))) if not ok]
         out.append({"sender_id": sid, "profile": prof, "items": items, "missing": missing,
                     "minutes": int(silent), "signature": sig})
     return out

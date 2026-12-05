@@ -1611,6 +1611,12 @@ async def generate_response(
             full_messages.append({"role": "assistant", "content": reply_text})
 
     # ================================================================ hoàn thiện
+    # Ảnh gửi là áo bóng rổ (khách quảng cáo) mà câu chữ vẫn nói "2 mẫu mới nhất": nói đúng ảnh đang gửi
+    if [str(i).rsplit("/", 1)[-1] for i in suggested_images or []] in (["model_B1.jpg", "model_B2.jpg"],
+                                                                       ["model_B2.jpg", "model_B1.jpg"]):
+        _bb = "áo bóng rổ 2 màu đen (B1), trắng (B2)" + ("" if "150k" in reply_text + follow_up_text else ", giá 150k + 30k ship")
+        reply_text = reply_text.replace("2 mẫu mới nhất", _bb)
+        follow_up_text = follow_up_text.replace("2 mẫu mới nhất", _bb)
     if not order_ok:
         if hr.needs_owner(reply_text) and _norm_text(reply_text) in {_norm_text(t) for t in recent_bot[-2:]}:
             reply_text = hr.owner_reply_variant(recent_bot)

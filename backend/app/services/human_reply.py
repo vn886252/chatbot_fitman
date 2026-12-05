@@ -1032,7 +1032,9 @@ _KIND_HINTS = [
     ("contact", ("sđt và địa chỉ", "sđt với địa chỉ", "sđt + địa chỉ", "sdt và địa chỉ")),
     ("phone", ("sđt", "số điện thoại")),
     ("address", ("địa chỉ",)),
+    ("size_other", ("người mặc",)),
     ("size", ("cao nặng", "chiều cao", "cân nặng", "nặng nhiêu")),
+    ("colour", ("đen hay trắng",)),
     ("model", ("mẫu nào", "mẫu số mấy", "số mẫu")),
 ]
 

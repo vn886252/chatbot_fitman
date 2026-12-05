@@ -288,6 +288,14 @@ def find_issues(text, replies, images, prev_replies=()):
         issues.append("khách vừa gửi SĐT mà bot hỏi lại SĐT")
     if reply.count("lên đơn") > 1:
         issues.append("lặp chữ 'lên đơn'")
+    # Kyle 05/12: báo giá giống quảng cáo "150k + 30k ship", không nói "180k gồm ship"
+    if re.search(r"180k\s*\(?\s*(?:đã\s+)?gồm ship|180k đã gồm", reply):
+        issues.append("giá cũ '180k gồm ship'")
+    # Áo bóng rổ chỉ có đen B1 / trắng B2 (chat thật 04/12 bot nói "trắng, kem, đen")
+    if re.search(r"(?i)bóng rổ[^\n]*\bkem\b|\bkem\b[^\n]*bóng rổ", reply) and "không có màu kem" not in reply:
+        issues.append("áo bóng rổ không có màu kem")
+    if "2 mẫu mới nhất" in reply and any(i in ("model_B1.jpg", "model_B2.jpg") for i in images):
+        issues.append("nói '2 mẫu mới nhất' mà gửi ảnh áo bóng rổ")
     return issues
 
 
