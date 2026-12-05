@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from app.main import app
+from app.routers import webhook as wh
+from app.routers.webhook import _conversation_history
 from app.services.handover_service import (
     _handover_state,
     _bot_sent_mids,
@@ -20,6 +22,7 @@ client = TestClient(app)
 def setup_function():
     _handover_state.clear()
     _bot_sent_mids.clear()
+    wh._first_contact_at.clear()
 
 
 @pytest.mark.asyncio
@@ -105,6 +108,7 @@ async def test_webhook_bot_stays_silent_when_paused():
 @pytest.mark.asyncio
 async def test_webhook_human_echo_pauses_bot_and_alerts():
     customer_id = "fb_customer_103"
+    _conversation_history[customer_id] = [{"role": "user", "content": "áo đen còn size L không shop"}]  # khách đã nhắn từ trước
     payload = {
         "object": "page",
         "entry": [{
@@ -169,6 +173,7 @@ async def test_webhook_bot_own_echo_is_ignored():
 async def test_webhook_human_echo_with_business_suite_app_id_pauses_bot():
     """Khi chủ shop nhắn từ Meta Business Suite web/mobile (có app_id), bot vẫn phải lập tức tạm dừng!"""
     customer_id = "fb_customer_business_suite_99"
+    _conversation_history[customer_id] = [{"role": "user", "content": "ship về Đà Nẵng mấy ngày shop"}]
     payload = {
         "object": "page",
         "entry": [{
@@ -232,3 +237,72 @@ async def test_webhook_admin_intervention_during_generation_suppresses_reply():
         assert res.status_code == 200
         # Bot tuyệt đối KHÔNG gửi tin nhắn đè lên tin của admin
         mock_send.assert_not_called()
+
+
+def _echo(customer_id, mid, text):
+    return {"object": "page", "entry": [{"messaging": [{
+        "sender": {"id": "page_123"}, "recipient": {"id": customer_id},
+        "message": {"is_echo": True, "mid": mid, "text": text}}]}]}
+
+
+@pytest.mark.asyncio
+async def test_ad_greeting_echo_right_after_first_message_does_not_pause():
+    """Lời chào của mẫu quảng cáo (chủ shop tự viết, có giá + hỏi cao nặng) tới ngay sau tin đầu tiên của khách:
+    bot không được tạm dừng, nếu không khách quảng cáo không ai trả lời."""
+    customer_id = "fb_new_ad_customer_1"
+    wh._conversation_history.pop(customer_id, None)
+    wh._mark_first_contact(customer_id)  # khách vừa bấm "Tư vấn size cho mình"
+    with patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock) as mock_alert:
+        res = client.post("/webhook", json=_echo(customer_id, "mid.greet_001",
+                                                 "Áo bóng rổ 150k + 30k ship, 2 áo 300k freeship. Anh cao nặng bao nhiêu ạ?"))
+        assert res.status_code == 200
+        mock_alert.assert_not_called()
+    paused, _ = is_bot_paused(customer_id)
+    assert paused is False
+
+
+@pytest.mark.asyncio
+async def test_ad_greeting_echo_before_first_message_does_not_pause(monkeypatch):
+    """Lời chào tới trước, vài giây sau khách mới nhắn tin đầu tiên: vẫn là lời chào, không dừng bot."""
+    import asyncio
+    monkeypatch.setattr(wh, "GREETING_ECHO_WINDOW", 0.2)
+    customer_id = "fb_new_ad_customer_2"
+    wh._conversation_history.pop(customer_id, None)
+    with patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock) as mock_alert:
+        task = asyncio.create_task(wh._check_unknown_echo_later(customer_id, "Áo bóng rổ 150k + 30k ship ạ"))
+        await asyncio.sleep(0.05)
+        wh._mark_first_contact(customer_id)  # khách nhắn "Giá bao nhiêu?"
+        await task
+        mock_alert.assert_not_called()
+    paused, _ = is_bot_paused(customer_id)
+    assert paused is False
+
+
+@pytest.mark.asyncio
+async def test_admin_reply_to_old_customer_after_data_wipe_still_pauses(monkeypatch):
+    """Sau khi deploy bot mất dữ liệu: chủ shop trả lời khách cũ (khách không nhắn gì thêm) thì bot vẫn phải dừng."""
+    monkeypatch.setattr(wh, "GREETING_ECHO_WINDOW", 0.05)
+    customer_id = "fb_old_customer_after_wipe"
+    wh._conversation_history.pop(customer_id, None)
+    with patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock) as mock_alert, \
+            patch("app.routers.webhook.get_customer_name", new_callable=AsyncMock, return_value="Khách"):
+        await wh._check_unknown_echo_later(customer_id, "Dạ anh ơi đơn của anh mai giao nha")
+        mock_alert.assert_called_once()
+        assert mock_alert.call_args[1]["event_type"] == "human_chatting"
+    paused, _ = is_bot_paused(customer_id)
+    assert paused is True
+
+
+@pytest.mark.asyncio
+async def test_admin_reply_long_after_first_message_pauses():
+    """Khách mới nhắn từ lâu (quá 20 giây) rồi chủ shop mới vào trả lời: người thật, dừng bot."""
+    import time as _t
+    customer_id = "fb_new_customer_admin_later"
+    wh._conversation_history[customer_id] = [{"role": "user", "content": "Giá bao nhiêu?"}]
+    wh._first_contact_at[customer_id] = _t.time() - 120
+    with patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock) as mock_alert:
+        res = client.post("/webhook", json=_echo(customer_id, "mid.admin_later_001", "Dạ anh cao nặng bao nhiêu ạ"))
+        assert res.status_code == 200
+        mock_alert.assert_called_once()
+    paused, _ = is_bot_paused(customer_id)
+    assert paused is True

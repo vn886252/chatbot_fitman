@@ -158,21 +158,31 @@ async def test_webhook_ad_referral_triggers_greeting_and_images():
         }]
     }
 
-    with patch("app.routers.webhook.send_text_message", new_callable=AsyncMock) as mock_send_text, \
-         patch("app.routers.webhook.send_image_message", new_callable=AsyncMock) as mock_send_img, \
+    order = []
+
+    async def _text(sid, text, *a, **k):
+        order.append(("text", text))
+
+    async def _img(sid, url, *a, **k):
+        order.append(("img", url))
+
+    with patch("app.routers.webhook.send_text_message", new_callable=AsyncMock, side_effect=_text) as mock_send_text, \
+         patch("app.routers.webhook.send_image_message", new_callable=AsyncMock, side_effect=_img) as mock_send_img, \
          patch("app.services.telegram_service.send_ad_referral_alert", new_callable=AsyncMock) as mock_ad_alert:
 
         res = client.post("/webhook", json=payload)
         assert res.status_code == 200
 
-        # Kiểm tra gửi chào đúng mẫu
-        mock_send_text.assert_called_once()
-        sent_text = mock_send_text.call_args[0][1]
-        assert "quảng cáo" in sent_text.lower()
-        assert "chiều cao và cân nặng" in sent_text.lower()
+        # Chào đúng mẫu quảng cáo + giá như quảng cáo, gửi ảnh, rồi mới hỏi chiều cao cân nặng (như người thật)
+        assert mock_send_text.call_count == 2
+        first, last = mock_send_text.call_args_list[0][0][1], mock_send_text.call_args_list[-1][0][1]
+        assert "quảng cáo" in first.lower() and "150k + 30k ship" in first
+        assert "cao nặng" in last.lower() and last.rstrip().endswith("?")
 
-        # Kiểm tra gửi ảnh mẫu
+        # Kiểm tra gửi ảnh mẫu, ảnh nằm giữa câu chào và câu hỏi
         assert mock_send_img.call_count >= 1
+        kinds = [k for k, _ in order]
+        assert kinds[0] == "text" and kinds[-1] == "text" and set(kinds[1:-1]) == {"img"}
 
         # Kiểm tra gửi Telegram alert cho chủ shop
         mock_ad_alert.assert_called_once()

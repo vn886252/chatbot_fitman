@@ -32,6 +32,52 @@ def save_ad_campaigns(campaigns: List[Dict[str, Any]]) -> None:
         logger.error(f"Error saving ad_campaigns.json: {e}")
 
 
+def _khong_dau(text: str) -> str:
+    """Chữ thường bỏ dấu: "bong rỗ 22-40m" và "Bóng Rổ" đều thành "bong ro"."""
+    import unicodedata
+    t = unicodedata.normalize("NFD", str(text or "").lower())
+    t = "".join(ch for ch in t if unicodedata.category(ch) != "Mn")
+    return t.replace("đ", "d")
+
+
+def match_campaign_by_text(text: str) -> Optional[Dict[str, Any]]:
+    """Chiến dịch có từ khóa nằm trong tiêu đề / tên quảng cáo (không phân biệt dấu, hoa thường)."""
+    t = _khong_dau(text)
+    if not t.strip():
+        return None
+    for c in load_ad_campaigns():
+        if any(_khong_dau(kw) and _khong_dau(kw) in t for kw in c.get("title_keywords", [])):
+            return dict(c)
+    return None
+
+
+def default_ad_campaign() -> Optional[Dict[str, Any]]:
+    """Sản phẩm đang chạy quảng cáo chính ("default": true trong ad_campaigns.json).
+    Dùng khi khách vào từ quảng cáo mà không nhận ra quảng cáo nào, hoặc Facebook không gửi thông tin quảng cáo."""
+    campaigns = load_ad_campaigns()
+    for c in campaigns:
+        if c.get("default"):
+            return dict(c)
+    # DATA_DIR cũ (chép từ bản trước, chưa có cờ "default"): lấy theo bản đi kèm code
+    try:
+        from app.storage import BUNDLED_DATA_DIR
+        with open(BUNDLED_DATA_DIR / "ad_campaigns.json", "r", encoding="utf-8") as f:
+            bundled = json.load(f)
+        ids = [c.get("id") for c in bundled if c.get("default")]
+        for c in campaigns + bundled:
+            if ids and c.get("id") == ids[0]:
+                return dict(c)
+    except Exception:
+        pass
+    return None
+
+
+def featured_models() -> List[str]:
+    """Mã mẫu của sản phẩm đang chạy quảng cáo chính (vd ["B1", "B2"]), rỗng nếu không đặt."""
+    c = default_ad_campaign()
+    return [str(x).upper() for x in (c or {}).get("model_codes") or []]
+
+
 def get_campaign_images(campaign: Dict[str, Any]) -> List[str]:
     """
     Lấy danh sách link ảnh sản phẩm tương ứng với chiến dịch quảng cáo.
@@ -131,13 +177,9 @@ def resolve_ad_campaign(referral_data: Dict[str, Any]) -> Optional[Dict[str, Any
             if matched_campaign:
                 break
 
-    # 3. So khớp theo từ khóa trong ad_title
+    # 3. So khớp theo từ khóa trong ad_title (không phân biệt dấu: "bong rỗ" vẫn là bóng rổ)
     if not matched_campaign and title_clean:
-        for c in campaigns:
-            keywords = [kw.lower() for kw in c.get("title_keywords", [])]
-            if any(kw in title_clean for kw in keywords):
-                matched_campaign = dict(c)
-                break
+        matched_campaign = match_campaign_by_text(title_clean)
 
     # 4. Tự động nhận diện động: Nếu ref là một mã sản phẩm cụ thể (ví dụ 'mau_48', '48', 'w8', 'q1')
     if not matched_campaign and ref_clean:
@@ -164,9 +206,17 @@ def resolve_ad_campaign(referral_data: Dict[str, Any]) -> Optional[Dict[str, Any
             except Exception as e:
                 logger.warning(f"Dynamic ad model check failed for {pure_code}: {e}")
 
-    # 5. Nếu không khớp mẫu cụ thể nào nhưng chắc chắn là từ ADS -> Fallback chiến dịch mẫu mới
+    # 5. Không khớp quảng cáo nào: coi là sản phẩm đang chạy quảng cáo chính (đặt "default": true).
+    #    Webhook còn tra tên quảng cáo qua Marketing API để sửa lại nếu là quảng cáo sản phẩm khác.
+    if not matched_campaign:
+        matched_campaign = default_ad_campaign()
+        if matched_campaign:
+            matched_campaign["matched_by"] = "default"
+
+    # 6. Không đặt sản phẩm chính -> Fallback chiến dịch mẫu mới
     if not matched_campaign:
         matched_campaign = {
+            "matched_by": "default",
             "id": "ad_general",
             "name": ad_title if ad_title else "Quảng cáo Fitman",
             "ref_keys": [ref_clean] if ref_clean else [],
@@ -190,6 +240,23 @@ def resolve_ad_campaign(referral_data: Dict[str, Any]) -> Optional[Dict[str, Any
     result["resolved_images"] = get_campaign_images(result)
 
     return result
+
+
+def refine_campaign_by_names(campaign: Dict[str, Any], ad_info: Dict[str, Any]) -> Dict[str, Any]:
+    """Quảng cáo chưa nhận ra (đang dùng sản phẩm mặc định): xem tên quảng cáo / nhóm / chiến dịch trên Meta
+    ("bong rỗ 22-40m", "1410 test ao bong ro") có từ khóa của chiến dịch nào không thì đổi sang chiến dịch đó."""
+    if not campaign or campaign.get("matched_by") != "default" or not ad_info:
+        return campaign
+    names = " ".join(str(ad_info.get(k) or "") for k in ("ad_name", "adset_name", "campaign_name"))
+    better = match_campaign_by_text(names)
+    if not better or better.get("id") == campaign.get("id"):
+        return campaign
+    for k in ("ad_id", "post_id", "ad_ref", "ad_title", "photo_url", "source"):
+        if k in campaign:
+            better[k] = campaign[k]
+    better["matched_by"] = "ad_name"
+    better["resolved_images"] = get_campaign_images(better)
+    return better
 
 
 AD_SPEND_FILE = str(data_file("ad_spend.json"))

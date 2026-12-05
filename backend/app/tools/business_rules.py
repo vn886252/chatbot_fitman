@@ -622,7 +622,7 @@ def tinh_gia(so_luong: int) -> dict:
 def goi_y_upsell(so_luong: int, danh_sach_mon: Optional[Union[List[str], str]] = None) -> dict:
     """
     Gợi ý kịch bản upsell thông minh theo hành vi chọn đồ của khách:
-    1. Khách mua 1 món (180k gồm 30k ship):
+    1. Khách mua 1 món (150k + 30k ship):
        - Gợi ý thêm 1 món chéo (mua áo -> gợi ý quần đùi; mua quần -> gợi ý áo thun gym).
        - Trở thành combo 2 món 300k FREESHIP (bù thêm 120k).
     2. Khách mua 2 món (300k freeship):
@@ -649,7 +649,7 @@ def goi_y_upsell(so_luong: int, danh_sach_mon: Optional[Union[List[str], str]] =
 
     if so_luong == 1:
         loi_khuyen = (
-            f"Dạ 180k đã gồm ship ạ, anh thêm 1 {loai_goi_y} chỉ 120k nữa là 300k freeship, anh lấy thêm không? 🔥"
+            f"Dạ 1 món là 150k + 30k ship ạ, anh thêm 1 {loai_goi_y} chỉ 120k nữa là 300k freeship, anh lấy thêm không? 🔥"
         )
         return {
             "so_luong_hien_tai": 1,

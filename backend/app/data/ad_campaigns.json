@@ -2,51 +2,139 @@
   {
     "id": "mau_46",
     "name": "Áo CBUM Mẫu 46 & 47",
-    "ref_keys": ["mau_46", "ao_46", "46", "mau_47", "ao_47", "47"],
+    "ref_keys": [
+      "mau_46",
+      "ao_46",
+      "46",
+      "mau_47",
+      "ao_47",
+      "47"
+    ],
     "ad_ids": [],
     "post_ids": [],
-    "title_keywords": ["mẫu 46", "mau 46", "mẫu 47", "mau 47", "áo 46", "ao 46", "áo 47", "ao 47"],
-    "model_codes": ["46", "47"],
-    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
+    "title_keywords": [
+      "mẫu 46",
+      "mau 46",
+      "mẫu 47",
+      "mau 47",
+      "áo 46",
+      "ao 46",
+      "áo 47",
+      "ao 47"
+    ],
+    "model_codes": [
+      "46",
+      "47"
+    ],
+    "greeting_text": "Dạ em gửi anh mẫu áo trong quảng cáo nha, giá 150k + 30k ship ạ.\nAnh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
   },
   {
     "id": "mau_moi",
     "name": "Bộ sưu tập Mẫu Mới",
-    "ref_keys": ["mau_moi", "new", "bst_moi", "ao_moi", "mới"],
+    "ref_keys": [
+      "mau_moi",
+      "new",
+      "bst_moi",
+      "ao_moi",
+      "mới"
+    ],
     "ad_ids": [],
     "post_ids": [],
-    "title_keywords": ["mẫu mới", "mau moi", "bộ sưu tập mới", "áo mới"],
-    "model_codes": ["mau_moi"],
-    "greeting_text": "Dạ em gửi anh 2 mẫu mới nhất ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
+    "title_keywords": [
+      "mẫu mới",
+      "mau moi",
+      "bộ sưu tập mới",
+      "áo mới"
+    ],
+    "model_codes": [
+      "mau_moi"
+    ],
+    "greeting_text": "Dạ em gửi anh 2 mẫu mới nhất nha, bên em còn nhiều mẫu khác nữa ạ.\nAnh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
   },
   {
     "id": "quan_short",
     "name": "Quần Short Thể Thao",
-    "ref_keys": ["quan_short", "quan", "short", "q1", "q2", "q3", "q4", "q6", "q7"],
+    "ref_keys": [
+      "quan_short",
+      "quan",
+      "short",
+      "q1",
+      "q2",
+      "q3",
+      "q4",
+      "q6",
+      "q7"
+    ],
     "ad_ids": [],
     "post_ids": [],
-    "title_keywords": ["quần short", "quan short", "quần đùi", "quan dui", "mẫu quần", "mau quan"],
-    "model_codes": ["quần"],
-    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
+    "title_keywords": [
+      "quần short",
+      "quan short",
+      "quần đùi",
+      "quan dui",
+      "mẫu quần",
+      "mau quan"
+    ],
+    "model_codes": [
+      "quần"
+    ],
+    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo nha, giá 150k + 30k ship ạ.\nAnh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
   },
   {
     "id": "basketball",
     "name": "Áo Bóng Rổ Basketball B1 & B2",
-    "ref_keys": ["basketball", "bong_ro", "b1", "b2"],
+    "ref_keys": [
+      "basketball",
+      "bong_ro",
+      "b1",
+      "b2"
+    ],
     "ad_ids": [],
-    "post_ids": ["1523979186418810", "1523987709751291", "1523986613084734"],
-    "title_keywords": ["basketball", "bóng rổ", "bong ro", "áo basketball"],
-    "model_codes": ["B1", "B2"],
-    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
+    "post_ids": [
+      "1523979186418810",
+      "1523987709751291",
+      "1523986613084734"
+    ],
+    "title_keywords": [
+      "basketball",
+      "bóng rổ",
+      "bong ro",
+      "áo basketball"
+    ],
+    "model_codes": [
+      "B1",
+      "B2"
+    ],
+    "greeting_text": "Dạ em gửi anh áo bóng rổ trong quảng cáo nha, có 2 màu đen (B1) với trắng (B2), giá 150k + 30k ship ạ.\nAnh cao nặng bao nhiêu để em chọn size chuẩn ạ?",
+    "default": true
   },
   {
     "id": "mau_30",
     "name": "Áo Mẫu 30 & 31",
-    "ref_keys": ["mau_30", "ao_30", "30", "mau_31", "ao_31", "31"],
+    "ref_keys": [
+      "mau_30",
+      "ao_30",
+      "30",
+      "mau_31",
+      "ao_31",
+      "31"
+    ],
     "ad_ids": [],
     "post_ids": [],
-    "title_keywords": ["mẫu 30", "mau 30", "mẫu 31", "mau 31", "áo 30", "ao 30", "áo 31", "ao 31"],
-    "model_codes": ["30", "31"],
-    "greeting_text": "Dạ em gửi anh mẫu quần short trong quảng cáo ạ! Anh cho em xin chiều cao và cân nặng để chọn size nha? 💪"
+    "title_keywords": [
+      "mẫu 30",
+      "mau 30",
+      "mẫu 31",
+      "mau 31",
+      "áo 30",
+      "ao 30",
+      "áo 31",
+      "ao 31"
+    ],
+    "model_codes": [
+      "30",
+      "31"
+    ],
+    "greeting_text": "Dạ em gửi anh mẫu áo trong quảng cáo nha, giá 150k + 30k ship ạ.\nAnh cao nặng bao nhiêu để em chọn size chuẩn ạ?"
   }
 ]

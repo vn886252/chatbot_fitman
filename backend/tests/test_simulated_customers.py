@@ -92,8 +92,8 @@ def test_address_q1_is_not_quan_q1_and_order_created(runs):
 def test_bare_code_after_verb_and_change_mind(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Đổi ý giữa chừng"]))
     assert "mẫu 46 còn đủ size" in reply["mẫu 46 còn ko"]
-    assert "áo 46 giá 180k" in reply["lấy 46"]
-    assert "áo 47 giá 180k" in reply["thôi đổi qua 47 đi"] and "46" not in reply["thôi đổi qua 47 đi"]
+    assert "áo 46 giá 150k + 30k ship" in reply["lấy 46"]
+    assert "áo 47 giá 150k + 30k ship" in reply["thôi đổi qua 47 đi"] and "46" not in reply["thôi đổi qua 47 đi"]
     assert "áo 47 và quần Q6 là 300k" in reply["thêm 1 quần q6"]
 
 
@@ -128,7 +128,7 @@ def test_phone_first_then_choose(runs):
 
 def test_only_take_one(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Chọn 2 rồi chỉ lấy 1"]))
-    assert "áo 47 giá 180k" in reply["chỉ lấy 47 thôi"] and "46" not in reply["chỉ lấy 47 thôi"]
+    assert "áo 47 giá 150k + 30k ship" in reply["chỉ lấy 47 thôi"] and "46" not in reply["chỉ lấy 47 thôi"]
 
 
 def test_kyle_real_chat_2026_12_04(runs):
@@ -162,7 +162,7 @@ def test_kyle_real_chat_2026_12_04_noon(runs):
     assert "63kg" in reply["63 jg"] and reply["63 jg"] != reply["162.63kg"]
     # Câu hỏi chính sách: trả lời cố định, không để AI bịa
     ship = reply["đơn dưới 300k có freeship không"]
-    assert "180k" in ship and "gồm ship" in ship and "Dạ không ạ" not in ship
+    assert "150k + 30k ship" in ship and "gồm ship" not in ship and "Dạ không ạ" not in ship
     assert "cotton" in reply["vải gì vậy shop"]
     assert "1-4 ngày" in reply["ship ra hà nội mất mấy ngày"]
 
@@ -184,7 +184,7 @@ def test_invented_ship_fee_is_replaced():
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock, return_value=sim._resp(
             {"role": "assistant", "content": "Dạ không ạ, đơn hàng dưới 300k sẽ tính phí ship 35k. Anh có muốn xem bảng giá không?"})):
         res = asyncio.run(generate_response([], "áo này mặc đi chơi được không"))
-    assert "35k" not in res["reply_text"] and "180k" in res["reply_text"] and "gồm ship" in res["reply_text"]
+    assert "35k" not in res["reply_text"] and "150k + 30k ship" in res["reply_text"]
 
 
 # ---------------------------------------------------------------- nói chuyện như người thật (kyle 2026-12-04)
@@ -247,10 +247,10 @@ def test_ok_after_availability_selects_that_model(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Hỏi còn hàng rồi ok"]))
     # Khách vừa hỏi mẫu 46 rồi gửi số đo: hỏi lấy luôn mẫu 46 size M, không hỏi lại "ưng mẫu nào"
     assert "mẫu 46 size M" in reply["70kg 1m72"] and "mẫu nào" not in reply["70kg 1m72"]
-    assert "áo 46 giá 180k" in reply["ok"] and "sđt" in reply["ok"] and "cao nặng" not in reply["ok"]
+    assert "áo 46 giá 150k + 30k ship" in reply["ok"] and "sđt" in reply["ok"] and "cao nặng" not in reply["ok"]
     reply = dict((t, r) for t, r, _ in _all(runs["Hỏi có size L rồi ok"]))
     # "có size L ko" -> "ok": lấy size L luôn, không hỏi chiều cao cân nặng nữa
-    assert "áo 47 giá 180k" in reply["ok"] and "sđt" in reply["ok"]
+    assert "áo 47 giá 150k + 30k ship" in reply["ok"] and "sđt" in reply["ok"]
     assert "cao nặng" not in reply["ok"] and "chiều cao" not in reply["ok"]
     assert "Áo 47 (size L)" in reply["0901222444 5 lê lợi q1"]
 
@@ -258,7 +258,7 @@ def test_ok_after_availability_selects_that_model(runs):
 def test_white_one_refers_to_new_model_just_sent(runs):
     # 2 ảnh mẫu mới là ảnh tổng hợp; mẫu trắng / đen duy nhất trên ảnh là áo bóng rổ B2 / B1 (không có mã M1, M2)
     reply = dict((t, r) for t, r, _ in _all(runs["Chỉ vào ảnh mẫu mới vừa gửi"]))
-    assert "áo bóng rổ B2 màu trắng giá 180k" in reply["lấy cái màu trắng"]
+    assert "áo bóng rổ B2 màu trắng giá 150k + 30k ship" in reply["lấy cái màu trắng"]
 
 
 def test_size_change_after_order_updates_order(runs):
@@ -313,7 +313,7 @@ def test_unknown_facts_go_to_owner_not_guessed(runs):
                         ("Trả hàng", "nhận hàng ko ưng có trả lại đc ko")]:
         reply = dict((t, r) for t, r, _ in _all(runs[title]))[text]
         assert "chủ shop" in reply, (text, reply)
-        assert "còn đủ size" not in reply and "180k" not in reply, (text, reply)
+        assert "còn đủ size" not in reply and "150k" not in reply and "180k" not in reply, (text, reply)
 
 
 def test_short_height_and_buying_for_others(runs):
@@ -333,7 +333,9 @@ def test_cart_total_and_delivery_questions(runs):
 
 def test_first_measurement_sends_photos(runs):
     (text, reply, imgs), = _all(runs["Số đo lần đầu"])
-    assert "áo L" in reply and imgs and "mẫu" in reply.split("\n")[-1]
+    # Khách mới (thường từ quảng cáo áo bóng rổ) gửi số đo: báo size, gửi ảnh đen B1, trắng B2, hỏi lấy màu nào
+    assert "áo L" in reply and imgs == ["model_B1.jpg", "model_B2.jpg"]
+    assert re.search(r"màu|mẫu", reply.split("\n")[-1]) and reply.rstrip().endswith("?")
 
 
 def test_basketball_size_question_answers_size(runs):
@@ -378,9 +380,9 @@ def test_unknown_code_after_order_asks_before_changing_order(runs):
 
 def test_colour_pick_says_the_colour(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Chị mua cho chồng"]))
-    assert "áo bóng rổ B1 màu đen giá 180k" in reply["lấy 1 cái màu đen"]
+    assert "áo bóng rổ B1 màu đen giá 150k + 30k ship" in reply["lấy 1 cái màu đen"]
     # nói lại "mẫu bóng rổ đó" là xác nhận đúng cái vừa chọn, không cộng thêm áo thứ 2
-    assert "áo B1 giá 180k" in reply["mẫu bóng rổ đó"] and "300k" not in reply["mẫu bóng rổ đó"]
+    assert "áo B1 giá 150k + 30k ship" in reply["mẫu bóng rổ đó"] and "300k" not in reply["mẫu bóng rổ đó"]
 
 
 def test_no_reply_mentions_codes_m1_m2(runs):
@@ -392,12 +394,12 @@ def test_no_reply_mentions_codes_m1_m2(runs):
 
 def test_black_after_basketball_question_is_b1(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Hỏi màu áo bóng rổ rồi lấy màu đen"]))
-    assert "áo bóng rổ B1 màu đen giá 180k" in reply["V lấy a áo màu đen nha"]
+    assert "áo bóng rổ B1 màu đen giá 150k + 30k ship" in reply["V lấy a áo màu đen nha"]
     assert "màu nào" not in reply["V lấy a áo màu đen nha"]
     turns = _all(runs["Áo bóng rổ còn không, trả lời cụt"])
     assert "áo bóng rổ còn đủ size" in turns[0][1] and "đen (B1)" in turns[0][1]
     assert turns[0][2] == ["model_B1.jpg", "model_B2.jpg"]
-    assert "áo bóng rổ B1 màu đen giá 180k" in turns[1][1]
+    assert "áo bóng rổ B1 màu đen giá 150k + 30k ship" in turns[1][1]
     reply = dict((t, r) for t, r, _ in _all(runs["Áo bóng rổ 1 đen 1 trắng"]))
     assert "áo B1, B2 là 300k" in reply["lấy 1 đen 1 trắng"] and "áo 1 " not in reply["lấy 1 đen 1 trắng"]
     reply = dict((t, r) for t, r, _ in _all(runs["Sau chào lấy 2 cái màu đen"]))
@@ -405,11 +407,17 @@ def test_black_after_basketball_question_is_b1(runs):
 
 
 def test_black_without_any_context_shows_b1_and_asks(runs):
+    # Khách mới nhắn luôn "lấy áo màu đen" (đang chạy quảng cáo áo bóng rổ): là áo bóng rổ B1, không hỏi lại màu
+    # (kyle 04/12), gửi kèm ảnh B1 để khách thấy đúng áo mình chọn
     turns = _all(runs["Mất lịch sử chat, nhắn lấy áo màu đen"])
-    assert "có phải anh lấy áo bóng rổ B1 màu đen" in turns[0][1] and turns[0][2] == ["model_B1.jpg"]
-    assert "áo B1 giá 180k" in turns[1][1]
+    assert "áo bóng rổ B1 màu đen giá 150k + 30k ship" in turns[0][1] and turns[0][2] == ["model_B1.jpg"]
+    assert "màu nào" not in turns[0][1] and "hay trắng" not in turns[0][1]
+    assert "cao nặng" in turns[0][1] or "chiều cao" in turns[0][1]
+    assert "chiều cao cân nặng" in turns[1][1] and turns[1][1].rstrip().endswith("?")  # "đúng rồi"
+    # Khách nói "ko phải": bỏ áo bóng rổ khỏi giỏ, gửi mẫu mới để khách chọn số mẫu
     turns = _all(runs["Mất lịch sử chat, không phải mẫu đó"])
     assert "số mẫu" in turns[1][1] and "B1" not in turns[1][1]
+    assert turns[1][2] == ["mau_moi_1.png", "mau_moi_2.png"]
 
 
 def test_colour_only_with_many_models_asks_for_number(runs):
@@ -423,7 +431,7 @@ def test_m1_is_not_a_code_and_r9_is(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Gõ mã M1 không có"]))
     assert "không có mẫu M1" in reply["lấy M1"]
     reply = dict((t, r) for t, r, _ in _all(runs["Mã R9 trong ảnh mẫu mới"]))
-    assert "áo R9 giá 180k" in reply["lấy R9"]
+    assert "áo R9 giá 150k + 30k ship" in reply["lấy R9"]
 
 
 def test_gpt_policy_overclaims_are_fixed():

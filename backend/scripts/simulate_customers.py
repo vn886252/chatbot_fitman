@@ -64,6 +64,59 @@ SCENARIOS = [
 ]
 
 
+# 18 đoạn chat thật ngày 04/12 (khách từ quảng cáo áo bóng rổ, đã ẩn tên / SĐT / địa chỉ), chạy lại nguyên đoạn.
+# "[META] ..." = tin Meta tự gửi vào đoạn chat (thông báo "đã trả lời một quảng cáo", lời chào của mẫu quảng cáo):
+#   bot không được trả lời, không được tạm dừng. "[ẢNH]" = khách gửi ảnh. "[LẶP] ..." = khách bấm lại đúng câu vừa gửi:
+#   bot không trả lời lần 2.
+REAL_CHATS_0412 = [
+    ("04/12 K1 (anh Kyle tự test)", [
+        "Alo", "Bắt đầu", "M6 120kg có size k e", "Thông tin giao hàng là gì e", "A chưa chọn mẫu mà", "U1 quàn 2 đi e",
+        "Lấy a áo 1 2 3 quần 6 đi e", "0901234590", "12 nguyễn trãi p2 q5 hcm", "Bao lâu giao tới e", "Ko e",
+        "Cho a xem mẫu 8 đi e", "Áo 8 á", "A xem hình áo 8"]),
+    ("04/12 K2 gửi ảnh", ["[META] Khách 2 đã trả lời một quảng cáo.",
+                          "[META] Chào Khách 2! Chúng tôi có thể giúp gì cho bạn?", "[ẢNH]"]),
+    ("04/12 K3 hỏi freeship", ["[META] Khách 3 đã trả lời một quảng cáo.",
+                               "[META] Xin chào Khách 3, bạn đang tìm mẫu áo thun Basketball nào ạ?",
+                               "Có freeship cho đơn hàng dưới 300k không?"]),
+    ("04/12 K4 hỏi size", ["[META] Khách 4 đã trả lời một quảng cáo.",
+                           "[META] Xin chào Khách 4, bạn đang tìm mẫu áo thun Basketball nào ạ?", "Áo có size nào?"]),
+    ("04/12 K6 áo đen bn", ["[META] Khách 6 đã trả lời một quảng cáo.", "áo đen bn shop"]),
+    ("04/12 K7 xem chất vải", ["Xem chat vãi shop", "[META] Khách 7 đã trả lời về một bài viết.",
+                               "[META] Tác nhân AI đã chuyển đoạn chat này cho bạn."]),
+    ("04/12 K8 lấy 1 áo đen, muốn rộng", ["[META] Khách 8 đã trả lời một quảng cáo.", "Cho mình 1 áo với",
+                                          "Mình lấy mẫu basketball màu đen nha", "Mình cao m76 nặng 90kg",
+                                          "Mình muốn mặc áo rộng chút", "Nhed ạ"]),
+    ("04/12 K9 số đo viết liền", ["[META] Khách 9 đã trả lời một quảng cáo.", "Áo có size nào?", "162.63kg", "63 jg",
+                                  "63kg", "[ẢNH]"]),
+    ("04/12 K10 hỏi size, không có thông báo quảng cáo", ["Áo có size nào?"]),
+    ("04/12 K11 hỏi màu, chọn kem", ["[META] Khách 11 đã trả lời một quảng cáo.", "Áo có màu gì?", "Kem"]),
+    ("04/12 K12 màu trắng, giá, xem mẫu, lấy đen", ["[META] Khách 12 đã trả lời một quảng cáo.",
+                                                    "Màu trắng còn hàng không?", "Giá sao v e", "Cho xem mẫu nha",
+                                                    "Vải dày k e", "V lấy a áo màu đen nha", "[ẢNH]"]),
+    ("04/12 K13 hỏi chất liệu", ["[META] Khách 13 đã trả lời một quảng cáo.", "Chất liệu cotton co giãn như thế nào?"]),
+    ("04/12 K14 hỏi 2XL, 102kg", ["[META] Khách 14 đã trả lời một quảng cáo.", "có 2XL không?", "a 102kg",
+                                  "cao m93 . số đo như này ha em?", "hello 👋", "cần người tư vấn"]),
+    ("04/12 K15 bấm 2 lần màu trắng size M", ["Màu trắng còn sẵn size M không?", "[META] Khách 15 đã trả lời một quảng cáo.",
+                                              "[LẶP] Màu trắng còn sẵn size M không?", "Áo có size nào?"]),
+    # Mẫu quảng cáo mới của anh Kyle: lời chào có giá + hỏi cao nặng, 2 câu hỏi mẫu "Tư vấn size cho mình", "Giá bao nhiêu?"
+    ("Quảng cáo mới: Tư vấn size", [
+        "[META] Khách đã trả lời một quảng cáo.",
+        "[META] FITMAN chào anh 👋 Áo bóng rổ 150k + 30k ship, 2 áo 300k freeship. Anh cao nặng bao nhiêu để em tư vấn size ạ?",
+        "Tư vấn size cho mình", "1m70 65kg", "đen", "0901234591", "15 lê lợi q1 hcm"]),
+    ("Quảng cáo mới: Giá bao nhiêu, trả lời số trơn", [
+        "[META] FITMAN chào anh 👋 Áo bóng rổ 150k + 30k ship, 2 áo 300k freeship. Anh cao nặng bao nhiêu để em tư vấn size ạ?",
+        "Giá bao nhiêu?", "170 65", "lấy 1 đen 1 trắng"]),
+    ("Quảng cáo mới: trả lời lời chào bằng số đo", [
+        "[META] FITMAN chào anh 👋 Áo bóng rổ 150k + 30k ship, 2 áo 300k freeship. Anh cao nặng bao nhiêu để em tư vấn size ạ?",
+        "1m80 85kg", "trắng", "có 2XL không"]),
+]
+
+
+def _skip_check(text: str) -> bool:
+    """Lượt không phải khách hỏi (tin Meta, khách bấm lặp lại): bot phải im, không kiểm tra như câu trả lời."""
+    return text.startswith(("[META]", "[LẶP]"))
+
+
 # Câu lạ mà code không có sẵn câu trả lời -> GPT trả lời. Chạy với --real hoặc --longtail để xem GPT thật nói gì
 # (không được bịa: không biết thì phải "hỏi lại chủ shop").
 LONGTAIL_SCENARIOS = [
@@ -155,9 +208,18 @@ def simulate(real: bool = False, scenarios=None):
         psid = f"sim_{idx}_{abs(hash(title)) % 10**6}"
         turns = []
         for n, text in enumerate(msgs, 1):
-            payload = {"object": "page", "entry": [{"id": "1", "time": 1, "messaging": [{
-                "sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
-                "message": {"mid": f"{psid}_{n}", "text": text}}]}]}
+            if text.startswith("[META]"):
+                # Meta tự gửi vào đoạn chat (Page -> khách), bot không gửi
+                event = {"sender": {"id": "page"}, "recipient": {"id": psid}, "timestamp": n,
+                         "message": {"is_echo": True, "mid": f"{psid}_meta_{n}", "text": text[6:].strip()}}
+            elif text == "[ẢNH]":
+                event = {"sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
+                         "message": {"mid": f"{psid}_{n}", "attachments": [
+                             {"type": "image", "payload": {"url": "https://example.com/khach_gui.jpg"}}]}}
+            else:
+                event = {"sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
+                         "message": {"mid": f"{psid}_{n}", "text": text.replace("[LẶP]", "").strip()}}
+            payload = {"object": "page", "entry": [{"id": "1", "time": 1, "messaging": [event]}]}
             patches = [
                 patch("app.routers.webhook.send_text_message", new_callable=AsyncMock),
                 patch("app.routers.webhook.send_image_message", new_callable=AsyncMock),
@@ -194,6 +256,8 @@ def find_issues(text, replies, images, prev_replies=()):
     ma_co = _ma_ao_hop_le() | {f"Q{i}" for i in "123467"}
     reply = "\n".join(replies)
     issues = []
+    if _skip_check(text):
+        return ["bot trả lời tin của Meta / tin khách bấm lặp"] if reply.strip() or images else []
     if not reply.strip():
         return ["bot không trả lời"]
     waiting = hr.needs_owner(reply) or "gọi nhân viên" in reply.lower() or "đợi em chút" in reply.lower()
@@ -224,25 +288,35 @@ def find_issues(text, replies, images, prev_replies=()):
         issues.append("khách vừa gửi SĐT mà bot hỏi lại SĐT")
     if reply.count("lên đơn") > 1:
         issues.append("lặp chữ 'lên đơn'")
+    # Kyle 05/12: báo giá giống quảng cáo "150k + 30k ship", không nói "180k gồm ship"
+    if re.search(r"180k\s*\(?\s*(?:đã\s+)?gồm ship|180k đã gồm", reply):
+        issues.append("giá cũ '180k gồm ship'")
+    # Áo bóng rổ chỉ có đen B1 / trắng B2 (chat thật 04/12 bot nói "trắng, kem, đen")
+    if re.search(r"(?i)bóng rổ[^\n]*\bkem\b|\bkem\b[^\n]*bóng rổ", reply) and "không có màu kem" not in reply:
+        issues.append("áo bóng rổ không có màu kem")
+    if "2 mẫu mới nhất" in reply and any(i in ("model_B1.jpg", "model_B2.jpg") for i in images):
+        issues.append("nói '2 mẫu mới nhất' mà gửi ảnh áo bóng rổ")
     return issues
 
 
 def run(real: bool) -> int:
     problems = 0
     scenarios = SCENARIOS + REAL_SCENARIOS if (real or "--all" in sys.argv) else SCENARIOS
+    scenarios = scenarios + REAL_CHATS_0412
     if real or "--longtail" in sys.argv:
         scenarios = scenarios + LONGTAIL_SCENARIOS
     for idx, (title, turns) in enumerate(simulate(real, scenarios), 1):
         print(f"\n===== Khách {idx}: {title} =====")
         prev = ()
         for n, (text, replies, images) in enumerate(turns, 1):
-            print(f"KHÁCH: {text}")
+            print(f"{'META ' if text.startswith('[META]') else 'KHÁCH'}: {text.replace('[META] ', '')}")
             tag = "BOT AI" if (idx, n) in AI_TURNS else "BOT  "
             print(f"{tag}: " + "\n".join(replies).replace("\n", "\n       "))
             if images:
                 print(f"ẢNH  : {images}")
             issues = find_issues(text, replies, images, prev)
-            prev = tuple(replies)
+            if not _skip_check(text):
+                prev = tuple(replies)
             for i in issues:
                 print(f"  !! LỖI: {i}")
                 problems += 1

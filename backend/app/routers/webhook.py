@@ -51,6 +51,112 @@ _user_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 _last_error_sent: dict[str, float] = {}
 ERROR_SUPPRESS_WINDOW = 60.0
 
+# 4. Khách bấm 2 lần cùng 1 câu hỏi mẫu của quảng cáo trong vài giây: chỉ trả lời 1 lần (chat thật 04/12)
+_last_text_seen: dict[str, tuple] = {}
+DUPLICATE_TEXT_WINDOW = 90.0
+
+
+def is_duplicate_text(sender_id: str, text: str) -> bool:
+    """Cùng 1 câu dài (>= 12 ký tự) khách vừa gửi trong 90 giây -> không trả lời lại lần nữa."""
+    norm = re.sub(r"\s+", " ", (text or "").lower()).strip(" ?.!")
+    now = time.time()
+    prev = _last_text_seen.get(sender_id)
+    _last_text_seen[sender_id] = (norm, now)
+    return bool(prev and len(norm) >= 12 and prev[0] == norm and now - prev[1] < DUPLICATE_TEXT_WINDOW)
+
+
+def _has_messaged_us(customer_id: str) -> bool:
+    """Khách này đã từng nhắn page chưa (theo dữ liệu bot đang có)."""
+    if any(m.get("role") == "user" for m in _conversation_history.get(customer_id, [])):
+        return True
+    prof = _customer_profile(customer_id)
+    return bool(prof.get("last_msg_at") or prof.get("gio_hang"))
+
+
+# 5. Lời chào tự động của mẫu quảng cáo tin nhắn (chủ shop tự viết, có giá + hỏi cao nặng) cũng tới webhook như 1 tin
+# Page gửi cho khách, cùng lúc với tin đầu tiên của khách (trước hoặc sau vài giây). Người thật không trả lời khách mới
+# nhanh vậy được, nên tin Page gửi trong 20 giây quanh tin đầu tiên của khách không làm bot tạm dừng.
+GREETING_ECHO_WINDOW = 20.0
+_first_contact_at: dict[str, float] = {}
+
+
+def _mark_first_contact(customer_id: str) -> None:
+    """Ghi lúc khách mới (bot chưa có dữ liệu gì) nhắn tin đầu tiên hoặc vừa bấm quảng cáo."""
+    if not customer_id or customer_id in _first_contact_at or _has_messaged_us(customer_id):
+        return
+    now = time.time()
+    if len(_first_contact_at) > 5000:
+        for k in [k for k, t in _first_contact_at.items() if now - t > 3600]:
+            _first_contact_at.pop(k, None)
+    _first_contact_at[customer_id] = now
+
+
+def _note_ad_reply(customer_id: str) -> None:
+    """Meta báo "Khách ... đã trả lời một quảng cáo" (chat thật 04/12): khách vào từ quảng cáo dù Facebook không gửi
+    thông tin quảng cáo qua webhook. Bot coi khách hỏi sản phẩm đang chạy quảng cáo chính ("default" trong
+    ad_campaigns.json, hiện là áo bóng rổ), kể cả khi tin đầu tiên của khách chỉ là "hi"."""
+    _mark_first_contact(customer_id)
+    try:
+        if _customer_profile(customer_id).get("ad_models") or _has_messaged_us(customer_id):
+            return
+        from app.services.ad_service import featured_models
+        from app.services.customer_service import save_customer_profile
+        feat = featured_models()
+        if feat:
+            save_customer_profile(customer_id, ad_models=feat)
+    except Exception as e:
+        logger.warning(f"[Ad Referral] Could not note ad reply for {customer_id}: {e}")
+
+
+async def _human_took_over(customer_id: str, human_text: str) -> None:
+    """Người thật (chủ shop / nhân viên) nhắn khách qua Page Inbox: dừng bot với khách này, báo Telegram lần đầu."""
+    record_last_customer(customer_id)
+    is_first = record_human_message(customer_id)
+    # Lưu tin nhắn của admin vào conversation history để bot nắm được ngữ cảnh nếu sau này unpause
+    if human_text:
+        _conversation_history[customer_id].append({"role": "assistant", "content": human_text})
+    logger.info(f"[Handover] Admin intervened for customer {customer_id}: '{human_text[:60]}'. Bot PAUSED immediately!")
+    if is_first:
+        customer_name = await get_customer_name(customer_id)
+        await send_handover_alert(
+            customer_id=customer_id,
+            customer_name=customer_name,
+            event_type="human_chatting",
+            user_text=human_text or "[Hình ảnh/Tệp đính kèm]"
+        )
+
+
+async def _check_unknown_echo_later(customer_id: str, human_text: str, mid: str = "") -> None:
+    """Page nhắn cho khách bot chưa thấy bao giờ: chờ 20 giây. Khách nhắn tin đầu tiên ngay sau đó -> đó là lời chào
+    của quảng cáo, bỏ qua. Không thấy khách nhắn -> người thật đang trả lời khách cũ (dữ liệu bot mất sau khi deploy).
+    Tin bot tự gửi mà ghi nhận chậm hơn tin echo (vd nhắn riêng cho người bình luận) cũng bỏ qua."""
+    await asyncio.sleep(GREETING_ECHO_WINDOW)
+    if (mid and is_bot_sent(mid)) or is_recent_bot_outgoing(customer_id, human_text):
+        return
+    if customer_id in _first_contact_at:
+        logger.info(f"[Handover] Echo to new customer {customer_id} was the ad greeting: '{human_text[:60]}'. Bot keeps replying.")
+        return
+    await _human_took_over(customer_id, human_text)
+
+
+async def send_ad_greeting(sender_id: str, campaign: dict) -> None:
+    """Khách vừa bấm quảng cáo (chưa nhắn gì): câu giới thiệu mẫu quảng cáo, ảnh mẫu, rồi câu hỏi."""
+    from app.services.customer_service import save_customer_profile
+    greeting = str(campaign.get("greeting_text") or "").strip()
+    images = campaign.get("resolved_images") or []
+    lines = [x.strip() for x in greeting.split("\n") if x.strip()]
+    head, tail = (lines[0], " ".join(lines[1:])) if len(lines) > 1 else (greeting, "")
+    if head:
+        await send_text_message(sender_id, head)
+    for img in images:
+        await send_image_message(sender_id, img, notification_type="SILENT_PUSH")
+    if tail:
+        await send_text_message(sender_id, tail)
+    if images:
+        save_customer_profile(sender_id, has_sent_product_photos=True, anh_gan_nhat=list(images))
+    if greeting:
+        _conversation_history[sender_id].append({"role": "assistant", "content": greeting})
+
 
 
 _GET_STARTED_PAYLOADS = {"GET_STARTED", "GET_STARTED_PAYLOAD", "GETSTARTED", "BAT_DAU", "START", "<POSTBACK_PAYLOAD>"}
@@ -243,29 +349,34 @@ async def process_webhook_data(data: dict) -> None:
                         "ban dang tim mau ao thun",
                         "tin trả lời quảng cáo",
                         "tin tra loi quang cao",
-                        "gọi cho"
+                        "gọi cho",
+                        # Lời chào / thông báo tự động của Meta thấy trong chat thật 04/12
+                        "đã trả lời một quảng cáo",
+                        "đã trả lời về một bài viết",
+                        "tác nhân ai",
+                        "chúng tôi có thể giúp gì cho bạn",
+                        "bạn đang tìm mẫu áo",
+                        "đã đặt giai đoạn",
                     ])
+                    first_at = _first_contact_at.get(customer_id) if customer_id else None
+                    if not is_meta_automated and first_at is not None and time.time() - first_at < GREETING_ECHO_WINDOW:
+                        # Tới ngay sau tin đầu tiên của khách mới: lời chào tự động của mẫu quảng cáo, không phải người thật
+                        is_meta_automated = True
                     if is_meta_automated:
+                        if customer_id and "đã trả lời một quảng cáo" in human_text.lower():
+                            _note_ad_reply(customer_id)
                         logger.info(f"[Handover] Ignored Meta automated echo: '{human_text[:60]}'. Bot will NOT pause.")
+                        continue
+                    if customer_id and first_at is None and not _has_messaged_us(customer_id):
+                        # Khách bot chưa thấy nhắn bao giờ: có thể là lời chào quảng cáo tới trước tin đầu tiên của khách.
+                        # Chờ xem (không chặn các tin khác trong cùng lần gọi webhook)
+                        asyncio.create_task(_check_unknown_echo_later(customer_id, human_text, mid or ""))
                         continue
 
                     # Nếu KHÔNG phải Bot gửi và không phải Meta auto -> Chắc chắn 100% là NGƯỜI THẬT (Admin/Chủ shop) nhắn qua Page Inbox!
                     # LẬP TỨC DỪNG BOT VỚI KHÁCH NÀY!
                     if customer_id:
-                        record_last_customer(customer_id)
-                        is_first = record_human_message(customer_id)
-                        # Lưu tin nhắn của admin vào conversation history để bot nắm được ngữ cảnh nếu sau này unpause
-                        if human_text:
-                            _conversation_history[customer_id].append({"role": "assistant", "content": human_text})
-                        logger.info(f"[Handover] Admin intervened for customer {customer_id}: '{human_text[:60]}'. Bot PAUSED immediately!")
-                        if is_first:
-                            customer_name = await get_customer_name(customer_id)
-                            await send_handover_alert(
-                                customer_id=customer_id,
-                                customer_name=customer_name,
-                                event_type="human_chatting",
-                                user_text=human_text or "[Hình ảnh/Tệp đính kèm]"
-                            )
+                        await _human_took_over(customer_id, human_text)
                     continue
 
                 # -------------------------------------------------------------
@@ -287,7 +398,11 @@ async def process_webhook_data(data: dict) -> None:
                     if p_load:
                         referral = {"ref": p_load, "source": "ADS"}
 
-                # Khách bấm "Bắt đầu" (không đến từ quảng cáo): chào ngắn + hỏi ngay chiều cao cân nặng + 2 mẫu mới
+                # Khách bấm "Bắt đầu" (không đến từ quảng cáo): chào ngắn + hỏi ngay chiều cao cân nặng + 2 mẫu mới.
+                # Bot đã chào khách rồi (khách "Alo" rồi mới gõ "Bắt đầu") thì không gửi lại y nguyên lời chào
+                if sender_id and start_clicked and not referral and not postback and any(
+                        m.get("role") == "assistant" for m in _conversation_history.get(sender_id, [])):
+                    start_clicked = False
                 if sender_id and start_clicked and not referral:
                     paused, _ = is_bot_paused(sender_id)
                     if not paused:
@@ -295,13 +410,20 @@ async def process_webhook_data(data: dict) -> None:
                     continue
 
                 if sender_id and referral:
+                    _mark_first_contact(sender_id)
                     from app.services.ad_service import resolve_ad_campaign
                     from app.services.customer_service import save_customer_profile
                     from app.services.telegram_service import send_ad_referral_alert
                     from datetime import datetime
 
                     campaign = resolve_ad_campaign(referral)
+                    ad_info: dict = {}
                     if campaign:
+                        # Tên thật của quảng cáo / nhóm / chiến dịch (cần FB_ADS_ACCESS_TOKEN): quảng cáo chưa cấu hình
+                        # thì nhận ra theo tên ("bong rỗ 22-40m" -> áo bóng rổ), gắn nhãn vào cuộc chat
+                        from app.services.ad_service import refine_campaign_by_names
+                        ad_info = await resolve_ad_names(campaign)
+                        campaign = refine_campaign_by_names(campaign, ad_info)
                         logger.info(
                             f"[Ad Referral] Customer {sender_id} entered via ad: "
                             f"{campaign.get('name')} (ref={campaign.get('ad_ref')}, ad_id={campaign.get('ad_id')})"
@@ -320,8 +442,6 @@ async def process_webhook_data(data: dict) -> None:
                             first_ad_click_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                         )
 
-                        # Tên thật của quảng cáo / nhóm / chiến dịch (cần FB_ADS_ACCESS_TOKEN), rồi gắn nhãn vào cuộc chat
-                        ad_info = await resolve_ad_names(campaign)
                         if ad_info.get("ad_name") or ad_info.get("adset_name"):
                             save_customer_profile(sender_id, ad_name=ad_info.get("ad_name", ""),
                                                   adset_name=ad_info.get("adset_name", ""),
@@ -351,35 +471,14 @@ async def process_webhook_data(data: dict) -> None:
                         except Exception as alert_ex:
                             logger.warning(f"Error sending ad referral alert: {alert_ex}")
 
-                        # Kiểm tra câu hỏi mặc định của Icebreaker từ Facebook Ads
-                        msg_txt = str(message.get("text") or "").strip().lower()
-                        is_ad_icebreaker = any(q in msg_txt for q in [
-                            "quan tâm đến sản phẩm", "quan tam den san pham",
-                            "quan tâm đến mặt hàng", "quan tam den mat hang",
-                            "cho tôi biết thêm thông tin", "cho toi biet them thong tin",
-                            "tư vấn mẫu này", "tu van mau nay",
-                            "báo giá mẫu này", "bao gia mau nay",
-                            "cho tôi xem mẫu này", "cho toi xem mau nay",
-                            "tìm hiểu thêm", "tim hieu them",
-                            "có ai ở đây không", "co ai o day khong",
-                            "có ai để chat không", "co ai de chat khong",
-                            "shop ơi", "shop oi", "hello", "hi", "xin chào"
-                        ])
-
-                        if event.get("referral") or event.get("postback") or not message.get("text") or is_ad_icebreaker:
+                        # Khách vừa bấm quảng cáo mà chưa nhắn gì: chào + ảnh mẫu quảng cáo.
+                        # Khách nhắn kèm câu hỏi ("Áo có size nào?", "Giá bao nhiêu?") hoặc gửi ảnh thì để phần dưới
+                        # trả lời đúng câu đó (bot đã biết khách hỏi mẫu quảng cáo nào). Trước đây chữ "hi" nằm trong
+                        # "freeship" làm bot chỉ chào mà không trả lời câu hỏi.
+                        if not message.get("text") and not message.get("attachments"):
                             paused, _ = is_bot_paused(sender_id)
-                            if not paused:
-                                greeting = campaign.get("greeting_text")
-                                images = campaign.get("resolved_images") or []
-                                if greeting:
-                                    await send_text_message(sender_id, greeting)
-                                    if message.get("text"):
-                                        _conversation_history[sender_id].append({"role": "user", "content": message["text"]})
-                                    _conversation_history[sender_id].append({"role": "assistant", "content": greeting})
-                                for img in images:
-                                    await send_image_message(sender_id, img, notification_type="SILENT_PUSH")
-                                if images:
-                                    save_customer_profile(sender_id, has_sent_product_photos=True)
+                            if not paused and not _conversation_history.get(sender_id):
+                                await send_ad_greeting(sender_id, campaign)
                             continue
 
                 # -------------------------------------------------------------
@@ -407,13 +506,24 @@ async def process_webhook_data(data: dict) -> None:
 
                 if sender_id and (user_text or has_image):
                     record_last_customer(sender_id)
+                    _mark_first_contact(sender_id)
                     user_lock = _user_locks[sender_id]
                     async with user_lock:
                         try:
+                            try:
+                                from app.services.customer_service import save_customer_profile
+                                from datetime import datetime
+                                save_customer_profile(sender_id, last_msg_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                                      last_msg_text=(user_text or "[ảnh]")[:200])
+                            except Exception:
+                                pass
                             # Kiểm tra xem Bot có đang bị tạm dừng với khách này không (do người thật đang chat hoặc mới yêu cầu)
                             paused, remaining = is_bot_paused(sender_id)
                             if paused:
                                 logger.info(f"[Handover] Bot is paused for customer {sender_id} ({remaining:.0f}s left). Skipping auto-reply.")
+                                continue
+                            if user_text and not has_image and is_duplicate_text(sender_id, user_text):
+                                logger.info(f"[Webhook] Same question again from {sender_id} within {DUPLICATE_TEXT_WINDOW:.0f}s. Skipping.")
                                 continue
 
                             # 2a. Nếu khách hàng gửi HÌNH ẢNH (mẫu áo/quần)
