@@ -31,7 +31,8 @@ def enforce_brevity(text: str, max_sentences: int = MAX_REPLY_SENTENCES) -> str:
     if not text:
         return text
     lower = text.lower()
-    if any(k in lower for k in ["chốt đơn", "tổng *", "1 món 180k", "1 món: 180k", "2 món 300k", "2 món: 300k"]):
+    if any(k in lower for k in ["chốt đơn", "tổng *", "1 món 150k", "1 món: 150k", "1 món 180k", "1 món: 180k", "2 món 300k",
+                                "2 món: 300k"]):
         return text.strip()
     parts = [p.strip() for p in _SENTENCE_SPLIT.split(text.strip()) if p and p.strip()]
     if len(parts) <= max_sentences:
@@ -383,7 +384,7 @@ def _resolve_picture_ref(text_lower: str, shown: List[tuple]) -> List[str]:
 
 _PRICE_Q_RE = re.compile(
     r"\bgiá\b|tính sao|tính tiền|tính giá|bao nhiêu tiền|bn tiền|nhiêu tiền|bảng giá|báo giá|bao tiền|\bbao nhiêu\s*(?:vậy|v|ạ|shop|e|em|1 cái|một cái|cái)?\s*[?.!]*\s*$|"
-    r"(?:áo|quần|cái|mẫu)\s+(?:này\s+)?(?:bao nhiêu|nhiêu|bn)\b"
+    r"(?:áo|quần|cái|mẫu)\s+(?:[^\s\d?]+\s+){0,2}(?:bao nhiêu|nhiêu|bn)\b"
 )
 _MORE_MODELS_RE = re.compile(
     r"còn mẫu nào|con mau nao|còn mẫu (?:ko|không|k)\b|thêm mẫu|them mau|mẫu khác|mau khac|mẫu nào khác|mẫu cũ|mau cu|"
@@ -452,8 +453,8 @@ def _guard_ship(text: str) -> str:
             sent = "Dạ bên em giao toàn quốc 1-4 ngày nha anh." if i == 0 else "Bên em giao toàn quốc 1-4 ngày nha anh."
         elif re.search(r"ship|vận chuyển", low) and (
                 re.search(r"không (?:được )?free\s?ship|tính phí ship|dưới \d+k?", low)
-                or any(int(a) not in (30, 180, 300, 400) for a in _AMOUNT_RE.findall(sent))):
-            sent = ("Dạ " if i == 0 else "") + "1 món 180k là đã gồm ship 30k, từ 2 món trở lên freeship luôn ạ."
+                or any(int(a) not in (30, 150, 180, 300, 400) for a in _AMOUNT_RE.findall(sent))):
+            sent = ("Dạ " if i == 0 else "") + "1 món 150k + 30k ship, từ 2 món trở lên freeship luôn ạ."
         out.append(sent)
     return " ".join(x for x in out if x.strip()).strip()
 
@@ -701,6 +702,9 @@ async def generate_response(
         known_height = _h_now
     _order_verb_now = bool(re.search(r"\b(?:lấy|lay|chốt|chot|đặt|dat|thêm|them)\b", _lower_msg))
     size_now = hr.size_from_message(_lower_msg, is_q, _order_verb_now)
+    no_2xl = size_now == "XXL"
+    if no_2xl:
+        size_now = None
     if size_now:
         known_size = size_now
 
@@ -719,7 +723,7 @@ async def generate_response(
         if not known_size:
             cl = c.lower()
             sz_hist = hr.size_from_message(cl, is_question_msg(cl), bool(re.search(r"\b(?:lấy|chốt|đặt)\b", cl)))
-            if sz_hist:
+            if sz_hist and sz_hist != "XXL":
                 known_size = sz_hist
 
     # Có cân nặng mà chưa có size: tính theo bảng size (quá 105kg thì không có size)
@@ -771,6 +775,27 @@ async def generate_response(
             "em gửi anh xem 2 mẫu", "em gửi anh xem mẫu", "gửi anh xem mẫu", "mẫu mới nhất", "em gửi anh 2 mẫu",
             "em gửi anh mẫu", "[đã gửi 2 ảnh mẫu mới]", "em gửi 2 mẫu", "em gửi anh xem thêm mẫu"])
         for m in messages if m.get("role") == "assistant")
+
+    # Khách nhắn lần đầu hỏi về áo mà bot không biết khách vào từ quảng cáo nào (Facebook không gửi thông tin
+    # quảng cáo, hoặc khách bấm câu hỏi mẫu "Áo có size nào?" của quảng cáo): coi như khách hỏi sản phẩm đang chạy
+    # quảng cáo chính ("default": true trong ad_campaigns.json, hiện là áo bóng rổ B1 đen / B2 trắng) - chat thật 04/12
+    _chit_chat = (hr.is_greeting(_lower_msg) or hr.is_ping(_lower_msg) or hr.is_ack(_lower_msg) or hr.is_thanks(_lower_msg)
+                  or hr.is_slow_complaint(_lower_msg) or hr.is_bot_question(_lower_msg))
+    if not recent_bot and not has_sent_product_photos and not profile.get("ad_models") and (
+            hr.is_ad_template(_lower_msg) or not _chit_chat):
+        try:
+            from app.services.ad_service import featured_models
+            _feat = featured_models()
+        except Exception:
+            _feat = []
+        if _feat:
+            profile["ad_models"] = _feat
+            customer_profile = profile
+            if sender_id:
+                try:
+                    save_customer_profile(sender_id, ad_models=_feat)
+                except Exception:
+                    pass
 
     # ---------------------------------------------------------------- system prompt (chỉ dùng khi cần hỏi AI)
     full_messages = [msg.copy() for msg in messages]
@@ -830,12 +855,22 @@ async def generate_response(
     # Áo bóng rổ chỉ có đen (B1) và trắng (B2). Đang nói về áo bóng rổ (bot vừa hỏi "đen (B1) với trắng (B2)",
     # khách vừa hỏi áo bóng rổ) thì "lấy màu đen", "đen nha" là B1: không hỏi lại màu khách đã nói (chat thật 04/12).
     _shown = _shown_models(customer_profile, has_sent_product_photos)
+    # Khách vào từ quảng cáo áo bóng rổ và chưa xem / chọn mẫu nào khác: nói theo áo bóng rổ (gửi ảnh B1, B2,
+    # báo giá như quảng cáo, hỏi màu đen hay trắng thay vì "mẫu số mấy")
+    _anh_last = [i for i in (profile.get("anh_gan_nhat") or []) if not str(i).endswith("bang_size.jpg")]
+    _gio_old = profile.get("gio_hang") or {}
+    bong_ro_focus = bool({"B1", "B2"} & set(ad_codes)) and not (
+        any(i not in _B_IMG.values() for i in _anh_last)
+        or any(str(c).upper() not in ("B1", "B2") for c in xem_codes)
+        or any(str(c).upper() not in ("B1", "B2") for c in list(_gio_old.get("ao") or []) + list(_gio_old.get("quan") or []))
+        or any(str(c).upper() not in ("B1", "B2") for c in selection["ao"] + selection["quan"]))
+    _price_said = any("150k" in t or "180k" in t for t in recent_bot)
     _take_word = bool(re.search(r"\b(?:lấy|lay|chốt|chot|đặt|dat|order)\b"
                                 r"|\bcho\s+(?:a|anh|e|em|mình|m|tôi|t|c|chị)\s+(?:\d+\s+)?(?:cái|áo|mẫu|chiếc)\b", _sel_low))
     _bw = [w for w in ("đen", "trắng") if re.search(rf"\b{w}\b", _sel_low)]
     _bong_ro_ctx = bool(re.search(r"bóng rổ|\(b1\)|\(b2\)|\bb1\b|\bb2\b", last_bot_low)) or any(
-        re.search(r"bong ro|basketball", bo_dau(u.lower())) for u in prev_users[-2:])
-    _asked_colour = bool(re.search(r"lấy màu nào|màu nào ạ\?", last_bot_low))
+        re.search(r"bong ro|basketball", bo_dau(u.lower())) for u in prev_users[-2:]) or bong_ro_focus
+    _asked_colour = bool(re.search(r"lấy màu nào|màu nào ạ\?|đen (?:\(b1\) )?hay trắng|mấy áo đen", last_bot_low))
     _ref_bw: List[str] = []
     # "lấy 1 đen 1 trắng", "lấy 2 đen": số ở đây là số lượng áo bóng rổ, không phải mẫu 1, mẫu 2
     if _bw and not selection.get("quan") and (_bong_ro_ctx or any(x[0] in ("B1", "B2") for x in _shown)):
@@ -865,10 +900,26 @@ async def generate_response(
         det_reply = hr.HANDOFF_REPLY
         handover = True
 
-    if det_reply is None and re.search(r"có phải (?:anh|chị) lấy áo bóng rổ", last_bot_low) and (
+    # Bot vừa hiểu "lấy áo màu đen" là áo bóng rổ B1 (khách quảng cáo) mà khách nói "ko phải": bỏ áo bóng rổ khỏi giỏ,
+    # gửi mẫu khác cho khách chọn
+    _b_taken = bool(re.search(r"áo bóng rổ b[12] màu (?:đen|trắng) giá", last_bot_low))
+    if det_reply is None and (re.search(r"có phải (?:anh|chị) lấy áo bóng rổ", last_bot_low) or _b_taken) and (
             hr.is_no(_lower_msg) or re.search(r"\b(?:không|ko|k|hông|hok)\s*(?:phải|fai|đúng)\b|\bnhầm\b|mẫu khác|cái khác",
                                               _lower_msg)) and not re.search(r"\d", _lower_msg):
         det_reply = "Dạ vậy anh nhắn giúp em số mẫu ghi trên ảnh, hoặc chụp lại mẫu anh ưng gửi em nha?"
+        if _b_taken:
+            _gio_b = dict(profile.get("gio_hang") or {})
+            _gio_b["ao"] = [c for c in _gio_b.get("ao") or [] if str(c).upper() not in ("B1", "B2")]
+            profile["gio_hang"] = _gio_b
+            customer_profile = profile
+            if sender_id:
+                try:
+                    save_customer_profile(sender_id, gio_hang=_gio_b)
+                except Exception:
+                    pass
+            if not has_sent_product_photos or all(i in _B_IMG.values() for i in _anh_last):
+                det_reply = "Dạ vậy em gửi anh xem mẫu mới bên em, anh ưng mẫu nào nhắn em số mẫu ghi trên ảnh nha?"
+                det_images = _new_model_images(None)  # mẫu mới nhất, không phải lại áo bóng rổ
 
     _yes = hr.is_yes(_lower_msg) or hr.is_ack(_lower_msg)
     if det_reply is None and _yes and hr.offered_more(last_bot_low):
@@ -916,7 +967,19 @@ async def generate_response(
             ma_vua_xem_new = ref_codes
             q = f"Anh lấy size {known_size} luôn không ạ?" if known_size else hr.pick("size", recent_bot)
             if len(ref_codes) == 1 and ref_codes[0] in ("B1", "B2"):
-                det_reply = f"Dạ {hr.ten_bong_ro(ref_codes[0])} còn đủ size nha anh.\n{q}"
+                _c = ref_codes[0]
+                _sz = hr.asked_size(_lower_msg) if hr.asked_size(_lower_msg) != "XXL" else None
+                if _PRICE_Q_RE.search(_lower_msg):
+                    _first = f"Dạ {hr.ten_bong_ro(_c)} giá 150k + 30k ship nha anh, lấy 2 áo thì 300k freeship ạ."
+                else:
+                    _first = (f"Dạ {hr.ten_bong_ro(_c)} còn {'size ' + _sz if _sz else 'đủ size'} nha anh"
+                              + ("." if _price_said else ", giá 150k + 30k ship ạ."))
+                if _sz:
+                    q = f"Anh lấy size {_sz} luôn không ạ?"
+                if _B_IMG[_c] not in _anh_last:
+                    det_reply, det_images, det_follow = _first, [_B_IMG[_c]], q
+                else:
+                    det_reply = f"{_first}\n{q}"
             else:
                 det_reply = f"Dạ {hr.ten_mau(ref_codes)} đó anh, còn đủ size nha.\n{q}"
     elif det_reply is None and no_codes and _take_word and _bw and not is_q:
@@ -932,6 +995,12 @@ async def generate_response(
             ma_vua_xem_new = [_code]
         else:
             det_reply = f"Dạ màu {_bw[0]} bên em có nhiều mẫu lắm anh, anh nhắn giúp em số mẫu ghi trên ảnh nha?"
+
+    # Áo bóng rổ chỉ có đen / trắng: khách chọn "kem", "xám"... thì nói thật, không bịa màu (chat thật 04/12)
+    if det_reply is None and no_codes and not _bw and not ref_codes and _bong_ro_ctx:
+        _oc = re.search(r"\b(kem|xám|xanh|đỏ|nâu|hồng|vàng|cam|tím|be)\b", _sel_low)
+        if _oc and (len(_sel_low.split()) <= 4 or _take_word or "màu" in _sel_low):
+            det_reply = hr.bong_ro_other_colour(_oc.group(1))
 
     # "lấy 1 cái màu đen" rồi "mẫu bóng rổ đó": màu khách đã nói ở tin trước
     if selection.get("hoi_mau"):
@@ -1011,7 +1080,17 @@ async def generate_response(
             return hr.pick(kind, recent_bot) if kind else ""
         if not known_size and not has_measure:
             return hr.pick("size", recent_bot)
-        return hr.pick("model", recent_bot)
+        return hr.pick("colour" if bong_ro_focus else "model", recent_bot)
+
+    _B_PHOTOS = [_B_IMG["B1"], _B_IMG["B2"]]
+
+    def _bong_ro_first(lead: str) -> None:
+        """Lần đầu khách hỏi áo bóng rổ: trả lời + giới thiệu 2 màu + giá như quảng cáo, gửi ảnh B1 B2, rồi mới hỏi."""
+        nonlocal det_reply, det_images, det_follow, ma_vua_xem_new
+        det_reply = hr.bong_ro_with_photos(lead)
+        det_images = list(_B_PHOTOS)
+        det_follow = next_q() or hr.pick("colour", recent_bot)
+        ma_vua_xem_new = ["B1", "B2"]
 
     # ================================================================ CODE TRẢ LỜI (theo thứ tự ưu tiên)
     # 0. Khách nhắc lại đơn cũ ngay sau khi bot nói sẽ kiểm tra đơn
@@ -1052,7 +1131,15 @@ async def generate_response(
 
     # 2. Khách chọn mẫu: báo đúng giỏ + giá do code đếm
     if det_reply is None and is_selection:
-        if not sel_clear:
+        if (not sel_clear and bong_ro_focus and selection_missing and not selection["ao"] and not selection["quan"]
+                and not selection["khong_ro"] and not selection.get("hoi_mau") and not selection.get("so_quan_noi")):
+            # "Cho mình 1 áo với" từ quảng cáo áo bóng rổ: hỏi đen hay trắng, không hỏi "mẫu số mấy" (chat thật 04/12)
+            det_reply = hr.bong_ro_ask_colour(selection_missing, tinh_gia(selection_missing)["tong_tien"] // 1000,
+                                              with_price=not _price_said)
+            ma_vua_xem_new = ["B1", "B2"]
+            if not has_sent_product_photos:
+                det_images = list(_B_PHOTOS)
+        elif not sel_clear:
             det_reply = hr.unclear_reply(selection, cart, selection_missing, _lower_msg)
             if selection.get("hoi_mau"):
                 ma_vua_xem_new = ["B1", "B2"]
@@ -1076,6 +1163,11 @@ async def generate_response(
         det_reply = f"Dạ bên em không có {bad} anh ơi, {hr.lower_first(det_reply[3:])}"
     if det_reply is not None and is_selection and len(codes_now) == 1 and codes_now[0] in _ref_bw:
         det_reply = det_reply.replace(f"áo {codes_now[0]}", hr.ten_bong_ro(codes_now[0]), 1)
+        # Khách chọn màu mà chưa thấy ảnh áo đó trong chat (khách quảng cáo nhắn luôn "lấy áo màu đen"): gửi kèm ảnh
+        # để khách thấy đúng áo mình chọn, rồi mới hỏi tiếp
+        if not det_images and _B_IMG[codes_now[0]] not in _anh_last and "\n" in det_reply:
+            _head, _q = det_reply.split("\n", 1)
+            det_reply, det_images, det_follow = _head, [_B_IMG[codes_now[0]]], _q
     elif det_reply is not None and _ref_note and is_selection and len(codes_now) == 1:
         det_reply = det_reply.replace(f"áo {codes_now[0]}", f"áo {codes_now[0]}{_ref_note}", 1)
 
@@ -1125,7 +1217,7 @@ async def generate_response(
         else:
             full_messages.append({"role": "system", "content": (
                 f"Khách đang HỎI về {mo_ta_ma_chon(selection)} (mẫu có thật, còn đủ size), chưa chốt mua. "
-                f"Trả lời đúng câu khách hỏi, giá 1 món 180k đã gồm ship. Không tự nói màu hay chi tiết mẫu mà em không biết."
+                f"Trả lời đúng câu khách hỏi, giá 1 món 150k + 30k ship. Không tự nói màu hay chi tiết mẫu mà em không biết."
                 + ("" if known_size or known_weight else " Câu hỏi cuối: xin chiều cao cân nặng (không hỏi khách chọn size nào)."))})
 
     # 7. "k thấy hình": gửi lại đúng ảnh lần trước
@@ -1148,9 +1240,10 @@ async def generate_response(
         ao_m = re.search(r'Áo\s*([SMLX]+)', sz.get("size", ""))
         quan_m = re.search(r'Quần\s*([SMLX]+)', sz.get("size", ""))
         ao = ao_m.group(1) if ao_m else (known_size or "M")
-        return hr.size_reply(w, h, ao, quan_m.group(1) if quan_m else None, not asked,
+        return hr.size_reply(w, h, ao, quan_m.group(1) if quan_m else None, not asked and not bong_ro_focus,
                              cart if cart["so_luong"] else {"ao": [], "quan": []}, info, recent_bot, asked=asked,
-                             viewing=(ma_vua_xem_new or xem_codes) if not placed_before else None)
+                             viewing=(ma_vua_xem_new or xem_codes) if not placed_before else None,
+                             model_kind="colour" if bong_ro_focus else "model")
 
     if det_reply is None and _w_now and (is_measurement_only(_lower_msg) or fit_q or which_size_q
                                           or re.search(r"\bsize\b|\bsz\b|\bsai\b", _lower_msg) or not is_q):
@@ -1162,6 +1255,9 @@ async def generate_response(
             det_reply = f"Dạ vâng, em ghi {hr.fmt_w(_w_now)} rồi nha anh, mình mặc size {known_size} ạ.\n{q}"
     elif det_reply is None and not _w_now and known_weight and fit_q and (asked or which_size_q):
         det_reply = _size_answer(known_weight, known_height)
+    elif det_reply is None and _h_now and not _w_now and known_weight:
+        # "a 102kg" rồi "cao m93 . số đo như này ha em?": ghép chiều cao mới với cân nặng đã có (chat thật 04/12)
+        det_reply = _size_answer(known_weight, _h_now)
     elif det_reply is None and not _w_now and not known_weight and re.search(
             r"\bnên (?:mặc|lấy|chọn|mua)|mặc size (?:nào|gì|mấy)|lấy size (?:nào|gì|mấy)|chọn size|"
             r"size (?:nào|gì|mấy) (?:cho )?(?:vừa|hợp|đẹp|chuẩn)", _lower_msg):
@@ -1177,18 +1273,49 @@ async def generate_response(
         # Gửi số đo nhưng đọc không ra (vd "1620kg"): hỏi lại, không đoán
         det_reply = "Dạ anh gửi lại giúp em chiều cao cân nặng theo kiểu 1m70 65kg được không ạ?"
 
+    if det_reply is not None and _w_now and bong_ro_focus and not det_images and not has_sent_product_photos \
+            and not cart["so_luong"] and "\n" in det_reply and "vừa đẹp" in det_reply.split("\n")[0]:
+        # "1m70 65kg" / "170 65" trả lời lời chào quảng cáo: báo size, gửi ảnh B1 B2 kèm giá, rồi hỏi màu
+        _head, _, _tail = det_reply.rpartition("\n")
+        det_reply = hr.bong_ro_with_photos(_head)
+        det_images = list(_B_PHOTOS)
+        det_follow = _tail
+        ma_vua_xem_new = ma_vua_xem_new or (["B1", "B2"] if not xem_codes else None)
     if det_reply is not None and _w_now and not det_images and not has_sent_product_photos and not cart["so_luong"] \
             and not xem_codes and not ad_codes and not ma_vua_xem_new and det_reply.endswith(tuple(hr.QUESTIONS["model"])):
         det_reply = det_reply.rsplit("\n", 1)[0] + "\nEm gửi anh 2 mẫu mới nhất nha, anh ưng mẫu nào ạ?"
         det_images = _new_model_images(customer_profile)
 
     # 9. Đổi size / báo size ("đổi sang M được ko", "size L nha")
+    if det_reply is None and no_2xl:
+        det_reply = "Dạ bên em không có 2XL anh ơi, size lớn nhất là XL, mặc vừa tới 105kg nha."
+        _q = next_q() if not known_weight else ""
+        det_reply += f"\n{_q}" if _q else "\nAnh lấy size XL luôn không ạ?"
     if det_reply is None and size_now:
         if cart["so_luong"]:
             q = next_q()
             det_reply = hr.size_change_reply(size_now) + (f"\n{q}" if q else "")
         else:
             det_reply = f"Dạ em ghi size {size_now} cho anh rồi nha.\n{hr.pick('model', recent_bot)}"
+
+    # 9b. "mình muốn mặc áo rộng chút": lên 1 size (XL là size lớn nhất), rồi hỏi tiếp bước đang dở (chat thật 04/12)
+    if det_reply is None and re.search(r"(?:muốn|thích|mặc|lấy|cho)\s+(?:áo\s+|size\s+|form\s+)?rộng|rộng (?:chút|xíu|tí|hơn)",
+                                       _lower_msg) and not re.search(r"rộng\s*(?:không|ko|k|hông|hok)\b|có rộng", _lower_msg):
+        _up = {"S": "M", "M": "L", "L": "XL"}.get(known_size or "")
+        if _up:
+            known_size = _up
+            if sender_id:
+                try:
+                    save_customer_profile(sender_id, size_ao=_up)
+                except Exception:
+                    pass
+            _first = f"Dạ vậy em lấy lên size {_up} cho anh mặc rộng thoải mái nha."
+        elif known_size == "XL":
+            _first = "Dạ XL là size lớn nhất bên em rồi anh, áo form oversize nên anh mặc XL là rộng thoải mái ạ."
+        else:
+            _first = "Dạ áo form oversize nên mặc rộng sẵn rồi anh."
+        _q = next_q()
+        det_reply = f"{_first}\n{_q}" if _q else _first
 
     # 10. Hỏi đơn đã đặt / in theo yêu cầu: báo chủ shop
     if det_reply is None:
@@ -1213,9 +1340,11 @@ async def generate_response(
 
     # 13. Chào ("ib", "?", "ok" là tin đầu tiên cũng chào như bình thường)
     _first_contact = not recent_bot
-    if det_reply is None and (hr.is_greeting(_lower_msg) or (_first_contact and (
+    if det_reply is None and (hr.is_greeting(_lower_msg) or hr.is_ad_template(_lower_msg) or (_first_contact and (
             hr.is_ping(_lower_msg) or hr.is_ack(_lower_msg) or hr.is_slow_complaint(_lower_msg)))):
-        if not has_sent_product_photos and not recent_bot:
+        if not has_sent_product_photos and not recent_bot and bong_ro_focus:
+            _bong_ro_first(hr.BONG_RO_HELLO)
+        elif not has_sent_product_photos and not recent_bot:
             first = (settings.WELCOME_TEXT or "").split("\n")[0].strip() or "Dạ em chào anh, em gửi anh 2 mẫu mới nhất nha"
             det_reply = f"{first}\n{hr.pick('model' if (known_size or has_measure) else 'size', recent_bot)}"
             det_images = _new_model_images(customer_profile)
@@ -1223,8 +1352,12 @@ async def generate_response(
             det_reply = hr.greeting_reply(recent_bot)
 
     # 14. "tư vấn cho mình với"
+    if det_reply is None and hr.is_advice(_lower_msg) and bong_ro_focus and not has_sent_product_photos:
+        _bong_ro_first(hr.BONG_RO_SIZES)
     if det_reply is None and hr.is_advice(_lower_msg):
         det_reply = hr.advice_reply(known_size, has_measure, recent_bot, not has_sent_product_photos)
+        if bong_ro_focus and det_reply.endswith(tuple(hr.QUESTIONS["model"])):
+            det_reply = det_reply.rsplit("\n", 1)[0] + "\n" + hr.pick("colour", recent_bot)
         if not has_sent_product_photos:
             det_images = _new_model_images(customer_profile)
 
@@ -1238,6 +1371,12 @@ async def generate_response(
             and not hr._WHOLESALE_RE.search(_lower_msg):
         if n_noi >= 1:
             det_reply = f"{hr.combo_price_reply(n_noi, tinh_gia(n_noi)['tong_tien'] // 1000)}\n{next_q() or hr.pick('model', recent_bot)}"
+        elif bong_ro_focus:
+            # "Giá bao nhiêu?" từ quảng cáo áo bóng rổ: báo đúng giá như quảng cáo + ảnh 2 màu + hỏi cao nặng
+            if not has_sent_product_photos:
+                _bong_ro_first(hr.BONG_RO_PRICE)
+            else:
+                det_reply = f"{hr.BONG_RO_PRICE}\n{next_q() or hr.pick('colour', recent_bot)}"
         else:
             det_reply = hr.PRICE_TABLE
             if not has_sent_product_photos:
@@ -1261,9 +1400,27 @@ async def generate_response(
             if has_sent_product_photos:
                 det_images = _album_images()
                 det_reply = hr.view_more_reply(recent_bot)
+            elif bong_ro_focus:
+                _bong_ro_first("Dạ áo bóng rổ bên em có 2 màu đen (B1), trắng (B2), giá 150k + 30k ship, ngoài ra còn nhiều mẫu khác nữa nha anh.")
             else:
                 det_images = _new_model_images(customer_profile)
                 det_reply = hr.view_new_reply(known_size, has_measure, recent_bot)
+
+    # 16a. "áo có màu gì", "có mấy màu": áo bóng rổ chỉ có đen B1 / trắng B2; mẫu khác không đoán màu (chat thật 04/12 bot nói "trắng, kem, đen")
+    if det_reply is None and not codes_now and re.search(
+            r"màu (?:gì|j|nào)\b|mấy màu|những màu|các màu|bao nhiêu màu|có màu (?:gì|nào|j|khác)", _lower_msg):
+        if _bong_ro_ctx:
+            if not has_sent_product_photos:
+                _bong_ro_first(hr.BONG_RO_COLOURS)
+                if not known_size and not has_measure:
+                    det_follow = "Anh ưng màu nào, cho em xin chiều cao cân nặng để em chọn size luôn nha?"
+            else:
+                det_reply = f"{hr.BONG_RO_COLOURS}\n{hr.pick('colour', recent_bot)}"
+                ma_vua_xem_new = ["B1", "B2"]
+        else:
+            det_reply = "Dạ anh ưng mẫu số mấy để em báo màu của mẫu đó cho mình nha?"
+            if not has_sent_product_photos:
+                det_images = _new_model_images(customer_profile)
 
     # 16b. "cho mình hỏi chút": mời khách hỏi
     if det_reply is None and hr.is_ask_first(_lower_msg):
@@ -1312,8 +1469,12 @@ async def generate_response(
         elif "stock" in topics and asked and faq != hr.OWNER_REPLY:
             faq = f"Dạ size {asked} mẫu nào bên em cũng còn nha anh."
         if faq:
+            if bong_ro_focus and faq.startswith("Dạ bên em có size S, M, L, XL"):
+                faq = hr.BONG_RO_SIZES
             if hr.needs_owner(faq):
                 det_reply = faq
+            elif bong_ro_focus and not cart["so_luong"] and not has_sent_product_photos and not placed_before and not det_images:
+                _bong_ro_first(faq)
             else:
                 q = next_q()
                 if q and not cart["so_luong"] and not has_sent_product_photos and not placed_before:
@@ -1401,7 +1562,7 @@ async def generate_response(
                 ask_hw = re.compile(r'(?i)\s*(?:anh|chị|bạn)?\s*(?:cho em xin|xin|nhắn em|báo em|gửi em)\s*(?:chiều cao|cân nặng|chiều cao và cân nặng|chiều cao cân nặng|số đo)[^!.?\n]*[!.?]?(\s*💪)?')
                 reply_text = ask_hw.sub('', reply_text).strip()
             # e. Câu bảng giá AI tự viết -> bảng giá chuẩn
-            if "đồng giá cả áo và quần" in reply_text or ("1 món: 180k" in reply_text and "2 món: 300k" in reply_text):
+            if "đồng giá cả áo và quần" in reply_text or (re.search(r"1 món:? 1[58]0k", reply_text) and re.search(r"2 món:? 300k", reply_text)):
                 reply_text = hr.PRICE_TABLE
                 if not has_sent_product_photos:
                     suggested_images = _new_model_images(customer_profile)

@@ -71,7 +71,7 @@ async def test_selection_first_time_also_no_images():
         mock_post.return_value = _llm("Dạ anh chọn mẫu 1 ạ, anh ưng mẫu nào nữa không ạ?")
         res = await generate_response([], "lấy mẫu 1")
     assert res["suggested_images"] == []
-    assert "áo 1" in res["reply_text"] and "180k" in res["reply_text"]
+    assert "áo 1" in res["reply_text"] and "150k + 30k ship" in res["reply_text"]
     assert res["reply_text"].rstrip().endswith("?")
 
 
@@ -191,14 +191,14 @@ async def test_cart_adds_up_across_messages_and_resets_on_change():
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = _llm("Dạ ok ạ")
         r1 = await generate_response(list(ALREADY_SENT), "quần 4", sender_id=sid)
-        assert "quần Q4" in r1["reply_text"] and "180k" in r1["reply_text"]
+        assert "quần Q4" in r1["reply_text"] and "150k + 30k ship" in r1["reply_text"]
         r2 = await generate_response(list(ALREADY_SENT), "thêm áo 46", sender_id=sid)
         assert "áo 46 và quần Q4" in r2["reply_text"] and "300k" in r2["reply_text"]
         # Sau đó khách gửi số đo: bot nhắc đúng giỏ và xin SĐT
         r3 = await generate_response(list(ALREADY_SENT), "1m75 70kg", sender_id=sid)
         assert "áo 46 và quần Q4" in r3["reply_text"] and "sđt" in r3["reply_text"]
         r4 = await generate_response(list(ALREADY_SENT), "đổi lấy áo 30 thôi", sender_id=sid)
-        assert "áo 30" in r4["reply_text"] and "Q4" not in r4["reply_text"] and "180k" in r4["reply_text"]
+        assert "áo 30" in r4["reply_text"] and "Q4" not in r4["reply_text"] and "150k + 30k ship" in r4["reply_text"]
 
 
 def test_get_started_sends_welcome_with_question_and_is_not_an_ad():

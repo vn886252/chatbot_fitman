@@ -19,7 +19,7 @@ def test_system_prompt_size_rules():
     prompt = get_system_prompt()
     assert "S, M, L, XL" in prompt
     assert "55kg - 105kg" in prompt
-    assert "Không có XXL" in prompt
+    assert "KHÔNG có 2XL" in prompt  # kyle 05/12: 2XL rất ít hàng, coi như không có
     assert "XL" in prompt and "Dạ có ạ" in prompt
 
 def test_tinh_size_100kg_xl():
@@ -91,12 +91,23 @@ async def test_price_quote_split():
         mock_resp.status_code = 200
         mock_resp.json.return_value = mock_llm_response
         mock_post.return_value = mock_resp
+        # Khách mới (từ quảng cáo áo bóng rổ) hỏi giá: báo giá đúng như quảng cáo + ảnh đen B1, trắng B2 + hỏi cao nặng
         res = await generate_response([], "áo này giá sao shop")
-        assert "đồng giá cả áo và quần" in res["reply_text"]
+        assert "150k + 30k ship" in res["reply_text"] and "180k" not in res["reply_text"]
+        assert "áo bóng rổ" in res["reply_text"]
         assert "Anh có muốn chọn mẫu nào không ạ?" not in res["reply_text"]
-        assert len(res["suggested_images"]) == 2
-        assert res["follow_up_text"] == "Anh xem ưng mẫu nào thì nhắn em số mẫu nha?"
+        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg"]
+        assert "cao nặng" in res["follow_up_text"] and res["follow_up_text"].endswith("?")
         # Câu hỏi giá do code trả lời theo bảng giá, không cần hỏi AI
+        mock_post.assert_not_called()
+
+        # Khách đã xem mẫu khác (không phải khách quảng cáo bóng rổ): bảng giá chung, giá 1 món nói như quảng cáo
+        history = [{"role": "user", "content": "hi"},
+                   {"role": "assistant", "content": "Dạ chào anh, em gửi 2 mẫu mới nhất ạ, bên em còn hơn 50 mẫu khác nữa 🔥"}]
+        res = await generate_response(history, "áo này giá sao shop")
+        assert "đồng giá cả áo và quần" in res["reply_text"]
+        assert "1 món 150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]
+        assert res["follow_up_text"].endswith("?")
         mock_post.assert_not_called()
 
 
@@ -125,11 +136,14 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
             user_message="Có freeship cho đơn hàng dưới 300k không?",
             sender_id="test_customer_choice_1"
         )
-        assert len(res["suggested_images"]) == 2
-        assert "Em gửi anh 2 mẫu mới nhất" in res["reply_text"]
-        # Câu freeship trả lời theo chính sách cố định, không theo AI
-        assert "180k" in res["reply_text"] and "gồm ship" in res["reply_text"]
+        # Khách quảng cáo áo bóng rổ (chat thật 04/12, Khách 3): gửi ảnh đen B1, trắng B2 chứ không phải "2 mẫu mới nhất"
+        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg"]
+        assert "2 mẫu mới nhất" not in res["reply_text"]
+        # Câu freeship trả lời theo chính sách cố định, giá nói giống quảng cáo, không theo AI
+        assert "150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]
         assert "miễn phí vận chuyển" not in res["reply_text"]
+        assert res["follow_up_text"].endswith("?")
+        mock_post.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -194,6 +208,8 @@ async def test_every_reply_ends_with_question(llm_text, user_msg):
         mock_post.return_value = mock_resp
         res = await generate_response([], user_msg)
     reply = res["reply_text"].strip()
-    assert "?" in reply.splitlines()[-1]
+    # Tin cuối khách đọc (câu hỏi gửi sau ảnh mẫu, nếu có) phải là câu hỏi
+    last = (res.get("follow_up_text") or "").strip() or reply
+    assert "?" in last.splitlines()[-1]
     # Vẫn ngắn: tối đa 2 dòng / 2 câu
     assert len(reply.splitlines()) <= 2

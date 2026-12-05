@@ -507,6 +507,52 @@ async def send_handover_alert(
     return await send_telegram_message(msg, reply_markup=handover_keyboard)
 
 
+async def send_stale_cart_alert(customer_id: str, customer_name: str, profile: Dict[str, Any], items: List[str],
+                                missing: List[str], minutes: int) -> bool:
+    """Khách đã chọn mẫu mà im lặng, chưa để lại SĐT / địa chỉ: báo chủ shop vào nhắn chốt (chat thật 04/12)."""
+    c_name = html.escape(str(customer_name or profile.get("ten_khach_hang") or "Khách hàng"))
+    c_id = html.escape(str(customer_id or ""))
+    ten = {"áo B1": "áo B1 (bóng rổ đen)", "áo B2": "áo B2 (bóng rổ trắng)"}
+    items_txt = html.escape(", ".join(ten.get(x, x) for x in items))
+    size = profile.get("size_ao")
+    so_do = []
+    try:
+        h = float(profile.get("chieu_cao") or 0)
+    except (TypeError, ValueError):
+        h = 0
+    if 1.3 <= h < 2.3:
+        so_do.append(f"1m{int(round((h - 1) * 100)):02d}")
+    if profile.get("can_nang"):
+        so_do.append(f"{float(profile['can_nang']):g}kg")
+    size_line = f"\n📏 <b>Size:</b> {html.escape(str(size))}" if size else ""
+    if so_do:
+        size_line += f" ({html.escape(' '.join(so_do))})" if size else f"\n📏 <b>Số đo:</b> {html.escape(' '.join(so_do))}"
+    gio = profile.get("gio_hang") or {}
+    have = []
+    if gio.get("sdt"):
+        have.append(f"📞 <b>SĐT:</b> <code>{html.escape(str(gio['sdt']))}</code>")
+    if gio.get("dia_chi"):
+        have.append(f"🏠 <b>Địa chỉ:</b> {html.escape(str(gio['dia_chi']))}")
+    have_block = ("\n" + "\n".join(have)) if have else ""
+    last = html.escape(str(profile.get("last_msg_text") or ""))
+    last_line = f'\n💬 <b>Tin cuối của khách:</b> <i>"{last}"</i>' if last else ""
+    msg = f"""🛒 <b>KHÁCH ĐÃ CHỌN MẪU NHƯNG CHƯA CHỐT ĐƠN</b>
+👤 <b>Khách hàng:</b> {c_name}
+🆔 <b>ID:</b> <code>{c_id}</code>
+👕 <b>Đã chọn:</b> {items_txt}{size_line}{have_block}
+❗ <b>Còn thiếu:</b> {html.escape(" và ".join(missing) or "xác nhận đơn")}
+⏱️ Khách im lặng {int(minutes)} phút.{last_line}
+
+💡 <i>Anh vào nhắn xin {html.escape(" và ".join(missing) or "xác nhận")} để chốt đơn giúp em nha. Anh nhắn thì bot tự dừng với khách này.</i>"""
+    keyboard = {
+        "inline_keyboard": [
+            [{"text": "💬 Mở chat trên Fanpage", "url": f"https://business.facebook.com/latest/inbox/messenger?selected_item_id={customer_id}"}],
+            [{"text": "📦 Tạo đơn khách này", "callback_data": f"create_order_{customer_id}"}],
+        ]
+    } if customer_id else None
+    return await send_telegram_message(msg, reply_markup=keyboard)
+
+
 async def send_ad_referral_alert(
     customer_id: str,
     customer_name: str,

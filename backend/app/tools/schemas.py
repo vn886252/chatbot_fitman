@@ -103,7 +103,7 @@ FITMAN_TOOLS = [
         "type": "function",
         "function": {
             "name": "goi_y_upsell",
-            "description": "Lấy gợi ý và kịch bản upsell chuẩn theo chính sách của Fitman: (1) Khách chọn 1 món (180k ship 30k) -> gợi ý mua thêm 1 món (nếu mua áo thì gợi ý thêm quần đùi) để thành combo 2 món 300k FREESHIP (bù thêm 120k). (2) Khách chọn 2 món (ví dụ 2 quần hoặc 2 áo) -> offer thêm 1 món (ví dụ mua 2 quần thì offer thêm 1 áo) CHỈ THÊM ĐÚNG 100K là được combo 3 món 400k cực kỳ hời. Bắt buộc gọi tool này khi khách chọn 1 hoặc 2 món!",
+            "description": "Lấy gợi ý và kịch bản upsell chuẩn theo chính sách của Fitman: (1) Khách chọn 1 món (150k + 30k ship) -> gợi ý mua thêm 1 món (nếu mua áo thì gợi ý thêm quần đùi) để thành combo 2 món 300k FREESHIP (bù thêm 120k). (2) Khách chọn 2 món (ví dụ 2 quần hoặc 2 áo) -> offer thêm 1 món (ví dụ mua 2 quần thì offer thêm 1 áo) CHỈ THÊM ĐÚNG 100K là được combo 3 món 400k cực kỳ hời. Bắt buộc gọi tool này khi khách chọn 1 hoặc 2 món!",
             "parameters": {
                 "type": "object",
                 "properties": {

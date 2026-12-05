@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     TELEGRAM_CHAT_ID: str = Field(default="")
     HANDOVER_TIMEOUT_HOURS: int = Field(default=2)
     DAILY_REPORT_HOUR: int = Field(default=22)
+    # Khách đã chọn mẫu mà im lặng chừng này phút chưa để lại SĐT / địa chỉ -> báo Telegram cho chủ shop vào chốt
+    ABANDONED_CART_MINUTES: int = Field(default=10)
     # Thư mục lưu dữ liệu bền (đơn, khách, lịch sử chat, ảnh upload). Để trống = backend/app/data
     DATA_DIR: str = Field(default="")
     # Phiên bản Graph API của Facebook (bản cũ v19.0 đã hết hạn hỗ trợ)

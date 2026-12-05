@@ -85,6 +85,19 @@ async def _daily_report_scheduler():
             await asyncio.sleep(60)
 
 
+async def _stale_cart_loop():
+    """Mỗi phút xem có khách chọn mẫu rồi im, chưa để lại SĐT / địa chỉ không -> báo Telegram cho chủ shop."""
+    from app.services.followup_service import check_stale_carts
+    while True:
+        try:
+            await asyncio.sleep(60)
+            await check_stale_carts()
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.error(f"Error in stale cart loop: {e}")
+
+
 async def _telegram_polling_loop():
     """
     Background polling loop gọi Telegram getUpdates để nhận tin nhắn và nút bấm trực tiếp từ chủ shop.
@@ -134,12 +147,16 @@ async def lifespan(app: FastAPI):
     telegram_task = asyncio.create_task(_telegram_polling_loop())
     logger.info("Telegram interactive polling loop started.")
 
+    # Báo chủ shop khi khách chọn mẫu rồi im, chưa để lại SĐT / địa chỉ
+    cart_task = asyncio.create_task(_stale_cart_loop())
+
     yield
 
     scheduler_task.cancel()
     telegram_task.cancel()
+    cart_task.cancel()
     try:
-        await asyncio.gather(scheduler_task, telegram_task, return_exceptions=True)
+        await asyncio.gather(scheduler_task, telegram_task, cart_task, return_exceptions=True)
     except Exception:
         pass
 

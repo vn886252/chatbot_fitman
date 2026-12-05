@@ -199,10 +199,20 @@ async def test_generate_response_only_two_models_on_initial_query():
 
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
         mock_post.return_value = mock_resp
+        # Khách mới hỏi xem mẫu (thường từ quảng cáo áo bóng rổ, Facebook không gửi thông tin quảng cáo):
+        # gửi 2 ảnh áo bóng rổ đen B1, trắng B2 + giá như quảng cáo, nói thêm là còn nhiều mẫu khác
         res = await generate_response([], "cho mình xem mẫu áo với shop")
+        assert res["suggested_images"] == ["/static/products/new_models/model_B1.jpg",
+                                           "/static/products/new_models/model_B2.jpg"]
+        assert "150k + 30k ship" in res["reply_text"] and "mẫu khác" in res["reply_text"]
+        assert res["follow_up_text"].endswith("?")
+
+        # Khách chỉ chào ("hi", "alo", bấm Bắt đầu): 2 ảnh mẫu mới nhất như trước
+        res = await generate_response([], "hi")
         assert len(res["suggested_images"]) == 2
         assert "/static/products/mau_moi_1.png" in res["suggested_images"]
         assert "/static/products/mau_moi_2.png" in res["suggested_images"]
+        mock_post.assert_not_called()
 
 
 @pytest.mark.asyncio

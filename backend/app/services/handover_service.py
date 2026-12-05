@@ -313,7 +313,10 @@ def check_human_request_intent(text: str) -> bool:
         "có ai trực không", "co ai truc khong",
         "có ai trực ko", "co ai truc ko",
         "shop đâu rồi", "shop dau roi",
-        "cho gặp người", "cho gap nguoi"
+        "cho gặp người", "cho gap nguoi",
+        # chat thật 04/12: "cần người tư vấn"
+        "cần người tư vấn", "can nguoi tu van", "có người tư vấn", "co nguoi tu van",
+        "nhân viên tư vấn", "nhan vien tu van",
     ]
 
     for kw in keywords:
