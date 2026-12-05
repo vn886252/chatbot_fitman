@@ -1425,7 +1425,7 @@ async def generate_response(
         # "1m70 65kg" / "170 65" trả lời lời chào quảng cáo: báo size, gửi ảnh B1 B2 kèm giá, rồi hỏi màu
         _head, _, _tail = det_reply.rpartition("\n")
         if _short_first:
-            # Như chủ shop: "Dạ a Măng mặc size XL bên e đẹp đó a" + "XL bên e dài 75cm, form bự a yên tâm", rồi gửi ảnh
+            # Như chủ shop: "Dạ a Măng mặc size XL bên e đẹp đó a", rồi gửi ảnh (dài áo chỉ nói khi khách hỏi)
             _sz_m = re.search(r"\báo (S|M|L|XL)\b", _head)
             det_reply = hr.size_first_reply(_head, _sz_m.group(1) if _sz_m else "", _ten)
         else:
@@ -1649,8 +1649,9 @@ async def generate_response(
         if "length" in topics and faq != hr.OWNER_REPLY and re.search(r"\bquần\b|\bquan\b|short", _lower_msg):
             faq = "Dạ số đo quần em hỏi lại chủ shop rồi báo anh ngay nha."
         elif "length" in topics and faq != hr.OWNER_REPLY:
-            faq = hr.length_reply(known_size)
-            det_images = ["/static/products/bang_size.jpg"]
+            # Số đo theo bảng size, đúng số khách hỏi (kyle 06/12). Không gửi ảnh bảng size: cột cân nặng trong ảnh
+            # khác cách bot chọn size; khách xin xem bảng size thì vẫn gửi ảnh như cũ
+            faq = hr.measure_reply(_lower_msg, known_size, goi)
         elif n_noi >= 2 and ({"discount", "expensive"} & set(topics)) and faq != hr.OWNER_REPLY:
             faq = hr.combo_price_reply(n_noi, tinh_gia(n_noi)["tong_tien"] // 1000, discount=True)
         elif "stock" in topics and asked and faq != hr.OWNER_REPLY:

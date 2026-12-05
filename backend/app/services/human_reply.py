@@ -280,13 +280,11 @@ def ask_measure_greeting(ten: str = "", hello: bool = False) -> str:
 
 
 def size_first_reply(size_line: str, ao: str, ten: str = "") -> str:
-    """Lần đầu báo size cho khách quảng cáo: như chủ shop ("Dạ a Măng mặc size XL bên e đẹp đó a" /
-    "XL bên e dài 75cm đó a, bên e làm form bự a yên tâm nha")."""
+    """Lần đầu báo size cho khách quảng cáo: như chủ shop ("Dạ a Măng mặc size XL bên e đẹp đó a").
+    Không tự nói dài áo (kyle 06/12: "chiều dài áo khách hỏi hả nói chứ ko phải khách nào cũng trả lời vậy")."""
     line = size_line.strip()
     if ten and line.startswith("Dạ ") and ten not in line:
         line = f"Dạ anh {ten} {line[3:]}"
-    if ao in DAI_AO_CM:
-        line += f"\nÁo {ao} bên em dài {DAI_AO_CM[ao]}cm, form rộng anh yên tâm nha."
     return line
 
 
@@ -935,7 +933,8 @@ POLICY_FAQ = [
      {"sizes"}),
     ("length",
      r"dài không|dài ko|có dài|dài quá|dài bao nhiêu|độ dài|dài mấy|dài nhiêu|ngắn không|ngắn ko|có ngắn|số đo áo|thông số|"
-     r"vai bao nhiêu|ngực bao nhiêu|rộng bao nhiêu",
+     r"vai bao nhiêu|ngực bao nhiêu|rộng bao nhiêu|vai (?:rộng )?(?:nhiêu|mấy|bn)\b|ngực (?:rộng )?(?:nhiêu|mấy|bn)\b|"
+     r"rộng vai|vòng ngực|ngang ngực|kích thước áo",
      "Dạ áo dài từ 70cm (size S) tới 75cm (size XL) nha anh, em gửi anh bảng size có đủ số đo vai, ngực, dài áo ạ.",
      {"length", "form"}),
     ("form",
@@ -1007,15 +1006,38 @@ def answer_policy_question(text_lower: str, recent_bot: Optional[List[str]] = No
     return " ".join(out)
 
 
+# Số đo áo theo bảng size (bang_size.jpg). Kyle 06/12: trả lời theo vai / ngực / dài của bảng, KHÔNG theo cột cân nặng
+# của bảng (bot chọn size theo cân nặng bằng tinh_size như cũ).
 DAI_AO_CM = {"S": 70, "M": 72, "L": 74, "XL": 75}
+VAI_CM = {"S": 51, "M": 53, "L": 55, "XL": 56}
+NGUC_CM = {"S": 52, "M": 54, "L": 56, "XL": 58}
+_SO_DO = (("vai", VAI_CM), ("ngực", NGUC_CM), ("dài", DAI_AO_CM))
+_SIZE_IN_Q_RE = re.compile(r"\b(?:size|sz|sai|áo|ao)\s*(xl|[sml])\b(?![\w])")
 
 
-def length_reply(known_size: Optional[str]) -> str:
-    """Theo bảng size: dài áo S 70cm, M 72cm, L 74cm, XL 75cm."""
-    if known_size in DAI_AO_CM:
-        return (f"Dạ size {known_size} áo dài {DAI_AO_CM[known_size]}cm nha anh, "
-                f"em gửi anh bảng size có đủ số đo vai, ngực, dài áo ạ.")
-    return "Dạ áo dài từ 70cm (size S) tới 75cm (size XL) nha anh, em gửi anh bảng size có đủ số đo vai, ngực, dài áo ạ."
+def measure_reply(text_lower: str, known_size: Optional[str] = None, goi: str = "anh") -> str:
+    """Khách hỏi dài áo / vai / ngực / thông số: trả lời đúng số đo khách hỏi theo bảng size (chỉ khi khách hỏi)."""
+    t = text_lower or ""
+    want = [k for k, pat in (("vai", r"\bvai\b"), ("ngực", r"ngực|nguc"), ("dài", r"dài|ngắn")) if re.search(pat, t)]
+    if not want and re.search(r"rộng (?:bao nhiêu|nhiêu|mấy)", t):
+        want = ["ngực"]  # "áo rộng bao nhiêu" (không nói vai) = ngang ngực
+    if not want or re.search(r"số đo áo|thông số|kích thước", t):
+        want = ["vai", "ngực", "dài"]
+    m = _SIZE_IN_Q_RE.search(t)
+    sz = (m.group(1).upper() if m else None) or asked_size(t) or known_size
+    sz = sz if sz in DAI_AO_CM else None
+
+    def so_do(size: str) -> str:
+        return ", ".join(f"{k} {tbl[size]}cm" for k, tbl in _SO_DO if k in want)
+
+    if sz:
+        return f"Dạ áo size {sz} {so_do(sz)} nha {goi}."
+    if len(want) == 1:
+        k = want[0]
+        tbl = dict(_SO_DO)[k]
+        ten = {"vai": "Vai áo", "ngực": "Ngực áo", "dài": "Áo dài"}[k]
+        return f"Dạ {ten[0].lower() + ten[1:]} từ {tbl['S']}cm (size S) tới {tbl['XL']}cm (size XL) nha {goi}."
+    return f"Dạ số đo áo bên em nha {goi}:\n" + "\n".join(f"Size {x}: {so_do(x)}" for x in ("S", "M", "L", "XL"))
 
 
 def combo_price_reply(n: int, tong_k: int, discount: bool = False) -> str:

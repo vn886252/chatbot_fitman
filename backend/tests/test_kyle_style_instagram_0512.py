@@ -3,7 +3,8 @@ Kyle 05/12 tối:
 - "khách bên instagram vào bot ko có chat": webhook nhận object "instagram", cùng bot trả lời qua Send API.
 - "bot báo giá có 3 áo và áo thứ 4 chỉ thêm 130k ... và xuống dòng nhìn cho chuyên nghiệp": bảng giá đủ bậc, mỗi bậc 1 dòng.
 - "đọc lại tin nhắn BMăng bên instagram đó là a tự nhắn tin cho khách e hãy học hỏi": tin đầu chỉ chào + xin cao nặng,
-  báo size kèm dài áo + "form rộng anh yên tâm", ảnh gửi lúc báo size, giá khi khách hỏi.
+  báo size 1 câu, ảnh gửi lúc báo size, giá khi khách hỏi.
+- Kyle 06/12: dài áo (vai, ngực) chỉ nói khi khách hỏi, theo bảng size, không dùng cột cân nặng của bảng.
 - "sao hôm nay có 3-4 đơn sao báo cáo 22h nó vẫn báo là 0 đơn": báo cáo đọc thêm số đơn Meta ghi nhận.
 """
 import asyncio
@@ -63,7 +64,7 @@ def test_bmang_chat_replayed_like_kyle():
     reply, imgs = turns["Tư vấn size cho mình"]
     assert imgs == [] and "chiều cao cân nặng" in reply and "150k" not in reply
     reply, imgs = turns["m82 nặng 95 ạ"]
-    assert "1m82 95kg" in reply and "áo XL" in reply and "dài 75cm" in reply and "form rộng" in reply
+    assert "1m82 95kg" in reply and "áo XL" in reply and "dài" not in reply  # dài áo chỉ nói khi khách hỏi (kyle 06/12)
     assert imgs == B_FIRST
     reply, imgs = turns["ngoài áo đấy còn mẫu áo nào nữa ko ạ, nếu có xin xem ạ"]
     assert "hơn 50 mẫu" in reply and len(imgs) >= 5
@@ -211,3 +212,32 @@ def test_daily_report_counts_meta_orders():
     assert "<b>3</b> đơn – <b>880.000đ</b>" in sent[1] and "205.000đ" in sent[1] and "68.333đ" in sent[1]
     assert "chưa ghi nhận đơn nào" not in sent[1]
     assert json.loads(req.await_args.args[2]["time_range"]) == {"since": "2026-12-05", "until": "2026-12-05"}
+
+
+# ---------------------------------------------------------------- số đo áo (kyle 06/12)
+# "cái chỗ chiều dài áo khách hỏi hả nói ... trả lời theo thông số của bảng size này đừng để ý tới cân nặng của bảng này"
+def test_measure_reply_follows_size_chart():
+    assert hr.measure_reply("áo l dài bao nhiêu") == "Dạ áo size L dài 74cm nha anh."
+    assert hr.measure_reply("vai rộng bao nhiêu", known_size="XL") == "Dạ áo size XL vai 56cm nha anh."
+    assert hr.measure_reply("size m ngực bao nhiêu") == "Dạ áo size M ngực 54cm nha anh."
+    assert hr.measure_reply("áo dài bao nhiêu vậy") == "Dạ áo dài từ 70cm (size S) tới 75cm (size XL) nha anh."
+    full = hr.measure_reply("cho mình xin thông số áo")
+    assert full.splitlines()[1:] == ["Size S: vai 51cm, ngực 52cm, dài 70cm", "Size M: vai 53cm, ngực 54cm, dài 72cm",
+                                     "Size L: vai 55cm, ngực 56cm, dài 74cm", "Size XL: vai 56cm, ngực 58cm, dài 75cm"]
+    assert "kg" not in full  # không dùng cột cân nặng của bảng size
+
+
+def test_measure_only_when_asked_in_chat():
+    chat = [("Đo áo [kyle 06/12]", ["Tư vấn size cho mình", "1m75 70kg", "áo dài bao nhiêu vậy shop",
+                                    "vai rộng nhiêu", "size L ngực bao nhiêu"])]
+    out = sim.simulate(False, chat)
+    turns = {t: ("\n".join(r), imgs) for t, r, imgs in out[0][1]}
+    reply, imgs = turns["1m75 70kg"]
+    assert "áo M" in reply and "cm" not in reply and imgs == B_FIRST
+    reply, imgs = turns["áo dài bao nhiêu vậy shop"]
+    assert "size M dài 72cm" in reply and "bang_size.jpg" not in " ".join(imgs) and reply.rstrip().endswith("?")
+    reply, _ = turns["vai rộng nhiêu"]
+    assert "size M vai 53cm" in reply
+    reply, _ = turns["size L ngực bao nhiêu"]
+    assert "size L ngực 56cm" in reply
+    assert not [k for k in sim.AI_TURNS if k[0] == 0 and k[1] >= 2]  # code trả lời, không hỏi GPT

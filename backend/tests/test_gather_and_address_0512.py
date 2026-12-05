@@ -66,7 +66,7 @@ def test_ad_customer_gets_basketball_and_new_model_photos(chats):
     reply, imgs = _turn(chats, FAST, "Tư vấn size cho mình")
     assert imgs == [] and "chiều cao cân nặng" in reply and "150k" not in reply
     reply, imgs = _turn(chats, FAST, "Mình 175 năng 70kg ạh")
-    assert imgs == B_FIRST and "dài 72cm" in reply
+    assert imgs == B_FIRST and "áo M" in reply and "dài" not in reply  # dài áo chỉ nói khi khách hỏi (kyle 06/12)
     reply, imgs = _turn(chats, SLOW, "Giá bao nhiêu?")
     assert imgs == [] and "3 áo: 400k freeship" in reply and "cao nặng" in reply
     reply, imgs = _turn(chats, SLOW, "170 65")
