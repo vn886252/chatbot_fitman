@@ -50,6 +50,11 @@ class Settings(BaseSettings):
     # chừng này giây rồi trả lời 1 lần cho cả cụm (kyle 05/12). Lúc bot đang xin sđt / địa chỉ thì chờ lâu hơn. 0 = tắt
     MESSAGE_GATHER_SECONDS: float = Field(default=6.0)
     MESSAGE_GATHER_ADDRESS_SECONDS: float = Field(default=10.0)
+    # Khách bấm quảng cáo (sự kiện referral, chưa nhắn gì): bot tự gửi lời chào + ảnh. TẮT vì mẫu tin nhắn quảng cáo
+    # của Meta đã chào + hỏi cao nặng rồi (chat thật 05/12 khách Hùng Âu: bot chào 2 lần, gửi 8 ảnh chồng lên Meta)
+    AD_GREETING_ON_REFERRAL: bool = Field(default=False)
+    # Không gửi lại cùng 1 ảnh / cùng 1 câu / câu hỏi cao nặng cho 1 khách trong chừng này giây (0 = tắt)
+    OUTGOING_DEDUPE_SECONDS: float = Field(default=30.0)
     # Tự xử lý BÌNH LUẬN trên bài/quảng cáo (cần webhook "feed" + quyền pages_read_user_content, pages_manage_engagement)
     COMMENT_AUTO_REPLY: bool = Field(default=False)  # TẮT mặc định: bật bằng biến môi trường trên Render khi token trang đủ quyền
     COMMENT_PUBLIC_REPLY: bool = Field(default=True)       # trả lời ngắn công khai dưới bình luận

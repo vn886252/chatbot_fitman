@@ -18,6 +18,7 @@ os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="fitman_sim_"))
 os.environ["HUMAN_TYPING_DELAY"] = "0"  # giả lập: không chờ "đang soạn tin..."
 os.environ["MESSAGE_GATHER_SECONDS"] = "0"  # không chờ gom tin (test gom tin tự đặt)
 os.environ["MESSAGE_GATHER_ADDRESS_SECONDS"] = "0"
+os.environ["OUTGOING_DEDUPE_SECONDS"] = "0"  # các lượt giả lập chạy cùng 1 giây
 # Giả lập không được nhắn thật cho khách / chủ shop (chỉ giữ OPENAI_API_KEY để chạy --real)
 for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB_ADS_ACCESS_TOKEN", "FB_AD_ACCOUNT_ID"):
     os.environ[_k] = ""
@@ -153,6 +154,11 @@ REAL_CHATS_0512 = [
     ("05/12 bấm 2 nút liền, không muốn bị mời thêm", [
         "Tư vấn size cho mình ⏎ Giá bao nhiêu?", "170 65", "trắng", "Đừng up-sale a nữa :))", "0934567890",
         "15 Lê Lợi, P Bến Thành, Q1, HCM"]),
+    # Khách Hùng Âu 16:11: Facebook gửi 2 sự kiện quảng cáo ([QC]), khách bấm 2 nút + gửi 1 ảnh trong 5 giây.
+    # Bot cũ: chào 2 lần, 12 ảnh, hỏi cao nặng 5 lần. Phải trả lời 1 lần.
+    ("05/12 Hùng Âu: 2 lần quảng cáo, 2 nút, 1 ảnh", [
+        "[META] Khách đã trả lời một quảng cáo.",
+        "[QC] ⏎ Tư vấn size cho mình ⏎ [QC] ⏎ Giá bao nhiêu ⏎ [ẢNH]", "1m75 72kg", "đen"]),
 ]
 
 # Khách nói chuyện tự nhiên như khách thật từ quảng cáo (không theo kịch bản đẹp)
@@ -242,9 +248,17 @@ def simulate(real: bool = False, scenarios=None):
             events = [event]
             if "⏎" in text:
                 # Khách gửi liền mấy tin: chạy đúng đường gom tin của webhook (chờ rất ngắn thay cho 6-10 giây)
-                events = [{"sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
-                           "message": {"mid": f"{psid}_{n}_{k}", "text": part.strip()}}
-                          for k, part in enumerate(text.split("⏎"))]
+                events = []
+                for k, part in enumerate(text.split("⏎")):
+                    part = part.strip()
+                    base = {"sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n}
+                    if part == "[QC]":  # Facebook báo khách bấm quảng cáo (sự kiện referral, chưa có tin)
+                        events.append(dict(base, referral={"source": "ADS", "type": "OPEN_THREAD", "ad_id": "120999000111"}))
+                    elif part == "[ẢNH]":
+                        events.append(dict(base, message={"mid": f"{psid}_{n}_{k}", "attachments": [
+                            {"type": "image", "payload": {"url": "https://example.com/khach_gui.jpg"}}]}))
+                    else:
+                        events.append(dict(base, message={"mid": f"{psid}_{n}_{k}", "text": part}))
             payload = {"object": "page", "entry": [{"id": "1", "time": 1, "messaging": events}]}
             patches = [
                 patch("app.routers.webhook.send_text_message", new_callable=AsyncMock),
@@ -254,6 +268,8 @@ def simulate(real: bool = False, scenarios=None):
                 patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock, return_value=True),
                 patch("app.routers.webhook.send_sender_action", new_callable=AsyncMock),
                 patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock),
+                patch("app.routers.webhook.label_customer", new_callable=AsyncMock),
+                patch("app.services.telegram_service.send_ad_referral_alert", new_callable=AsyncMock),
             ]
             if "⏎" in text:
                 from app.config import settings as _st

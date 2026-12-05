@@ -166,7 +166,10 @@ async def test_webhook_ad_referral_triggers_greeting_and_images():
     async def _img(sid, url, *a, **k):
         order.append(("img", url))
 
-    with patch("app.routers.webhook.send_text_message", new_callable=AsyncMock, side_effect=_text) as mock_send_text, \
+    from app.config import settings
+    # Lời chào riêng của bot khi khách bấm quảng cáo giờ TẮT mặc định (mẫu tin nhắn của Meta đã chào); test phần bật
+    with patch.object(settings, "AD_GREETING_ON_REFERRAL", True), \
+         patch("app.routers.webhook.send_text_message", new_callable=AsyncMock, side_effect=_text) as mock_send_text, \
          patch("app.routers.webhook.send_image_message", new_callable=AsyncMock, side_effect=_img) as mock_send_img, \
          patch("app.services.telegram_service.send_ad_referral_alert", new_callable=AsyncMock) as mock_ad_alert:
 

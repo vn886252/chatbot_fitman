@@ -60,6 +60,7 @@ DUPLICATE_TEXT_WINDOW = 90.0
 # 5. Gom tin: khách nhắn nhiều tin liền nhau thì chờ khách ngừng nhắn rồi trả lời 1 lần (kyle 05/12: khách gửi
 #    địa chỉ từng chút, bot trả lời lia lịa từng tin)
 _pending_texts: dict[str, list] = defaultdict(list)
+_pending_images: dict[str, list] = defaultdict(list)
 _pending_seq: dict[str, int] = defaultdict(int)
 _ADDR_ASK_RE = re.compile(r"sđt|số điện thoại|địa chỉ|phường|quận|tỉnh")
 
@@ -95,19 +96,34 @@ def merge_gathered(parts: list) -> str:
     return "\n".join(out)
 
 
-async def gather_text(sender_id: str, text: str) -> Optional[str]:
-    """Chờ khách nhắn xong. Trả cả cụm tin để trả lời 1 lần, hoặc None nếu tin mới hơn sẽ trả lời thay."""
-    window = _gather_window(sender_id, text)
-    if window <= 0:
-        return text
-    _pending_texts[sender_id].append(text)
+def _queue_message(sender_id: str, text: Optional[str], images: list) -> int:
+    if text:
+        _pending_texts[sender_id].append(text)
+    if images:
+        _pending_images[sender_id].extend(images)
     _pending_seq[sender_id] += 1
-    mine = _pending_seq[sender_id]
+    return _pending_seq[sender_id]
+
+
+async def gather_message(sender_id: str, text: Optional[str], images: list) -> Optional[tuple]:
+    """Chờ khách nhắn xong (tin chữ + ảnh). Trả (cả cụm chữ, các ảnh) để trả lời 1 lần,
+    hoặc None nếu tin mới hơn sẽ trả lời thay (chat thật 05/12: bấm 2 nút + gửi 1 ảnh trong 5 giây)."""
+    window = _gather_window(sender_id, text or "")
+    if window <= 0:
+        return text or "", list(images or [])
+    mine = _queue_message(sender_id, text, images)
     await asyncio.sleep(window)
     if _pending_seq[sender_id] != mine:
         return None
     parts = _pending_texts.pop(sender_id, [])
-    return merge_gathered(parts) or text
+    imgs = _pending_images.pop(sender_id, [])
+    return merge_gathered(parts), imgs
+
+
+async def gather_text(sender_id: str, text: str) -> Optional[str]:
+    """Như gather_message, chỉ tin chữ."""
+    res = await gather_message(sender_id, text, [])
+    return None if res is None else (res[0] or text)
 
 
 def is_duplicate_text(sender_id: str, text: str) -> bool:
@@ -193,6 +209,63 @@ async def _check_unknown_echo_later(customer_id: str, human_text: str, mid: str 
     await _human_took_over(customer_id, human_text)
 
 
+# 6. Không gửi lặp cho khách khi 2 lượt trả lời chạy chồng nhau (chat thật 05/12 khách Hùng Âu: 12 ảnh, hỏi cao nặng
+#    5 lần trong 35 giây): cùng 1 ảnh, cùng 1 câu, hay câu hỏi cao nặng vừa gửi trong OUTGOING_DEDUPE_SECONDS thì bỏ
+_sent_log: dict[str, list] = defaultdict(list)
+_MEASURE_Q_RE = re.compile(r"cao nặng|chiều cao|cân nặng|nặng (?:nhiêu|bao nhiêu)")
+
+
+def _norm_out(text: str) -> str:
+    return re.sub(r"\W+", " ", (text or "").lower()).strip()
+
+
+def _recently_sent(sender_id: str, kind: str, key: str) -> bool:
+    window = float(settings.OUTGOING_DEDUPE_SECONDS or 0)
+    if window <= 0:
+        return False
+    now = time.time()
+    log = [x for x in _sent_log.get(sender_id, []) if now - x[2] < window]
+    _sent_log[sender_id] = log
+    return any(k == kind and v == key for k, v, t in log)
+
+
+def _note_sent(sender_id: str, kind: str, key: str) -> None:
+    _sent_log[sender_id].append((kind, key, time.time()))
+
+
+def _is_measure_question(text: str) -> bool:
+    low = (text or "").lower()
+    return "?" in low and bool(_MEASURE_Q_RE.search(low)) and len(low) < 120
+
+
+async def send_text_once(sender_id: str, text: str) -> bool:
+    """Gửi 1 tin chữ, bỏ qua nếu vừa gửi y hệt (2 lượt chạy chồng nhau) hoặc vừa hỏi cao nặng xong."""
+    key = _norm_out(text)
+    if not key:
+        return False
+    if _recently_sent(sender_id, "text", key):
+        logger.info(f"[Dedupe] Bỏ tin lặp cho {sender_id}: '{text[:50]}'")
+        return False
+    if _is_measure_question(text) and _recently_sent(sender_id, "measure_q", "1"):
+        logger.info(f"[Dedupe] Vừa hỏi cao nặng {sender_id}, bỏ: '{text[:50]}'")
+        return False
+    _note_sent(sender_id, "text", key)
+    if _is_measure_question(text):
+        _note_sent(sender_id, "measure_q", "1")
+    await send_text_message(sender_id, text)
+    return True
+
+
+async def send_image_once(sender_id: str, url: str) -> bool:
+    """Gửi 1 ảnh, bỏ qua nếu ảnh này vừa gửi cho khách mấy giây trước."""
+    if _recently_sent(sender_id, "image", str(url)):
+        logger.info(f"[Dedupe] Ảnh {str(url).rsplit('/', 1)[-1]} vừa gửi cho {sender_id}, bỏ.")
+        return False
+    _note_sent(sender_id, "image", str(url))
+    await send_image_message(sender_id, url, notification_type="SILENT_PUSH")
+    return True
+
+
 async def send_ad_greeting(sender_id: str, campaign: dict) -> None:
     """Khách vừa bấm quảng cáo (chưa nhắn gì): câu giới thiệu mẫu quảng cáo, ảnh mẫu, rồi câu hỏi."""
     from app.services.customer_service import save_customer_profile
@@ -206,16 +279,17 @@ async def send_ad_greeting(sender_id: str, campaign: dict) -> None:
         images += _collages
         if head and "mẫu mới" not in greeting:
             head = f"{head} Em gửi thêm anh mấy mẫu mới bên em, lấy 2 món là 300k freeship nha."
+    if greeting:
+        # ghi lịch sử trước khi gửi: sự kiện quảng cáo tới lần 2 trong lúc đang gửi thì không chào lại
+        _conversation_history[sender_id].append({"role": "assistant", "content": greeting})
     if head:
-        await send_text_message(sender_id, head)
+        await send_text_once(sender_id, head)
     for img in images:
-        await send_image_message(sender_id, img, notification_type="SILENT_PUSH")
+        await send_image_once(sender_id, img)
     if tail:
-        await send_text_message(sender_id, tail)
+        await send_text_once(sender_id, tail)
     if images:
         save_customer_profile(sender_id, has_sent_product_photos=True, anh_gan_nhat=list(images))
-    if greeting:
-        _conversation_history[sender_id].append({"role": "assistant", "content": greeting})
 
 
 
@@ -247,12 +321,12 @@ async def send_welcome(sender_id: str, user_text: str = "") -> None:
     from app.services.customer_service import save_customer_profile
     from app.services.new_models_service import get_new_models
     welcome = settings.WELCOME_TEXT
-    await send_text_message(sender_id, welcome)
+    await send_text_once(sender_id, welcome)
     images = [m.get("image_url") for m in get_new_models()[:2] if m.get("image_url")]
     if not images:
         images = ["/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"]
     for img in images:
-        await send_image_message(sender_id, img, notification_type="SILENT_PUSH")
+        await send_image_once(sender_id, img)
     save_customer_profile(sender_id, has_sent_product_photos=True)
     _conversation_history[sender_id].append({"role": "user", "content": user_text or "Bắt đầu"})
     _conversation_history[sender_id].append({"role": "assistant", "content": f"{welcome}\n[Đã gửi 2 ảnh mẫu mới]"})
@@ -281,7 +355,7 @@ async def send_like_human(sender_id: str, text: str, started: float = 0.0) -> No
             paused, _ = is_bot_paused(sender_id)
             if paused:
                 return
-        await send_text_message(sender_id, bubble)
+        await send_text_once(sender_id, bubble)
 
 
 def _customer_profile(sender_id: str) -> dict:
@@ -374,6 +448,55 @@ async def _handle_comment(page_id: str, value: dict) -> None:
         logger.error(f"[Comment] lỗi xử lý bình luận: {e}", exc_info=True)
 
 
+# Tin kèm ảnh nói về chính ảnh đó ("áo này", "mẫu này", "cái trong hình")
+_PHOTO_REF_RE = re.compile(r"(?:áo|mẫu|cái|bộ|quần|hình|ảnh|màu)\s+(?:này|nay|đó|trong (?:hình|ảnh))|(?:^|\s)này(?:\s|$|\?)")
+
+# 7. Facebook có lúc gửi sự kiện quảng cáo 2 lần liền cho 1 khách (chat thật 05/12): chỉ xử lý 1 lần
+_recent_referral: dict[str, float] = {}
+REFERRAL_DEDUPE_SECONDS = 120.0
+
+
+async def _ad_referral_extras(sender_id: str, campaign: dict) -> None:
+    """Phần chậm khi khách vào từ quảng cáo: tra tên quảng cáo / nhóm, gắn nhãn chat, báo Telegram."""
+    from app.services.customer_service import save_customer_profile
+    from app.services.telegram_service import send_ad_referral_alert
+    from app.services.ad_service import refine_campaign_by_names
+    try:
+        ad_info = await resolve_ad_names(campaign)
+        refined = refine_campaign_by_names(campaign, ad_info)
+        if refined is not campaign and refined.get("model_codes") != campaign.get("model_codes"):
+            save_customer_profile(sender_id, ad_models=refined.get("model_codes", []),
+                                  ad_campaign_name=refined.get("name", ""))
+        campaign = refined
+        logger.info(f"[Ad Referral] Customer {sender_id} entered via ad: "
+                    f"{campaign.get('name')} (ref={campaign.get('ad_ref')}, ad_id={campaign.get('ad_id')})")
+        if ad_info.get("ad_name") or ad_info.get("adset_name"):
+            save_customer_profile(sender_id, ad_name=ad_info.get("ad_name", ""),
+                                  adset_name=ad_info.get("adset_name", ""),
+                                  meta_campaign_name=ad_info.get("campaign_name", ""))
+        label = build_ad_label(ad_info.get("ad_name", ""), ad_info.get("adset_name", ""),
+                               fallback=campaign.get("ad_title") or campaign.get("name") or "")
+        if label:
+            await label_customer(sender_id, label)
+        customer_name = await get_customer_name(sender_id)
+        await send_ad_referral_alert(
+            customer_id=sender_id,
+            customer_name=customer_name,
+            campaign_name=campaign.get("name", "Quảng cáo Fitman"),
+            ad_id=campaign.get("ad_id", ""),
+            ad_ref=campaign.get("ad_ref", ""),
+            model_codes=campaign.get("model_codes", []),
+            ad_title=campaign.get("ad_title", ""),
+            photo_url=campaign.get("photo_url"),
+            post_id=campaign.get("post_id", ""),
+            ad_name=ad_info.get("ad_name", ""),
+            adset_name=ad_info.get("adset_name", ""),
+            meta_campaign_name=ad_info.get("campaign_name", ""),
+        )
+    except Exception as ex:
+        logger.warning(f"Error handling ad referral extras for {sender_id}: {ex}")
+
+
 async def process_webhook_data(data: dict) -> None:
     """Xử lý các tin nhắn trong 1 lần Facebook gọi webhook (tin của cùng 1 khách chạy lần lượt theo khóa từng khách)."""
     if data.get("object") == "page":
@@ -382,8 +505,9 @@ async def process_webhook_data(data: dict) -> None:
         for _entry in data.get("entry", []) or []:
             for _ev in _entry.get("messaging", []) or []:
                 _msg = _ev.get("message") or {}
-                if _msg.get("text") and not _msg.get("is_echo") and not _msg.get("attachments"):
+                if (_msg.get("text") or _msg.get("attachments")) and not _msg.get("is_echo"):
                     _last_text_event[(_ev.get("sender") or {}).get("id")] = id(_ev)
+        _deferred_ads: list = []
         for entry in data.get("entry", []):
             # Bình luận mới trên bài / quảng cáo (webhook field "feed")
             # Chạy riêng từng bình luận (có chờ 20-60s cho giống người) để không làm chậm tin nhắn Messenger
@@ -504,21 +628,15 @@ async def process_webhook_data(data: dict) -> None:
                     _mark_first_contact(sender_id)
                     from app.services.ad_service import resolve_ad_campaign
                     from app.services.customer_service import save_customer_profile
-                    from app.services.telegram_service import send_ad_referral_alert
                     from datetime import datetime
 
                     campaign = resolve_ad_campaign(referral)
-                    ad_info: dict = {}
                     if campaign:
-                        # Tên thật của quảng cáo / nhóm / chiến dịch (cần FB_ADS_ACCESS_TOKEN): quảng cáo chưa cấu hình
-                        # thì nhận ra theo tên ("bong rỗ 22-40m" -> áo bóng rổ), gắn nhãn vào cuộc chat
-                        from app.services.ad_service import refine_campaign_by_names
-                        ad_info = await resolve_ad_names(campaign)
-                        campaign = refine_campaign_by_names(campaign, ad_info)
-                        logger.info(
-                            f"[Ad Referral] Customer {sender_id} entered via ad: "
-                            f"{campaign.get('name')} (ref={campaign.get('ad_ref')}, ad_id={campaign.get('ad_id')})"
-                        )
+                        # Ghi ngay mẫu quảng cáo khách bấm (câu trả lời dựa vào đây); phần chậm (tra tên quảng cáo,
+                        # gắn nhãn, báo Telegram) làm sau để không làm trễ tin của khách (chat thật 05/12 khách Hùng Âu:
+                        # tin có kèm quảng cáo bị trễ, bot trả lời tách 2 lần)
+                        _dup_ref = time.time() - _recent_referral.get(sender_id, 0.0) < REFERRAL_DEDUPE_SECONDS
+                        _recent_referral[sender_id] = time.time()
                         save_customer_profile(
                             sender_id,
                             source="facebook_ads",
@@ -532,43 +650,19 @@ async def process_webhook_data(data: dict) -> None:
                             ad_photo_url=campaign.get("photo_url", ""),
                             first_ad_click_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                         )
+                        has_content = bool(message.get("text") or message.get("attachments"))
+                        if not _dup_ref:
+                            if has_content:
+                                _deferred_ads.append((sender_id, campaign))
+                            else:
+                                await _ad_referral_extras(sender_id, campaign)
 
-                        if ad_info.get("ad_name") or ad_info.get("adset_name"):
-                            save_customer_profile(sender_id, ad_name=ad_info.get("ad_name", ""),
-                                                  adset_name=ad_info.get("adset_name", ""),
-                                                  meta_campaign_name=ad_info.get("campaign_name", ""))
-                        label = build_ad_label(ad_info.get("ad_name", ""), ad_info.get("adset_name", ""),
-                                               fallback=campaign.get("ad_title") or campaign.get("name") or "")
-                        if label:
-                            await label_customer(sender_id, label)
-
-                        # Gửi thông báo đến Telegram cho chủ shop
-                        try:
-                            customer_name = await get_customer_name(sender_id)
-                            await send_ad_referral_alert(
-                                customer_id=sender_id,
-                                customer_name=customer_name,
-                                campaign_name=campaign.get("name", "Quảng cáo Fitman"),
-                                ad_id=campaign.get("ad_id", ""),
-                                ad_ref=campaign.get("ad_ref", ""),
-                                model_codes=campaign.get("model_codes", []),
-                                ad_title=campaign.get("ad_title", ""),
-                                photo_url=campaign.get("photo_url"),
-                                post_id=campaign.get("post_id", ""),
-                                ad_name=ad_info.get("ad_name", ""),
-                                adset_name=ad_info.get("adset_name", ""),
-                                meta_campaign_name=ad_info.get("campaign_name", ""),
-                            )
-                        except Exception as alert_ex:
-                            logger.warning(f"Error sending ad referral alert: {alert_ex}")
-
-                        # Khách vừa bấm quảng cáo mà chưa nhắn gì: chào + ảnh mẫu quảng cáo.
-                        # Khách nhắn kèm câu hỏi ("Áo có size nào?", "Giá bao nhiêu?") hoặc gửi ảnh thì để phần dưới
-                        # trả lời đúng câu đó (bot đã biết khách hỏi mẫu quảng cáo nào). Trước đây chữ "hi" nằm trong
-                        # "freeship" làm bot chỉ chào mà không trả lời câu hỏi.
-                        if not message.get("text") and not message.get("attachments"):
+                        # Khách vừa bấm quảng cáo mà chưa nhắn gì: mẫu tin nhắn quảng cáo của Meta đã chào rồi,
+                        # bot chỉ chào khi bật AD_GREETING_ON_REFERRAL (và chỉ 1 lần dù sự kiện tới 2 lần)
+                        if not has_content:
                             paused, _ = is_bot_paused(sender_id)
-                            if not paused and not _conversation_history.get(sender_id):
+                            if settings.AD_GREETING_ON_REFERRAL and not _dup_ref and not paused \
+                                    and not _conversation_history.get(sender_id):
                                 await send_ad_greeting(sender_id, campaign)
                             continue
 
@@ -598,16 +692,17 @@ async def process_webhook_data(data: dict) -> None:
                 if sender_id and (user_text or has_image):
                     record_last_customer(sender_id)
                     _mark_first_contact(sender_id)
-                    if user_text and not has_image:
-                        if _last_text_event.get(sender_id) not in (None, id(event)) and _gather_window(sender_id, user_text) > 0:
-                            _pending_texts[sender_id].append(user_text)
-                            _pending_seq[sender_id] += 1
-                            continue
-                        gathered = await gather_text(sender_id, user_text)
-                        if gathered is None:
-                            logger.info(f"[Gather] {sender_id} nhắn tiếp, gộp '{user_text[:40]}' vào tin sau.")
-                            continue
-                        user_text = gathered
+                    if _last_text_event.get(sender_id) not in (None, id(event)) and _gather_window(sender_id, user_text or "") > 0:
+                        _queue_message(sender_id, user_text, image_urls)
+                        continue
+                    gathered = await gather_message(sender_id, user_text, image_urls)
+                    if gathered is None:
+                        logger.info(f"[Gather] {sender_id} nhắn tiếp, gộp '{(user_text or '[ảnh]')[:40]}' vào tin sau.")
+                        continue
+                    user_text, image_urls = gathered
+                    has_image = bool(image_urls)
+                    if not user_text and not has_image:
+                        continue
                     user_lock = _user_locks[sender_id]
                     async with user_lock:
                         try:
@@ -641,17 +736,23 @@ async def process_webhook_data(data: dict) -> None:
                                     image_url=image_urls[0] if image_urls else None
                                 )
 
-                                # Phản hồi nhẹ nhàng giữ chân khách trên Facebook Messenger
-                                prof = _customer_profile(sender_id)
-                                image_reply = hr.apply_xung_ho(
-                                    hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao"))),
-                                    prof.get("xung_ho"))
+                                # Câu hỏi về chính ảnh vừa gửi ("áo này còn size L không"): chủ shop xem ảnh rồi trả lời
+                                _about_photo = bool(user_text and _PHOTO_REF_RE.search(user_text.lower()))
+                                if not user_text or _about_photo:
+                                    # Phản hồi nhẹ nhàng giữ chân khách trên Facebook Messenger
+                                    prof = _customer_profile(sender_id)
+                                    image_reply = hr.apply_xung_ho(
+                                        hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao"))),
+                                        prof.get("xung_ho"))
 
-                                await send_like_human(sender_id, image_reply)
-                                history_entry = f"[Khách gửi ảnh mẫu]{f': {user_text}' if user_text else ''}"
-                                _conversation_history[sender_id].append({"role": "user", "content": history_entry})
-                                _conversation_history[sender_id].append({"role": "assistant", "content": image_reply})
-                                continue
+                                    await send_like_human(sender_id, image_reply)
+                                    _conversation_history[sender_id].append(
+                                        {"role": "user", "content": f"[Khách gửi ảnh mẫu]{f': {user_text}' if user_text else ''}"})
+                                    _conversation_history[sender_id].append({"role": "assistant", "content": image_reply})
+                                    continue
+                                # Khách gửi ảnh kèm câu hỏi trong cùng lúc: chủ shop xem ảnh qua Telegram,
+                                # bot trả lời câu hỏi 1 lần, không gửi thêm câu "em nhận được ảnh" (chat thật 05/12)
+                                _conversation_history[sender_id].append({"role": "user", "content": "[Khách gửi ảnh mẫu]"})
 
                             # Kiểm tra nếu khách hàng yêu cầu gặp người thật / nhân viên
                             wants_human = check_human_request_intent(user_text)
@@ -766,7 +867,7 @@ async def process_webhook_data(data: dict) -> None:
                                 if paused_during_img:
                                     logger.info(f"[Handover] Admin intervened. Suppressing image send for {sender_id}!")
                                     break
-                                await send_image_message(sender_id, img, notification_type="SILENT_PUSH")
+                                await send_image_once(sender_id, img)
 
                             if any(not str(img).endswith("bang_size.jpg") for img in suggested_images):
                                 from app.services.customer_service import save_customer_profile
@@ -788,5 +889,9 @@ async def process_webhook_data(data: dict) -> None:
                                 )
                             else:
                                 logger.warning(f"[Webhook] Suppressed repeated exception error message for {sender_id}.")
+
+        # Phần chậm của sự kiện quảng cáo (tra tên, gắn nhãn, báo Telegram) làm sau khi đã trả lời khách
+        for _sid, _camp in _deferred_ads:
+            await _ad_referral_extras(_sid, _camp)
 
         _persist_history()

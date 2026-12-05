@@ -17,6 +17,7 @@ for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB
 os.environ["HUMAN_TYPING_DELAY"] = "0"
 os.environ["MESSAGE_GATHER_SECONDS"] = "0"  # không chờ gom tin (test gom tin tự đặt)
 os.environ["MESSAGE_GATHER_ADDRESS_SECONDS"] = "0"
+os.environ["OUTGOING_DEDUPE_SECONDS"] = "0"  # các lượt giả lập chạy cùng 1 giây
 
 # Chép các file cấu hình mẫu (mẫu mới, chiến dịch ads) để test có dữ liệu giống thật
 _BUNDLED = Path(__file__).resolve().parent.parent / "app" / "data"
