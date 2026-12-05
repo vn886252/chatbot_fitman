@@ -1030,13 +1030,15 @@ def measure_reply(text_lower: str, known_size: Optional[str] = None, goi: str = 
     def so_do(size: str) -> str:
         return ", ".join(f"{k} {tbl[size]}cm" for k, tbl in _SO_DO if k in want)
 
+    # "có bị ngắn không": thêm câu yên tâm như kyle nhắn ("bên e làm form bự a yên tâm nha")
+    yen_tam = f", bên em làm form rộng {goi} yên tâm nha" if re.search(r"ngắn|cộc|coc", t) else ""
     if sz:
-        return f"Dạ áo size {sz} {so_do(sz)} nha {goi}."
+        return f"Dạ áo size {sz} {so_do(sz)}{yen_tam or ' nha ' + goi}."
     if len(want) == 1:
         k = want[0]
         tbl = dict(_SO_DO)[k]
         ten = {"vai": "Vai áo", "ngực": "Ngực áo", "dài": "Áo dài"}[k]
-        return f"Dạ {ten[0].lower() + ten[1:]} từ {tbl['S']}cm (size S) tới {tbl['XL']}cm (size XL) nha {goi}."
+        return f"Dạ {ten[0].lower() + ten[1:]} từ {tbl['S']}cm (size S) tới {tbl['XL']}cm (size XL){yen_tam or ' nha ' + goi}."
     return f"Dạ số đo áo bên em nha {goi}:\n" + "\n".join(f"Size {x}: {so_do(x)}" for x in ("S", "M", "L", "XL"))
 
 

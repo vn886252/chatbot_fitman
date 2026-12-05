@@ -225,6 +225,8 @@ def test_measure_reply_follows_size_chart():
     assert full.splitlines()[1:] == ["Size S: vai 51cm, ngực 52cm, dài 70cm", "Size M: vai 53cm, ngực 54cm, dài 72cm",
                                      "Size L: vai 55cm, ngực 56cm, dài 74cm", "Size XL: vai 56cm, ngực 58cm, dài 75cm"]
     assert "kg" not in full  # không dùng cột cân nặng của bảng size
+    assert hr.measure_reply("áo này mặc có bị ngắn không shop", known_size="M") == \
+        "Dạ áo size M dài 72cm, bên em làm form rộng anh yên tâm nha."
 
 
 def test_measure_only_when_asked_in_chat():
