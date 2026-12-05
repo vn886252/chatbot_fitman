@@ -46,6 +46,17 @@ class Settings(BaseSettings):
     ))
     # Bot nhắn như người thật: hiện "đang soạn tin..." và chờ chút trước mỗi tin (giây, 0 = tắt)
     HUMAN_TYPING_DELAY: float = Field(default=1.0)
+    # Tự xử lý BÌNH LUẬN trên bài/quảng cáo (cần webhook "feed" + quyền pages_read_user_content, pages_manage_engagement)
+    COMMENT_AUTO_REPLY: bool = Field(default=False)  # TẮT mặc định: bật bằng biến môi trường trên Render khi token trang đủ quyền
+    COMMENT_PUBLIC_REPLY: bool = Field(default=True)       # trả lời ngắn công khai dưới bình luận
+    COMMENT_HIDE_PHONE: bool = Field(default=True)          # ẩn bình luận có SĐT (đối thủ không lấy được số)
+    COMMENT_REPLY_DELAY_MIN: float = Field(default=20.0)    # chờ ngẫu nhiên trước khi trả lời (giây) cho giống người
+    COMMENT_REPLY_DELAY_MAX: float = Field(default=60.0)
+    COMMENT_PRIVATE_REPLY: str = Field(default=(
+        "Dạ chào anh, shop FITMAN gửi anh bảng giá ạ 👕\n"
+        "1 áo 150k + 30k ship | 2 áo 300k freeship | 3 áo 400k freeship\n"
+        "Anh cho shop xin chiều cao, cân nặng để tư vấn size chuẩn nha?"
+    ))
     BANK_BIN: str = Field(default="TCB")
     BANK_ACCOUNT_NO: str = Field(default="3386111168")
     BANK_ACCOUNT_NAME: str = Field(default="HO KINH DOANH CUA HANG FITMAN")

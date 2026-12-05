@@ -56,3 +56,47 @@ python bot_automation.py
 * Gửi 1 tấm ảnh sản phẩm (có thể kèm mô tả như *"Làm video phong cách sang trọng, hiện đại"*).
 * Bot sẽ gửi lại kịch bản 3 phân cảnh tiếng Việt.
 * Bạn bấm nút **"✅ Duyệt & Tạo Video Ngay"** $\rightarrow$ Hệ thống tự động kích hoạt ComfyUI render và gửi file video MP4 về lại cho bạn.
+
+---
+
+## 📰 Agent viết bài + đăng fanpage (`fanpage_agent.py`)
+
+Đã gắn sẵn vào `bot_automation.py`, chạy bot như cũ là có thêm lệnh:
+
+| Lệnh | Việc làm |
+|---|---|
+| `/baiviet` | Tự chọn mẫu lâu chưa đăng, AI viết bài, Qwen tạo ảnh người mẫu mặc áo, gửi bản nháp |
+| `/baiviet B1` | Bài cho mẫu B1 (mã như web: B1, R3, CBUM_12, W2, Q4...) |
+| `/baiviet B1 sale cuối tuần` | Thêm ý tưởng cho AI |
+| `/tudong 9:00 20:00` | Mỗi ngày 9h, 20h gửi bài nháp để duyệt |
+| `/tudong dang 9:00` | Mỗi ngày 9h TỰ ĐĂNG luôn, không cần duyệt |
+| `/tudong tat` | Tắt hẹn giờ |
+| `/lichsu` | 5 bài đã đăng gần nhất |
+
+Bản nháp có nút: **✅ Đăng lên fanpage**, **🖼 Ảnh khác**, **✍️ Viết lại**, **❌ Bỏ**.
+Nếu ComfyUI chưa bật, agent dùng ảnh sản phẩm gốc và ghi rõ trên bản nháp.
+
+Cần điền trong `marketing/.env`: `FB_PAGE_ID`, `FB_PAGE_ACCESS_TOKEN` (quyền `pages_manage_posts`), `OPENAI_API_KEY` hoặc `GEMINI_API_KEY`.
+Máy phải bật (bot + ComfyUI) đúng giờ hẹn thì mới đăng tự động.
+
+Test: `cd marketing && python -m pytest tests -q`
+
+---
+
+## 📈 Bot quảng cáo Facebook (`ads_agent.py`)
+
+Gắn sẵn vào `bot_automation.py`. Mọi thay đổi đều phải bấm **✅ Đồng ý** mới gửi lên Meta.
+
+| Lệnh | Việc làm |
+|---|---|
+| `/qc` | Báo cáo hôm nay theo nhóm quảng cáo, kèm cảnh báo và nút Tắt/Bật/−20%/+20% |
+| `/qc homqua`, `/qc 7ngay`, `/qc 30ngay` | Đổi kỳ báo cáo |
+| `/qc_mau 7ngay` | Báo cáo từng quảng cáo (so sánh hình/video) |
+| `/qc_chiendich` | Báo cáo theo chiến dịch |
+| `/tat 2`, `/bat 2` | Tắt/bật số 2 trong báo cáo gần nhất |
+| `/ngansach 2 150k` | Đổi ngân sách ngày (tự sửa ngân sách chiến dịch nếu nhóm dùng ngân sách chiến dịch) |
+| `/qc_tudong 21:30` | Báo cáo + cảnh báo mỗi ngày lúc 21:30 (`/qc_tudong tat` để tắt) |
+| `/qc_lichsu` | 10 lần chỉnh gần nhất |
+
+Cảnh báo dựa trên mốc hoà vốn `ADS_BREAKEVEN_COST_PER_ORDER` (mặc định 165k/đơn) và `ADS_MAX_COST_PER_CHAT` (30k/tin nhắn).
+Cần `FB_AD_ACCOUNT_ID` + `FB_ADS_ACCESS_TOKEN` (quyền `ads_read`, `ads_management`).
