@@ -126,10 +126,13 @@ async def _human_took_over(customer_id: str, human_text: str) -> None:
         )
 
 
-async def _check_unknown_echo_later(customer_id: str, human_text: str) -> None:
+async def _check_unknown_echo_later(customer_id: str, human_text: str, mid: str = "") -> None:
     """Page nhắn cho khách bot chưa thấy bao giờ: chờ 20 giây. Khách nhắn tin đầu tiên ngay sau đó -> đó là lời chào
-    của quảng cáo, bỏ qua. Không thấy khách nhắn -> người thật đang trả lời khách cũ (dữ liệu bot mất sau khi deploy)."""
+    của quảng cáo, bỏ qua. Không thấy khách nhắn -> người thật đang trả lời khách cũ (dữ liệu bot mất sau khi deploy).
+    Tin bot tự gửi mà ghi nhận chậm hơn tin echo (vd nhắn riêng cho người bình luận) cũng bỏ qua."""
     await asyncio.sleep(GREETING_ECHO_WINDOW)
+    if (mid and is_bot_sent(mid)) or is_recent_bot_outgoing(customer_id, human_text):
+        return
     if customer_id in _first_contact_at:
         logger.info(f"[Handover] Echo to new customer {customer_id} was the ad greeting: '{human_text[:60]}'. Bot keeps replying.")
         return
@@ -367,7 +370,7 @@ async def process_webhook_data(data: dict) -> None:
                     if customer_id and first_at is None and not _has_messaged_us(customer_id):
                         # Khách bot chưa thấy nhắn bao giờ: có thể là lời chào quảng cáo tới trước tin đầu tiên của khách.
                         # Chờ xem (không chặn các tin khác trong cùng lần gọi webhook)
-                        asyncio.create_task(_check_unknown_echo_later(customer_id, human_text))
+                        asyncio.create_task(_check_unknown_echo_later(customer_id, human_text, mid or ""))
                         continue
 
                     # Nếu KHÔNG phải Bot gửi và không phải Meta auto -> Chắc chắn 100% là NGƯỜI THẬT (Admin/Chủ shop) nhắn qua Page Inbox!
