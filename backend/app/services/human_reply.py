@@ -164,8 +164,8 @@ def gia_gio(n: int, tong_k: int) -> str:
 
 
 # Câu mời lấy thêm món / combo. Chỉ mời 1 lần cả đoạn chat (chat thật 05/12: khách "Đừng up-sale a nữa :))")
-_UPSELL_RE = re.compile(r"thêm 1 món|lấy (?:thêm )?2 (?:món|áo)|2 (?:món|áo) (?:là |thì )?300k|combo 3 món|đủ 2 món|"
-                        r"lấy combo|3 (?:món|áo) 400k")
+_UPSELL_RE = re.compile(r"thêm 1 món|lấy (?:thêm )?2 (?:món|áo)|2 (?:món|áo|quần):? (?:là |thì )?300k|combo 3 món|đủ 2 món|"
+                        r"lấy combo|3 (?:món|áo|quần):? 400k")
 
 
 def upsold(bot_texts: Iterable[str]) -> bool:
@@ -189,10 +189,13 @@ def selection_reply(cart: Dict[str, Any], tong_k: int, known_size: Optional[str]
     first = f"Dạ {items} {gia_gio(n, tong_k)} anh nha"
     da_goi_y = already_upsold or upsold(recent_bot)
     if not da_goi_y and n == 1:
-        first += ", lấy thêm 1 món nữa là 2 món 300k freeship luôn ạ"
+        # kyle 05/12: báo đủ bậc 2, 3 áo và từ áo thứ 4 thêm 130k, mỗi bậc 1 dòng, không chỉ "2 món 300k"
+        don_vi = "áo" if cart.get("ao") and not cart.get("quan") else "món"
+        first += ", lấy nhiều thì rẻ hơn nữa ạ:\n" + bang_gia(don_vi).split("\n", 1)[1]
     elif not da_goi_y and n == 2:
-        first += ", thêm 1 món nữa là combo 3 món 400k ạ"
-    first += "."
+        first += ", thêm 1 món nữa là combo 3 món 400k ạ."
+    else:
+        first += "."
     kind = question_kind(info, known_size, has_measurements)
     if not kind:
         return first
@@ -238,28 +241,75 @@ def ten_bong_ro(code: str) -> str:
 # Áo bóng rổ đang chạy quảng cáo: báo giá giống quảng cáo (chủ shop chốt 05/12: "150k + 30k ship")
 # ---------------------------------------------------------------------------
 GIA_1_MON = "150k + 30k ship"
+
+
+def bang_gia(don_vi: str = "món") -> str:
+    """Bảng giá đủ bậc, mỗi bậc 1 dòng (kyle 05/12: "báo giá có 3 áo và áo thứ 4 chỉ thêm 130k như cách a báo giá
+    ban đầu chứ k chỉ báo có 2 áo, và xuống dòng nhìn cho chuyên nghiệp")."""
+    return (f"1 {don_vi}: 150k + 30k ship\n"
+            f"2 {don_vi}: 300k freeship\n"
+            f"3 {don_vi}: 400k freeship\n"
+            f"Từ {don_vi} thứ 4 chỉ thêm 130k/{don_vi} thôi ạ 🔥")
+
+
+def has_price_ladder(texts: Iterable[str]) -> bool:
+    """Bot đã gửi bảng giá đủ bậc trong mấy tin gần đây chưa (gửi rồi thì lần sau nói ngắn)."""
+    return any("thứ 4" in (t or "") and "130k" in (t or "") for t in texts)
+
+
+# Báo giá như chủ shop nhắn tay (chat Instagram BMăng 05/12): "Dạ e gửi giá" + bảng giá + "Cả áo và quần đều đồng giá á,
+# e bao a kiểm tra hàng mặc thử trc khi nhận"
+PRICE_QUOTE = ("Dạ bảng giá bên em nha anh:\n" + bang_gia("áo")
+               + "\nCả áo và quần đều đồng giá, anh được kiểm tra hàng, mặc thử trước khi nhận nha.")
+
+
+def ten_goi(full_name: Optional[str]) -> str:
+    """Tên gọi của khách ("Âu Hùng" -> "Hùng") để chào như chủ shop ("Dạ chào a Măng"). Tên lạ / tên shop thì bỏ."""
+    toks = str(full_name or "").split()
+    if not 2 <= len(toks) <= 4 or str(full_name).strip() == "Khách hàng":
+        return ""
+    if any(not t.isalpha() or not t[0].isupper() for t in toks):
+        return ""
+    return toks[-1] if 2 <= len(toks[-1]) <= 7 else ""
+
+
+def ask_measure_greeting(ten: str = "", hello: bool = False) -> str:
+    """Tin đầu cho khách bấm "Tư vấn size cho mình" / chào: như chủ shop, chào tên + xin cao nặng, chưa gửi giá, ảnh."""
+    goi = f"anh {ten}" if ten else "anh"
+    return f"Dạ {'em chào' if hello else 'chào'} {goi}, anh cho em xin chiều cao cân nặng để em tư vấn size chuẩn cho anh nha?"
+
+
+def size_first_reply(size_line: str, ao: str, ten: str = "") -> str:
+    """Lần đầu báo size cho khách quảng cáo: như chủ shop ("Dạ a Măng mặc size XL bên e đẹp đó a" /
+    "XL bên e dài 75cm đó a, bên e làm form bự a yên tâm nha")."""
+    line = size_line.strip()
+    if ten and line.startswith("Dạ ") and ten not in line:
+        line = f"Dạ anh {ten} {line[3:]}"
+    if ao in DAI_AO_CM:
+        line += f"\nÁo {ao} bên em dài {DAI_AO_CM[ao]}cm, form rộng anh yên tâm nha."
+    return line
+
+
 BONG_RO_SIZES = "Dạ áo bóng rổ có size S, M, L, XL, mặc vừa từ 55kg tới 105kg nha anh."
-BONG_RO_PRICE = "Dạ áo bóng rổ giá 150k + 30k ship nha anh, lấy 2 áo 300k, 3 áo 400k freeship luôn ạ."
+BONG_RO_PRICE = "Dạ áo bóng rổ bên em giá:\n" + bang_gia("áo")
 BONG_RO_COLOURS = "Dạ áo bóng rổ có 2 màu đen (B1) với trắng (B2) nha anh, giá 150k + 30k ship ạ."
-BONG_RO_HELLO = "Dạ em chào anh, áo bóng rổ bên em có 2 màu đen (B1) với trắng (B2), giá 150k + 30k ship nha anh."
+BONG_RO_HELLO = "Dạ em chào anh, áo bóng rổ bên em có 2 màu đen (B1) với trắng (B2) nha."
 
-
-MORE_MODELS_NOTE = "Em gửi thêm anh mấy mẫu mới bên em, lấy 2 món là 300k freeship nha."
+_GIA_1_RE = re.compile(r",\s*giá 150k \+ 30k ship(?=\s*(?:nha|ạ|,|\.|$))")
 
 
 def bong_ro_with_photos(lead: str, more: bool = True) -> str:
-    """Câu trả lời lần đầu cho khách hỏi áo bóng rổ: thêm câu giới thiệu ảnh 2 màu + giá (nếu câu chưa có).
-    more=True: bot gửi kèm 2 ảnh mẫu mới (kyle 05/12: cho khách thấy nhiều mẫu để chốt được nhiều món)."""
-    low = (lead or "").lower()
-    if "(b1)" in low and "(b2)" in low and "150k" in low:
-        out = lead
-    else:
-        ten = "" if "bóng rổ" in low else "áo bóng rổ "
-        gia = "" if "150k" in low else ", giá 150k + 30k ship"
-        out = f"{lead} Em gửi anh {ten}2 màu đen (B1), trắng (B2){gia} nha."
-    if more and "mẫu mới" not in out:
-        out = f"{out} {MORE_MODELS_NOTE}" if "300k" not in out else f"{out} Em gửi thêm anh mấy mẫu mới bên em nha."
-    return out.strip()
+    """Câu trả lời lần đầu cho khách hỏi áo bóng rổ: câu trả lời, bảng giá đủ bậc (mỗi bậc 1 dòng),
+    rồi 1 dòng giới thiệu ảnh 2 màu (+ 2 ảnh mẫu mới khi more=True, kyle 05/12: cho khách thấy nhiều mẫu)."""
+    lead = (lead or "").strip()
+    if "130k" not in lead:
+        lead = _GIA_1_RE.sub("", lead)  # giá 1 áo nằm trong bảng giá bên dưới, không nói 2 lần
+        lead = f"{lead}\n{'Bảng giá' if '150k' in lead else 'Giá'} bên em:\n{bang_gia('áo')}"
+    low = lead.lower()
+    mau = "2 màu" if ("(b1)" in low and "(b2)" in low) else "2 màu đen (B1), trắng (B2)"
+    if more and "mẫu mới" not in low:
+        return f"{lead}\nEm gửi anh ảnh {mau} với mấy mẫu mới bên em nha."
+    return f"{lead}\nEm gửi anh ảnh {mau} nha."
 
 
 def bong_ro_ask_colour(n: int, tong_k: int, with_price: bool) -> str:
@@ -414,26 +464,31 @@ def view_code_reply(ten: str, known_size: Optional[str], recent_bot: List[str], 
     return f"Dạ {ten} đây anh ơi.\n{pick('size', recent_bot)}"
 
 
+def _don_vi(ten: str) -> str:
+    low = (ten or "").lower()
+    if " và " in low or "," in low:
+        return "món"
+    return "quần" if low.startswith("quần") else "áo"
+
+
 def code_price_reply(ten: str, known_size: Optional[str], recent_bot: List[str]) -> str:
-    first = f"Dạ {ten} giá 150k + 30k ship nha anh, lấy 2 món thì 300k freeship luôn ạ."
+    if has_price_ladder(recent_bot[-6:]):
+        first = f"Dạ {ten} cũng giá 150k + 30k ship nha anh."
+    else:
+        first = f"Dạ {ten} bên em giá:\n{bang_gia(_don_vi(ten))}"
     if known_size:
         return f"{first}\nAnh lấy size {known_size} luôn không ạ?"
     return f"{first}\n{pick('size', recent_bot)}"
 
 
-PRICE_TABLE = (
-    "Dạ bên em đồng giá cả áo và quần nha anh:\n"
-    "1 món 150k + 30k ship\n"
-    "2 món 300k freeship\n"
-    "3 món 400k freeship\n"
-    "Từ món thứ 4 chỉ 130k/món thôi ạ 🔥"
-)
+PRICE_TABLE = "Dạ bên em đồng giá cả áo và quần nha anh:\n" + bang_gia("món")
 
 
 def view_more_reply(recent_bot: List[str], text_lower: str = "") -> str:
     if "màu" in (text_lower or ""):
         return f"Dạ bên em còn nhiều màu khác nữa anh, em gửi anh xem thêm nha.\n{pick('model', recent_bot)}"
-    return f"Dạ em gửi anh xem thêm mẫu nha.\n{pick('model', recent_bot)}"
+    # như chủ shop: "E gửi hơn 50 mẫu a tham khảo ạ" (bên em hơn 50 mẫu, câu chào Bắt đầu cũng nói vậy)
+    return f"Dạ em gửi anh thêm mẫu tham khảo nha, bên em có hơn 50 mẫu ạ.\n{pick('model', recent_bot)}"
 
 
 def view_new_reply(known_size: Optional[str], has_measurements: bool, recent_bot: List[str]) -> str:
@@ -853,12 +908,12 @@ POLICY_FAQ = [
      {"online", "cod"}),
     ("expensive",
      r"đắt|mắc|giá cao|chát|(?:shop|chỗ|bên|nơi|tiệm) khác (?:bán|có|chỉ|giá|rẻ)",
-     "Dạ áo cotton 100% dày 260GSM nên giá vậy anh ạ, lấy combo thì rẻ hơn nhiều: 2 món 300k, 3 món 400k freeship.",
+     "Dạ áo cotton 100% dày 260GSM nên giá vậy anh ạ, lấy nhiều thì rẻ hơn nhiều:\n" + bang_gia("món").split("\n", 1)[1],
      {"discount", "expensive"}),
     ("discount",
      r"\bgiảm\b(?! cân| mỡ| béo)|giam gia|\bbớt\b|khuyến mãi|khuyến mại|\bsale\b|rẻ hơn|ưu đãi|voucher|freeship thêm|"
      r"\btặng\b|\bkm\b",
-     "Dạ bên em giảm theo combo anh nha: 2 món 300k, 3 món 400k freeship, tính ra hơn 133k/cái thôi ạ.",
+     "Dạ bên em giảm theo combo anh nha:\n" + bang_gia("món").split("\n", 1)[1],
      {"discount"}),
     ("bigsize",
      r"(?:size|sz)\s*(?:2xl|xxl|3xl|xxxl|lớn nhất|to nhất)|có (?:2xl|xxl|3xl)|size lớn|size to",
@@ -938,10 +993,12 @@ def answer_policy_question(text_lower: str, recent_bot: Optional[List[str]] = No
             ans = "Dạ bên em không có 2XL anh ơi, size lớn nhất là XL, mặc vừa tới 105kg nha."
         if topic in FAQ_ALT and any(_norm(ans) in r for r in recent):
             ans = FAQ_ALT[topic]
-        elif topic == "discount" and any("3 món 400k" in r for r in recent):
+        elif topic == "discount" and any(re.search(r"3 món:? 400k", r) for r in recent):
             ans = "Dạ hiện bên em chỉ giảm theo combo thôi anh, lấy 3 món là rẻ nhất, chỉ 400k freeship ạ."
         answers.append(ans)
         covered |= covers
+    # Câu có bảng giá nhiều dòng để cuối, các câu khác nối trước nó
+    answers = sorted(answers[:2], key=lambda a: "\n" in a)
     out = answers[:1]
     for a in answers[1:2]:
         out[0] = re.sub(r",?\s*(?:nha anh|anh nha|anh ạ|nha|ạ)\.$", ".", out[0])
@@ -964,7 +1021,7 @@ def length_reply(known_size: Optional[str]) -> str:
 def combo_price_reply(n: int, tong_k: int, discount: bool = False) -> str:
     """"mua 3 cái có bớt ko": báo đúng giá combo cho số món khách nói."""
     if n <= 1:
-        return "Dạ 1 món 150k + 30k ship anh nha, lấy 2 món thì 300k freeship luôn ạ."
+        return "Dạ 1 món 150k + 30k ship anh nha, lấy nhiều thì rẻ hơn:\n" + bang_gia("món").split("\n", 1)[1]
     tb = tong_k * 1000 // n // 1000
     if discount:
         return f"Dạ mua {n} món là bên em giảm theo combo rồi anh, chỉ {tong_k}k freeship, tính ra khoảng {tb}k/cái thôi ạ."

@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, Response
 from app.config import settings
 from app.storage import data_file, read_json, write_json
 from app.services.llm_service import generate_response
-from app.services.facebook_service import (send_text_message, send_image_message, send_image_grid, get_customer_name,
+from app.services.facebook_service import (mark_instagram, send_text_message, send_image_message, send_image_grid, get_customer_name,
                                            send_sender_action)
 from app.services import human_reply as hr
 from app.services.handover_service import (
@@ -278,7 +278,7 @@ async def send_ad_greeting(sender_id: str, campaign: dict) -> None:
     if images and not set(images) & set(_collages):
         images += _collages
         if head and "mẫu mới" not in greeting:
-            head = f"{head} Em gửi thêm anh mấy mẫu mới bên em, lấy 2 món là 300k freeship nha."
+            head = f"{head} Em gửi thêm anh mấy mẫu mới bên em nha."
     if greeting:
         # ghi lịch sử trước khi gửi: sự kiện quảng cáo tới lần 2 trong lúc đang gửi thì không chào lại
         _conversation_history[sender_id].append({"role": "assistant", "content": greeting})
@@ -428,7 +428,8 @@ async def handle_webhook(request: Request, background_tasks: BackgroundTasks):
         data = await request.json()
     except Exception:
         return {"status": "INVALID_JSON"}
-    if data.get("object") != "page":
+    # "page" = Messenger, "instagram" = tin nhắn Instagram (cùng 1 bot trả lời)
+    if data.get("object") not in ("page", "instagram"):
         return {"status": "NOT_A_PAGE_EVENT"}
     # Trả 200 cho Facebook ngay, việc trả lời khách (có "đang soạn tin..." như người thật) chạy ngay sau đó.
     # Facebook chỉ chờ webhook khoảng 20 giây, chờ lâu hơn sẽ bị gửi lại / đánh dấu webhook lỗi.
@@ -499,7 +500,14 @@ async def _ad_referral_extras(sender_id: str, campaign: dict) -> None:
 
 async def process_webhook_data(data: dict) -> None:
     """Xử lý các tin nhắn trong 1 lần Facebook gọi webhook (tin của cùng 1 khách chạy lần lượt theo khóa từng khách)."""
-    if data.get("object") == "page":
+    if data.get("object") in ("page", "instagram"):
+        if data.get("object") == "instagram":
+            # Tin Instagram: ghi nhận khách là khách Instagram để gửi trả lời đúng kiểu Instagram
+            for _entry in data.get("entry", []) or []:
+                for _ev in _entry.get("messaging", []) or []:
+                    _m = _ev.get("message") or {}
+                    _uid = ((_ev.get("recipient") if _m.get("is_echo") else _ev.get("sender")) or {}).get("id")
+                    mark_instagram(_uid)
         # Facebook có lúc gửi nhiều tin của 1 khách trong cùng 1 lần gọi: tin cuối cùng trả lời cho cả cụm
         _last_text_event: dict = {}
         for _entry in data.get("entry", []) or []:

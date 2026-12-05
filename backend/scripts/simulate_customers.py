@@ -159,6 +159,10 @@ REAL_CHATS_0512 = [
     ("05/12 Hùng Âu: 2 lần quảng cáo, 2 nút, 1 ảnh", [
         "[META] Khách đã trả lời một quảng cáo.",
         "[QC] ⏎ Tư vấn size cho mình ⏎ [QC] ⏎ Giá bao nhiêu ⏎ [ẢNH]", "1m75 72kg", "đen"]),
+    # kyle tự nhắn tay với khách BMăng trên Instagram 21:52 (mẫu cách nhắn tin bot học theo): khách hỏi mẫu khác, giá 1 cái
+    ("05/12 BMăng: kyle nhắn tay, hỏi thêm mẫu, giá 1 cái", [
+        "Tư vấn size cho mình", "m82 nặng 95 ạ", "ngoài áo đấy còn mẫu áo nào nữa ko ạ, nếu có xin xem ạ",
+        "bao nhiêu 1 cái ạ", "ok gửi thêm mấy mẫu mới mình xem", "sao k có mẫu bóng rổ nãy nhỉ"]),
 ]
 
 # Khách nói chuyện tự nhiên như khách thật từ quảng cáo (không theo kịch bản đẹp)

@@ -57,6 +57,9 @@ async def label_customer(psid: str, label_name: str) -> bool:
     """Gắn nhãn cho khách (tự tạo nhãn nếu chưa có). Lỗi thì chỉ ghi log, không làm hỏng luồng chat."""
     if not psid or not label_name or not settings.FB_PAGE_ACCESS_TOKEN:
         return False
+    from app.services.facebook_service import is_instagram
+    if is_instagram(psid):
+        return False  # nhãn hộp thư chỉ có trên Messenger
     token = settings.FB_PAGE_ACCESS_TOKEN
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:

@@ -1,0 +1,213 @@
+"""
+Kyle 05/12 tối:
+- "khách bên instagram vào bot ko có chat": webhook nhận object "instagram", cùng bot trả lời qua Send API.
+- "bot báo giá có 3 áo và áo thứ 4 chỉ thêm 130k ... và xuống dòng nhìn cho chuyên nghiệp": bảng giá đủ bậc, mỗi bậc 1 dòng.
+- "đọc lại tin nhắn BMăng bên instagram đó là a tự nhắn tin cho khách e hãy học hỏi": tin đầu chỉ chào + xin cao nặng,
+  báo size kèm dài áo + "form rộng anh yên tâm", ảnh gửi lúc báo size, giá khi khách hỏi.
+- "sao hôm nay có 3-4 đơn sao báo cáo 22h nó vẫn báo là 0 đơn": báo cáo đọc thêm số đơn Meta ghi nhận.
+"""
+import asyncio
+import importlib.util
+import json
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from app.config import settings
+from app.routers import webhook as wh
+from app.services import facebook_service as fb
+from app.services import human_reply as hr
+
+_spec = importlib.util.spec_from_file_location(
+    "simulate_customers_kyle", Path(__file__).resolve().parent.parent / "scripts" / "simulate_customers.py")
+sim = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sim)
+
+B_FIRST = ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
+
+
+# ---------------------------------------------------------------- bảng giá
+def test_price_ladder_one_tier_per_line():
+    lines = hr.PRICE_QUOTE.split("\n")
+    assert lines[1:5] == ["1 áo: 150k + 30k ship", "2 áo: 300k freeship", "3 áo: 400k freeship",
+                          "Từ áo thứ 4 chỉ thêm 130k/áo thôi ạ 🔥"]
+    assert "đồng giá" in lines[-1] and "kiểm tra hàng" in lines[-1]
+    assert hr.PRICE_TABLE.split("\n")[1:] == ["1 món: 150k + 30k ship", "2 món: 300k freeship", "3 món: 400k freeship",
+                                             "Từ món thứ 4 chỉ thêm 130k/món thôi ạ 🔥"]
+    # bảng giá nhiều dòng gửi thành 1 tin, không bị tách lẻ từng dòng
+    assert hr.split_bubbles(hr.PRICE_QUOTE) == [hr.PRICE_QUOTE]
+    # đã báo đủ bậc thì tính là đã mời lấy thêm (không mời lại "2 món 300k")
+    assert hr.upsold([hr.PRICE_QUOTE])
+    # FAQ giảm giá + ship: bảng giá nhiều dòng để cuối, không dính vào câu khác
+    out = hr.answer_policy_question("có giảm giá không, ship bao nhiêu")
+    assert out.endswith("Từ món thứ 4 chỉ thêm 130k/món thôi ạ 🔥") and "\n2 món: 300k freeship\n" in out
+
+
+def test_code_price_said_short_after_ladder():
+    assert "3 áo: 400k" in hr.code_price_reply("áo 46", None, [])
+    assert hr.code_price_reply("áo 46", None, [hr.PRICE_QUOTE]).startswith("Dạ áo 46 cũng giá 150k + 30k ship")
+
+
+# ---------------------------------------------------------------- như kyle nhắn tay
+def test_ten_goi():
+    assert hr.ten_goi("Âu Hùng") == "Hùng"
+    assert hr.ten_goi("Nguyễn Văn Măng") == "Măng"
+    assert hr.ten_goi("BMăng") == "" and hr.ten_goi("Khách hàng") == "" and hr.ten_goi("shop 123 abc") == ""
+    assert hr.ask_measure_greeting("Măng").startswith("Dạ chào anh Măng, anh cho em xin chiều cao cân nặng")
+
+
+def test_bmang_chat_replayed_like_kyle():
+    out = sim.simulate(False, [(f"{t} [kyle]", turns) for t, turns in sim.REAL_CHATS_0512 if "BMăng" in t])
+    turns = {t: ("\n".join(r), imgs) for t, r, imgs in out[0][1]}
+    reply, imgs = turns["Tư vấn size cho mình"]
+    assert imgs == [] and "chiều cao cân nặng" in reply and "150k" not in reply
+    reply, imgs = turns["m82 nặng 95 ạ"]
+    assert "1m82 95kg" in reply and "áo XL" in reply and "dài 75cm" in reply and "form rộng" in reply
+    assert imgs == B_FIRST
+    reply, imgs = turns["ngoài áo đấy còn mẫu áo nào nữa ko ạ, nếu có xin xem ạ"]
+    assert "hơn 50 mẫu" in reply and len(imgs) >= 5
+    reply, _ = turns["bao nhiêu 1 cái ạ"]
+    assert "150k + 30k ship" in reply and "3 món: 400k freeship" in reply and "130k" in reply
+    reply, imgs = turns["ok gửi thêm mấy mẫu mới mình xem"]
+    assert imgs == ["mau_moi_1.png", "mau_moi_2.png"]  # không gửi lại y chang cả album
+    reply, imgs = turns["sao k có mẫu bóng rổ nãy nhỉ"]
+    assert "B1" in reply and "B2" in reply and imgs == ["model_B1.jpg", "model_B2.jpg"]
+    assert (1, 4) not in sim.AI_TURNS and (1, 6) not in sim.AI_TURNS  # code trả lời, không hỏi GPT
+
+
+def test_greeting_uses_customer_name():
+    from app.services.llm_service import generate_response
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=AssertionError("không được hỏi GPT")):
+        res = asyncio.run(generate_response([], "Tư vấn size cho mình", customer_name="Âu Hùng"))
+    assert res["reply_text"].startswith("Dạ chào anh Hùng,") and res["suggested_images"] == []
+
+
+def test_full_first_turn_still_available():
+    from app.services.llm_service import generate_response
+    with patch.object(settings, "AD_FIRST_REPLY_SHORT", False), \
+            patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=AssertionError("không được hỏi GPT")):
+        res = asyncio.run(generate_response([], "Tư vấn size cho mình"))
+    assert [i.rsplit("/", 1)[-1] for i in res["suggested_images"]] == B_FIRST
+    assert "\n3 áo: 400k freeship\n" in res["reply_text"]
+
+
+def test_all_simulated_chats_have_no_issues_in_default_mode():
+    problems = []
+    # tên khác để mã khách / mã tin không trùng các file test khác đã chạy cùng đoạn chat
+    chats = [(f"{t} [mặc định]", turns) for t, turns in sim.REAL_CHATS_0412 + sim.REAL_CHATS_0512]
+    for title, turns in sim.simulate(False, chats):
+        prev = ()
+        for text, replies, imgs in turns:
+            for i in sim.find_issues(text, replies, imgs, prev):
+                problems.append(f"{title} / '{text}': {i}")
+            if not sim._skip_check(text):
+                prev = tuple(replies)
+    assert not problems, "\n".join(problems)
+
+
+# ---------------------------------------------------------------- Instagram
+def _ig_event(igsid, text, mid):
+    return {"object": "instagram", "entry": [{"id": "17841400000000000", "time": 1, "messaging": [
+        {"sender": {"id": igsid}, "recipient": {"id": "17841400000000000"}, "timestamp": 1,
+         "message": {"mid": mid, "text": text}}]}]}
+
+
+def test_instagram_message_gets_bot_reply():
+    from starlette.testclient import TestClient
+    from app.main import app
+    texts = []
+    with patch("app.routers.webhook.send_text_message", new_callable=AsyncMock,
+               side_effect=lambda s, t, *a, **k: texts.append((s, t))), \
+            patch("app.routers.webhook.send_image_message", new_callable=AsyncMock), \
+            patch("app.routers.webhook.send_sender_action", new_callable=AsyncMock), \
+            patch("app.routers.webhook.get_customer_name", new_callable=AsyncMock, return_value="Khách"):
+        res = TestClient(app).post("/webhook", json=_ig_event("ig_user_1", "Giá bao nhiêu?", "ig_mid_1"))
+    assert res.json()["status"] == "EVENT_RECEIVED"
+    assert texts and texts[0][0] == "ig_user_1" and "150k + 30k ship" in texts[0][1]
+    assert fb.is_instagram("ig_user_1") and not fb.is_instagram("messenger_user_1")
+
+
+def test_instagram_echo_from_shop_pauses_bot_like_messenger():
+    from app.services.handover_service import is_bot_paused
+    fb.mark_instagram("ig_user_2")
+    echo = {"object": "instagram", "entry": [{"id": "17841400000000000", "time": 1, "messaging": [
+        {"sender": {"id": "17841400000000000"}, "recipient": {"id": "ig_user_2"}, "timestamp": 1,
+         "message": {"mid": "ig_echo_1", "text": "Dạ a Măng mặc size XL bên e đẹp đó a", "is_echo": True}}]}]}
+    import time
+    wh._first_contact_at["ig_user_2"] = time.time() - 120  # khách nhắn từ 2 phút trước, giờ chủ shop vào trả lời
+    with patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock), \
+            patch("app.routers.webhook.get_customer_name", new_callable=AsyncMock, return_value="Khách"):
+        asyncio.run(wh.process_webhook_data(echo))
+    assert is_bot_paused("ig_user_2")[0]
+
+
+def _resp(body):
+    r = MagicMock()
+    r.status_code = 200
+    r.json.return_value = body
+    return r
+
+
+def test_instagram_send_payloads():
+    fb.mark_instagram("ig_user_3")
+    posts = []
+
+    async def fake_post(self, url, json=None, data=None, files=None, **k):
+        posts.append({"url": url, "json": json, "data": data, "files": files})
+        return _resp({"message_id": f"m{len(posts)}"})
+
+    with patch.object(settings, "FB_PAGE_ACCESS_TOKEN", "tok"), patch("httpx.AsyncClient.post", fake_post):
+        asyncio.run(fb.send_text_message("ig_user_3", "Dạ chào anh"))
+        asyncio.run(fb.send_image_message("ig_user_3", "/static/products/new_models/model_B1.jpg"))
+        asyncio.run(fb.send_text_message("fb_user_3", "Dạ chào anh"))
+    ig_text, ig_img, fb_text = posts
+    assert "notification_type" not in ig_text["json"] and ig_text["json"]["recipient"] == {"id": "ig_user_3"}
+    # Instagram: ảnh gửi bằng URL (không upload file), không có is_reusable
+    assert ig_img["files"] is None and ig_img["json"]["message"]["attachment"]["payload"] == {
+        "url": fb._resolve_image_url("/static/products/new_models/model_B1.jpg")}
+    assert "notification_type" in fb_text["json"]
+
+
+def test_instagram_customer_name_uses_name_or_username():
+    fb.mark_instagram("ig_user_4")
+    from app.services.customer_service import save_customer_profile
+    save_customer_profile("ig_user_4", ten_khach_hang="Khách hàng")
+
+    async def fake_get(self, url, params=None, **k):
+        assert params["fields"] == "name,username"
+        return _resp({"name": None, "username": "bmang_gym"})
+
+    with patch.object(settings, "FB_PAGE_ACCESS_TOKEN", "tok"), patch("httpx.AsyncClient.get", fake_get):
+        assert asyncio.run(fb.get_customer_name("ig_user_4")) == "@bmang_gym"
+
+
+def test_telegram_button_opens_instagram_inbox():
+    from app.services.telegram_service import _chat_button
+    fb.mark_instagram("ig_user_5")
+    assert "instagram" in _chat_button("ig_user_5")["url"]
+    assert "messenger?selected_item_id=fb_user_5" in _chat_button("fb_user_5")["url"]
+
+
+# ---------------------------------------------------------------- báo cáo 22h
+def test_daily_report_counts_meta_orders():
+    from app.services import telegram_service as tg
+    sent = []
+    meta_row = {"data": [{"spend": "205000", "actions": [
+        {"action_type": "onsite_conversion.messaging_conversation_started_7d", "value": "16"},
+        {"action_type": "onsite_conversion.purchase", "value": "3"}],
+        "action_values": [{"action_type": "onsite_conversion.purchase", "value": "880000"}]}]}
+
+    async def fake_send(msg, *a, **k):
+        sent.append(msg)
+        return True
+
+    with patch.object(tg, "send_telegram_message", side_effect=fake_send):
+        asyncio.run(tg.send_daily_revenue_report("2026-12-05"))
+        with patch.object(settings, "FB_AD_ACCOUNT_ID", "act_1"), patch.object(settings, "FB_ADS_ACCESS_TOKEN", "x"), \
+                patch("app.services.meta_ads_service._request", new_callable=AsyncMock, return_value=meta_row) as req:
+            asyncio.run(tg.send_daily_revenue_report("2026-12-05"))
+    assert "chưa đặt FB_AD_ACCOUNT_ID" in sent[0]
+    assert "<b>3</b> đơn – <b>880.000đ</b>" in sent[1] and "205.000đ" in sent[1] and "68.333đ" in sent[1]
+    assert "chưa ghi nhận đơn nào" not in sent[1]
+    assert json.loads(req.await_args.args[2]["time_range"]) == {"since": "2026-12-05", "until": "2026-12-05"}

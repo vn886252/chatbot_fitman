@@ -1,7 +1,7 @@
 """
 Chat thật 05/12 16:11 (khách Hùng Âu, kyle: "sao mà nó gởi tùm lum cho khách vậy"): trong 5 giây Facebook gửi 2 sự kiện
 quảng cáo, khách bấm 2 nút "Tư vấn size cho mình", "Giá bao nhiêu" và gửi 1 ảnh. Bot cũ chạy 3 lượt chồng nhau:
-chào quảng cáo 2 lần, 12 ảnh, hỏi cao nặng 5 lần. Giờ: 1 lần trả lời, 4 ảnh, hỏi cao nặng 1 lần.
+chào quảng cáo 2 lần, 12 ảnh, hỏi cao nặng 5 lần. Giờ: 1 lần trả lời (bảng giá + hỏi cao nặng 1 lần), ảnh mẫu gửi lúc báo size.
 """
 import asyncio
 import importlib.util
@@ -82,8 +82,8 @@ def _replay_hung_au(psid):
 def test_burst_after_ad_click_gets_one_reply():
     texts, images, img_alert, ad_alert = _replay_hung_au("hung_au_0512")
     joined = "\n".join(texts)
-    assert images == B_FIRST, images
-    assert len(texts) == 2, texts                                   # câu trả lời + câu hỏi
+    assert images == [], images                                     # như kyle nhắn tay: ảnh gửi lúc báo size
+    assert len(texts) == 2, texts                                   # bảng giá + câu hỏi
     assert joined.count("150k + 30k ship") == 1
     assert sum(1 for t in texts if "cao nặng" in t) == 1
     assert "nhận được ảnh" not in joined
@@ -146,4 +146,6 @@ def test_simulator_replays_hung_au_burst():
     turns = out[0][1]
     burst = [t for t in turns if "⏎" in t[0]][0]
     text, replies, images = burst
-    assert images == B_FIRST and len(replies) == 2 and "nhận được ảnh" not in "\n".join(replies)
+    assert images == [] and len(replies) == 2 and "nhận được ảnh" not in "\n".join(replies)
+    size_turn = [t for t in turns if t[0] == "1m75 72kg"][0]
+    assert size_turn[2] == B_FIRST

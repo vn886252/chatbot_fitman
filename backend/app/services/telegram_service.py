@@ -37,6 +37,18 @@ INLINE_KEYBOARD = {
 }
 
 
+def _chat_button(customer_id: str) -> dict:
+    """Nút mở đúng hộp thư: khách Instagram mở hộp thư Instagram, khách Messenger mở chat Fanpage."""
+    try:
+        from app.services.facebook_service import is_instagram
+        if is_instagram(customer_id):
+            return {"text": "📸 Mở chat Instagram", "url": "https://business.facebook.com/latest/inbox/instagram_direct"}
+    except Exception:
+        pass
+    return {"text": "💬 Mở chat trên Fanpage",
+            "url": f"https://business.facebook.com/latest/inbox/messenger?selected_item_id={customer_id}"}
+
+
 async def send_telegram_message(
     text: str,
     parse_mode: str = "HTML",
@@ -240,7 +252,7 @@ async def send_new_order_notification(order: Dict[str, Any]) -> bool:
     order_keyboard = {
         "inline_keyboard": [
             [
-                {"text": "💬 Mở chat trên Fanpage", "url": f"https://business.facebook.com/latest/inbox/messenger?selected_item_id={order_sid}"}
+                _chat_button(order_sid)
             ]
         ]
     } if order_sid else None
@@ -248,11 +260,40 @@ async def send_new_order_notification(order: Dict[str, Any]) -> bool:
     return await send_telegram_message(msg, reply_markup=order_keyboard)
 
 
+def _vnd(n: int) -> str:
+    return f"{int(n or 0):,}".replace(",", ".")
+
+
+async def meta_orders_block(since: str, until: str) -> tuple:
+    """Khối "Meta ghi nhận" cho báo cáo: số đơn anh tạo trong hộp thư Meta (khách từ quảng cáo) + tiền quảng cáo.
+    Trả về (html, số đơn Meta hoặc None nếu không đọc được). Kyle 05/12: "hôm nay có 3-4 đơn sao báo cáo 22h vẫn báo 0 đơn"
+    (báo cáo cũ chỉ đếm orders.json: đơn chốt tay không có trong đó, và file bị xoá mỗi lần cập nhật bot)."""
+    try:
+        from app.services import meta_ads_service
+        if not meta_ads_service.is_configured():
+            return ("⚠️ <i>Chưa đọc được số đơn Meta: trên Render chưa đặt FB_AD_ACCOUNT_ID và FB_ADS_ACCESS_TOKEN.</i>", None)
+        m = await meta_ads_service.fetch_period_purchases(since, until)
+    except Exception as e:
+        logger.warning(f"Could not read Meta purchases for report: {e}")
+        return (f"⚠️ <i>Chưa đọc được số đơn Meta ({html.escape(str(e))[:120]}).</i>", None)
+    n, val, spend = m.get("meta_purchases", 0), m.get("meta_purchase_value", 0), m.get("spend", 0)
+    lines = ["🎯 <b>META GHI NHẬN</b> (đơn anh tạo trong hộp thư, khách từ quảng cáo):",
+             f"• <b>Đơn:</b> <b>{n}</b> đơn" + (f" – <b>{_vnd(val)}đ</b>" if val else "")]
+    if spend:
+        lines.append(f"• <b>Tiền quảng cáo:</b> {_vnd(spend)}đ" + (f" ({m.get('messages', 0)} tin nhắn)" if m.get("messages") else ""))
+        if n:
+            lines.append(f"• <b>Chi phí / đơn:</b> <b>{_vnd(spend // n)}đ</b>")
+    return ("\n".join(lines), n)
+
+
 async def send_daily_revenue_report(target_date: Optional[str] = None) -> bool:
     """
     Format và gửi báo cáo tổng kết doanh thu ngày tới Telegram lúc 22:00.
+    Số đơn chính lấy theo Meta (đơn anh tạo trong hộp thư); đơn bot tự lên (orders.json) ghi riêng bên dưới.
     """
     summary = get_daily_summary(target_date)
+    meta_html, meta_n = await meta_orders_block(summary.get("date", ""), summary.get("date", ""))
+    bot_note = ("<i>(Đơn bot tự lên lưu trên server: đơn chốt tay không nằm ở đây, và danh sách bị xoá mỗi lần cập nhật bot.)</i>")
     date_str = summary.get("date", "")
     total_orders = summary.get("total_orders", 0)
     total_items = summary.get("total_items", 0)
@@ -262,13 +303,16 @@ async def send_daily_revenue_report(target_date: Optional[str] = None) -> bool:
     formatted_rev = f"{total_revenue:,}".replace(",", ".")
 
     if total_orders == 0:
+        tail = ("<i>Hôm nay chưa ghi nhận đơn nào. Chúc shop ngày mai bội thu đơn! 🔥</i>" if not meta_n
+                else "💪 <i>FITMAN chúc shop ngày mai bội thu đơn!</i> 🔥")
         msg = f"""📊 <b>BÁO CÁO DOANH THU NGÀY {date_str} (LÚC 22:00)</b>
 
-🛒 <b>Tổng đơn:</b> 0 đơn
-👕 <b>Tổng sản phẩm:</b> 0 món
-💰 <b>Doanh thu:</b> 0đ
+{meta_html}
 
-<i>Hôm nay chưa có đơn hàng nào hoàn tất. Chúc shop ngày mai bội thu đơn! 🔥</i>"""
+🤖 <b>Đơn bot tự lên:</b> 0 đơn
+{bot_note}
+
+{tail}"""
         return await send_telegram_message(msg)
 
     orders_detail = []
@@ -321,11 +365,12 @@ async def send_daily_revenue_report(target_date: Optional[str] = None) -> bool:
 
     msg = f"""📊 <b>TỔNG KẾT DOANH THU NGÀY {date_str} (LÚC 22:00)</b> 📊
 
-🛒 <b>Tổng số đơn:</b> <b>{total_orders}</b> đơn
-👕 <b>Tổng sản phẩm bán ra:</b> <b>{total_items}</b> món
-💰 <b>Tổng doanh thu:</b> <b>{formatted_rev}đ</b>
+{meta_html}
+
+🤖 <b>Đơn bot tự lên:</b> <b>{total_orders}</b> đơn, <b>{total_items}</b> món, <b>{formatted_rev}đ</b>
+{bot_note}
 {ad_section}
-📋 <b>Danh sách đơn hôm nay:</b>
+📋 <b>Đơn bot tự lên hôm nay:</b>
 {detail_str}
 
 💪 <i>FITMAN chúc shop ngày mai bội thu đơn!</i> 🔥"""
@@ -489,7 +534,7 @@ async def send_handover_alert(
     handover_keyboard = {
         "inline_keyboard": [
             [
-                {"text": "💬 Mở chat trên Fanpage", "url": f"https://business.facebook.com/latest/inbox/messenger?selected_item_id={customer_id}"}
+                _chat_button(customer_id)
             ],
             [
                 {"text": "⏸️ Tắt bot khách này", "callback_data": f"pause_user_{customer_id}"},
@@ -549,7 +594,7 @@ async def send_stale_cart_alert(customer_id: str, customer_name: str, profile: D
 💡 <i>Anh vào nhắn xin {html.escape(" và ".join(missing) or "xác nhận")} để chốt đơn giúp em nha. Anh nhắn thì bot tự dừng với khách này.</i>"""
     keyboard = {
         "inline_keyboard": [
-            [{"text": "💬 Mở chat trên Fanpage", "url": f"https://business.facebook.com/latest/inbox/messenger?selected_item_id={customer_id}"}],
+            [_chat_button(customer_id)],
             [{"text": "📦 Tạo đơn khách này", "callback_data": f"create_order_{customer_id}"}],
         ]
     } if customer_id else None
@@ -601,7 +646,7 @@ async def send_ad_referral_alert(
     ad_keyboard = {
         "inline_keyboard": [
             [
-                {"text": "💬 Mở chat trên Fanpage", "url": f"https://business.facebook.com/latest/inbox/messenger?selected_item_id={customer_id}"}
+                _chat_button(customer_id)
             ],
             [
                 {"text": "⏸️ Tắt bot khách này", "callback_data": f"pause_user_{customer_id}"},
@@ -686,7 +731,7 @@ def format_period_report(summary: dict) -> str:
                 else:
                     body += f"{idx}. <b>Đơn #{idx}</b> ({khach} - <code>{sdt}</code>): {sl} món - <b>{tien}đ</b>{ad_tag}\n"
         else:
-            body += "\n<i>Hôm nay chưa có đơn hàng nào phát sinh. Chúc shop bội thu! 🔥</i>"
+            body += "\n<i>Hôm nay bot chưa tự lên đơn nào.</i>"
 
         return f"{title}\n\n{body}"
 
@@ -733,6 +778,10 @@ async def send_period_report(chat_id: Optional[str] = None, period_type: str = "
     target_chat_id = str(chat_id or settings.TELEGRAM_CHAT_ID)
     summary = get_period_summary(period_type)
     msg = format_period_report(summary)
+    if summary.get("start_date") and summary.get("end_date"):
+        # Đơn chốt tay không nằm trong orders.json (bị xoá mỗi lần cập nhật bot): kèm số đơn Meta ghi nhận
+        meta_html, _ = await meta_orders_block(summary["start_date"], summary["end_date"])
+        msg = f"{msg}\n\n{meta_html}\n<i>(Số đơn ở trên là đơn bot tự lên lưu trên server.)</i>"
     if message_id:
         edited = await edit_telegram_message(message_id, msg, reply_markup=INLINE_KEYBOARD, chat_id=target_chat_id)
         if edited:

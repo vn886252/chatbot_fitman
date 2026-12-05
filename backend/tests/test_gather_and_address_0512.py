@@ -62,11 +62,15 @@ def test_every_burst_gets_exactly_one_reply(chats):
 
 
 def test_ad_customer_gets_basketball_and_new_model_photos(chats):
+    # Như kyle nhắn tay (chat BMăng 05/12): tin đầu chỉ chào + xin cao nặng, ảnh B1 B2 + 2 ảnh mẫu mới gửi lúc báo size
     reply, imgs = _turn(chats, FAST, "Tư vấn size cho mình")
-    assert imgs == B_FIRST
-    assert "đen (B1), trắng (B2)" in reply and "mẫu mới" in reply and "300k freeship" in reply
+    assert imgs == [] and "chiều cao cân nặng" in reply and "150k" not in reply
+    reply, imgs = _turn(chats, FAST, "Mình 175 năng 70kg ạh")
+    assert imgs == B_FIRST and "dài 72cm" in reply
     reply, imgs = _turn(chats, SLOW, "Giá bao nhiêu?")
-    assert imgs == B_FIRST and "mẫu mới" in reply
+    assert imgs == [] and "3 áo: 400k freeship" in reply and "cao nặng" in reply
+    reply, imgs = _turn(chats, SLOW, "170 65")
+    assert imgs == B_FIRST
 
 
 def test_height_with_typo_and_bigger_size(chats):
@@ -82,7 +86,7 @@ def test_no_more_items_keeps_cart_and_asks_next_step():
     """"Ah ko cần ạh" sau câu mời lấy thêm 1 món: giữ giỏ, hỏi tiếp bước đang dở (trước đây xoá áo khỏi giỏ)."""
     out = sim.simulate(False, [("ko can", ["hi", "lấy áo B1", "Ah ko cần ạh", "170 65"])])
     turns = out[0][1]
-    assert "thêm 1 món" in "\n".join(turns[1][1])
+    assert "3 áo: 400k" in "\n".join(turns[1][1])  # mời lấy thêm: đủ bậc giá, mỗi bậc 1 dòng
     reply = "\n".join(turns[2][1])
     assert "cao" in reply and "nặng" in reply and "số mẫu" not in reply
     assert "B1" in "\n".join(turns[3][1]) or "sđt" in "\n".join(turns[3][1])
@@ -292,7 +296,7 @@ def test_ad_greeting_sends_new_model_collages_too():
 # ---------------------------------------------------------------- bấm 2 nút liền, mời mua thêm (chat thật 05/12 chiều)
 def test_two_template_buttons_get_one_reply_with_price_and_photos(chats):
     reply, imgs = _turn(chats, TAPS, "Tư vấn size cho mình ⏎ Giá bao nhiêu?")
-    assert imgs == B_FIRST and "150k + 30k ship" in reply and reply.count("cao nặng") == 1
+    assert imgs == [] and "150k + 30k ship" in reply and "3 áo: 400k" in reply and reply.count("cao nặng") == 1
 
 
 def test_upsell_at_most_once_per_chat(chats):
@@ -314,5 +318,5 @@ def test_upsell_complaint_gets_apology_not_discount(chats):
 def test_basketball_price_question_answers_price_first():
     out = sim.simulate(False, [("gia", ["áo bóng rổ bao nhiêu", "đen"])])
     (t1, r1, i1), (t2, r2, _) = out[0][1]
-    assert "150k + 30k ship" in r1[0] and i1 == B_FIRST
+    assert "150k + 30k ship" in r1[0] and "Từ áo thứ 4" in r1[0] and i1 == []
     assert "B1 màu đen" in r2[0]

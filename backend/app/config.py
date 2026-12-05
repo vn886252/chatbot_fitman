@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     # Khách bấm quảng cáo (sự kiện referral, chưa nhắn gì): bot tự gửi lời chào + ảnh. TẮT vì mẫu tin nhắn quảng cáo
     # của Meta đã chào + hỏi cao nặng rồi (chat thật 05/12 khách Hùng Âu: bot chào 2 lần, gửi 8 ảnh chồng lên Meta)
     AD_GREETING_ON_REFERRAL: bool = Field(default=False)
+    # Tin đầu cho khách quảng cáo như chủ shop nhắn tay (chat BMăng 05/12): chỉ chào + xin cao nặng / chỉ báo giá khi hỏi giá,
+    # ảnh mẫu gửi lúc báo size. False = tin đầu gửi luôn bảng giá + 4 ảnh như trước
+    AD_FIRST_REPLY_SHORT: bool = Field(default=True)
     # Không gửi lại cùng 1 ảnh / cùng 1 câu / câu hỏi cao nặng cho 1 khách trong chừng này giây (0 = tắt)
     OUTGOING_DEDUPE_SECONDS: float = Field(default=30.0)
     # Tự xử lý BÌNH LUẬN trên bài/quảng cáo (cần webhook "feed" + quyền pages_read_user_content, pages_manage_engagement)
@@ -63,7 +66,7 @@ class Settings(BaseSettings):
     COMMENT_REPLY_DELAY_MAX: float = Field(default=60.0)
     COMMENT_PRIVATE_REPLY: str = Field(default=(
         "Dạ chào anh, shop FITMAN gửi anh bảng giá ạ 👕\n"
-        "1 áo 150k + 30k ship | 2 áo 300k freeship | 3 áo 400k freeship\n"
+        "1 áo: 150k + 30k ship\n2 áo: 300k freeship\n3 áo: 400k freeship\nTừ áo thứ 4 chỉ thêm 130k/áo thôi ạ 🔥\n"
         "Anh cho shop xin chiều cao, cân nặng để tư vấn size chuẩn nha?"
     ))
     BANK_BIN: str = Field(default="TCB")

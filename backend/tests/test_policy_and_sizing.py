@@ -1,4 +1,6 @@
 import pytest
+
+from app.config import settings
 import sys
 import os
 
@@ -91,13 +93,19 @@ async def test_price_quote_split():
         mock_resp.status_code = 200
         mock_resp.json.return_value = mock_llm_response
         mock_post.return_value = mock_resp
-        # Khách mới (từ quảng cáo áo bóng rổ) hỏi giá: báo giá đúng như quảng cáo + ảnh đen B1, trắng B2 + hỏi cao nặng
+        # Khách mới (từ quảng cáo áo bóng rổ) hỏi giá: như kyle nhắn tay, báo đủ bậc giá (mỗi bậc 1 dòng) + hỏi cao nặng,
+        # chưa gửi ảnh (ảnh gửi lúc báo size)
         res = await generate_response([], "áo này giá sao shop")
         assert "150k + 30k ship" in res["reply_text"] and "180k" not in res["reply_text"]
-        assert "áo bóng rổ" in res["reply_text"]
+        assert "\n3 áo: 400k freeship\n" in res["reply_text"] and "Từ áo thứ 4 chỉ thêm 130k/áo" in res["reply_text"]
         assert "Anh có muốn chọn mẫu nào không ạ?" not in res["reply_text"]
-        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
+        assert res["suggested_images"] == []
         assert "cao nặng" in res["follow_up_text"] and res["follow_up_text"].endswith("?")
+        # Kiểu tin đầu "đủ": bảng giá + ảnh đen B1, trắng B2 + 2 ảnh mẫu mới
+        with patch.object(settings, "AD_FIRST_REPLY_SHORT", False):
+            res = await generate_response([], "áo này giá sao shop")
+        assert "áo bóng rổ" in res["reply_text"] and "130k" in res["reply_text"]
+        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
         # Câu hỏi giá do code trả lời theo bảng giá, không cần hỏi AI
         mock_post.assert_not_called()
 
@@ -106,7 +114,7 @@ async def test_price_quote_split():
                    {"role": "assistant", "content": "Dạ chào anh, em gửi 2 mẫu mới nhất ạ, bên em còn hơn 50 mẫu khác nữa 🔥"}]
         res = await generate_response(history, "áo này giá sao shop")
         assert "đồng giá cả áo và quần" in res["reply_text"]
-        assert "1 món 150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]
+        assert "1 món: 150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]
         assert res["follow_up_text"].endswith("?")
         mock_post.assert_not_called()
 
@@ -136,8 +144,9 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
             user_message="Có freeship cho đơn hàng dưới 300k không?",
             sender_id="test_customer_choice_1"
         )
-        # Khách quảng cáo áo bóng rổ (chat thật 04/12, Khách 3): gửi ảnh đen B1, trắng B2 chứ không phải "2 mẫu mới nhất"
-        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
+        # Khách quảng cáo áo bóng rổ (chat thật 04/12, Khách 3): không gửi "2 mẫu mới nhất"; như kyle nhắn tay thì tin đầu
+        # chỉ trả lời + xin cao nặng, ảnh áo bóng rổ gửi lúc báo size
+        assert res["suggested_images"] == []
         assert "2 mẫu mới nhất" not in res["reply_text"]
         # Câu freeship trả lời theo chính sách cố định, giá nói giống quảng cáo, không theo AI
         assert "150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]

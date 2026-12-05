@@ -222,6 +222,21 @@ async def fetch_daily_spend(since: str, until: str) -> Dict[str, int]:
     return out
 
 
+async def fetch_period_purchases(since: str, until: str) -> Dict[str, Any]:
+    """Tổng lượt mua Meta ghi nhận (đơn chủ shop tạo trong hộp thư cho khách đến từ quảng cáo) + tiền quảng cáo
+    của cả tài khoản trong khoảng ngày (giờ VN, YYYY-MM-DD). Báo cáo 22h dùng số này vì đơn chốt tay không nằm
+    trong orders.json, còn orders.json trên Render bị xoá mỗi lần cập nhật bot."""
+    data = await _request("GET", f"{_account_id()}/insights", {
+        "fields": "spend,actions,action_values",
+        "time_range": f'{{"since":"{since}","until":"{until}"}}',
+    })
+    row = (data.get("data") or [{}])[0] if data.get("data") else {}
+    out = _count_purchases(row.get("actions"), row.get("action_values"))
+    out["spend"] = int(float(row.get("spend", 0) or 0))
+    out["messages"] = _count_messages(row.get("actions"))
+    return out
+
+
 async def sync_spend_to_reports(days: int = 7) -> Dict[str, int]:
     """
     Kéo chi phí thật từ Meta về file ad_spend.json để báo cáo doanh thu Telegram tính đúng CPA/ROAS.

@@ -4,6 +4,8 @@ anh Kyle ("Tư vấn size cho mình", "Giá bao nhiêu?", khách trả lời l�
 Mỗi đoạn chạy nguyên nhiều tin qua webhook thật (scripts/simulate_customers.py, REAL_CHATS_0412).
 
 Kyle 05/12: báo giá giống quảng cáo "150k + 30k ship"; coi như không có 2XL.
+File này chạy kiểu tin đầu "đủ" (AD_FIRST_REPLY_SHORT=False: bảng giá + 4 ảnh ngay tin đầu). Kiểu mặc định (như kyle nhắn
+tay, chat BMăng 05/12) ở tests/test_kyle_style_0512.py.
 """
 import asyncio
 import importlib.util
@@ -13,6 +15,8 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
+
+from app.config import settings
 
 _spec = importlib.util.spec_from_file_location(
     "simulate_customers_0412", Path(__file__).resolve().parent.parent / "scripts" / "simulate_customers.py")
@@ -26,8 +30,9 @@ B_FIRST = B_PHOTOS + ["mau_moi_1.png", "mau_moi_2.png"]
 
 @pytest.fixture(scope="module")
 def chats():
-    return {title: [(t, "\n".join(r), imgs) for t, r, imgs in turns]
-            for title, turns in sim.simulate(False, sim.REAL_CHATS_0412)}
+    with patch.object(settings, "AD_FIRST_REPLY_SHORT", False):
+        return {title: [(t, "\n".join(r), imgs) for t, r, imgs in turns]
+                for title, turns in sim.simulate(False, sim.REAL_CHATS_0412)}
 
 
 def _turn(chats, title, text):
@@ -135,7 +140,9 @@ def test_colour_question_only_black_and_white(chats):
 
 def test_black_price_question(chats):
     reply, imgs = _turn(chats, "04/12 K6 áo đen bn", "áo đen bn shop")
-    assert "áo bóng rổ B1 màu đen giá 150k + 30k ship" in reply and imgs == ["model_B1.jpg"]
+    # kyle 05/12: báo đủ bậc giá, mỗi bậc 1 dòng
+    assert "áo bóng rổ B1 màu đen giá:\n1 áo: 150k + 30k ship" in reply and "3 áo: 400k" in reply and "130k" in reply
+    assert imgs == ["model_B1.jpg"]
 
 
 def test_no_2xl_and_height_after_weight(chats):
@@ -262,7 +269,8 @@ def test_freeship_question_in_ad_referral_is_answered_not_just_greeted():
         client.post("/webhook", json=payload)
     texts = " ".join(c.args[1] for c in t.await_args_list)
     assert "150k + 30k ship" in texts and "300k" in texts
-    assert [c.args[1].rsplit("/", 1)[-1] for c in i.await_args_list] == B_FIRST
+    # kiểu mặc định như kyle nhắn tay: trả lời câu hỏi + xin cao nặng, ảnh gửi lúc báo size
+    assert not i.await_args_list and "cao nặng" in texts
 
 
 def test_duplicate_text_within_90s():

@@ -95,7 +95,7 @@ def test_format_period_report_today_empty_and_with_orders():
     html_empty = format_period_report(empty_summary)
     assert "BÁO CÁO DOANH THU HÔM NAY" in html_empty
     assert "0" in html_empty
-    assert "chưa có đơn hàng nào" in html_empty
+    assert "bot chưa tự lên đơn nào" in html_empty
 
     # With orders
     filled_summary = {

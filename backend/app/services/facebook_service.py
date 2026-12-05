@@ -15,6 +15,41 @@ def _get_base_url() -> str:
     return "https://chatbot-fitman.onrender.com"
 
 
+# ---------------------------------------------------------------------------
+# Khách nhắn qua Instagram (webhook object "instagram", kyle 05/12: "khách bên instagram vào bot ko có chat").
+# Cùng 1 bot trả lời, gửi qua cùng Send API (me/messages) bằng Page token của trang đã liên kết Instagram,
+# chỉ khác: không có notification_type, ảnh gửi bằng URL (không upload file), tên khách lấy fields=name,username.
+# ---------------------------------------------------------------------------
+_instagram_ids: set = set()
+
+
+def mark_instagram(user_id: str) -> None:
+    """Ghi nhận khách này nhắn từ Instagram (mỗi sự kiện Instagram đều ghi lại, nên khởi động lại server vẫn đúng)."""
+    if not user_id or str(user_id) in _instagram_ids:
+        return
+    _instagram_ids.add(str(user_id))
+    try:
+        from app.services.customer_service import save_customer_profile
+        save_customer_profile(str(user_id), kenh="instagram")
+    except Exception:
+        pass
+
+
+def is_instagram(user_id: str) -> bool:
+    if not user_id:
+        return False
+    if str(user_id) in _instagram_ids:
+        return True
+    try:
+        from app.services.customer_service import get_customer_profile
+        if (get_customer_profile(str(user_id)) or {}).get("kenh") == "instagram":
+            _instagram_ids.add(str(user_id))
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def _resolve_image_url(image_path: str) -> str:
     """Chuyển đường dẫn /static/... thành URL đầy đủ để Facebook tải được."""
     if image_path.startswith("http://") or image_path.startswith("https://"):
@@ -43,6 +78,26 @@ async def get_customer_name(recipient_id: str) -> str:
         pass
 
     if not settings.FB_PAGE_ACCESS_TOKEN:
+        return "Khách hàng"
+
+    # 2a. Khách Instagram: User Profile API của Instagram (name, username)
+    if is_instagram(recipient_id):
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                res = await client.get(
+                    f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/{recipient_id}",
+                    params={"fields": "name,username", "access_token": settings.FB_PAGE_ACCESS_TOKEN})
+                if res.status_code == 200:
+                    data = res.json()
+                    name = str(data.get("name") or "").strip() or (
+                        f"@{data['username']}" if data.get("username") else "")
+                    if name:
+                        save_customer_profile(recipient_id, ten_khach_hang=name)
+                        return name
+                else:
+                    logger.info(f"[Instagram Profile] Could not fetch profile for {recipient_id}: status={res.status_code}")
+        except Exception as e:
+            logger.warning(f"Could not fetch Instagram profile for {recipient_id}: {e}")
         return "Khách hàng"
 
     # 2. Thử truy vấn Graph API User Profile theo chuẩn Messenger
@@ -106,6 +161,8 @@ async def send_text_message(recipient_id: str, text: str, notification_type: str
         "notification_type": notification_type,
         "message": {"text": text}
     }
+    if is_instagram(recipient_id):
+        payload.pop("notification_type", None)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(url, json=payload)
@@ -158,8 +215,10 @@ async def send_image_message(recipient_id: str, image_url: str, notification_typ
     elif os.path.isabs(image_url) and os.path.exists(image_url) and os.path.isfile(image_url):
         local_path = image_url
 
-    # 2. Upload trực tiếp filedata nếu file tồn tại trên ổ đĩa
-    if local_path and os.path.exists(local_path) and os.path.isfile(local_path):
+    instagram = is_instagram(recipient_id)
+
+    # 2. Upload trực tiếp filedata nếu file tồn tại trên ổ đĩa (Instagram: gửi bằng URL, không upload ở đây)
+    if local_path and not instagram and os.path.exists(local_path) and os.path.isfile(local_path):
         logger.info(f"Directly uploading local image to Facebook: {local_path}")
         try:
             filename = os.path.basename(local_path)
@@ -216,6 +275,9 @@ async def send_image_message(recipient_id: str, image_url: str, notification_typ
             }
         }
     }
+    if instagram:
+        payload.pop("notification_type", None)
+        payload["message"]["attachment"]["payload"].pop("is_reusable", None)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(url, json=payload)
