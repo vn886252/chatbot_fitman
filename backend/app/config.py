@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # Bot nhắn như người thật: hiện "đang soạn tin..." và chờ chút trước mỗi tin (giây, 0 = tắt)
     HUMAN_TYPING_DELAY: float = Field(default=1.0)
     # Tự xử lý BÌNH LUẬN trên bài/quảng cáo (cần webhook "feed" + quyền pages_read_user_content, pages_manage_engagement)
-    COMMENT_AUTO_REPLY: bool = Field(default=True)
+    COMMENT_AUTO_REPLY: bool = Field(default=False)  # TẮT mặc định: bật bằng biến môi trường trên Render khi token trang đủ quyền
     COMMENT_PUBLIC_REPLY: bool = Field(default=True)       # trả lời ngắn công khai dưới bình luận
     COMMENT_HIDE_PHONE: bool = Field(default=True)          # ẩn bình luận có SĐT (đối thủ không lấy được số)
     COMMENT_REPLY_DELAY_MIN: float = Field(default=20.0)    # chờ ngẫu nhiên trước khi trả lời (giây) cho giống người
