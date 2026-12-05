@@ -685,7 +685,8 @@ async def tao_don_hang(
     so_dien_thoai: str,
     dia_chi: str,
     ten_khach_hang: str = "Khách hàng",
-    sender_id: str = ""
+    sender_id: str = "",
+    ghi_chu: str = ""
 ) -> dict:
     """
     Tạo đơn hàng chính thức, lưu vào hệ thống và gửi thông báo đơn mới tới shop owner qua Telegram.
@@ -737,6 +738,8 @@ async def tao_don_hang(
         "dia_chi": clean_addr,
         "sender_id": str(sender_id)
     }
+    if str(ghi_chu or "").strip():
+        order_data["ghi_chu"] = str(ghi_chu).strip()
 
     saved = save_order(order_data)
     if not saved:

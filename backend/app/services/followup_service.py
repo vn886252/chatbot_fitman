@@ -55,8 +55,11 @@ def find_stale_carts(customers: Dict[str, Dict[str, Any]], now: Optional[datetim
         sig = _signature(prof)
         if prof.get("cart_alert_sig") == sig:
             continue
+        from app.services.human_reply import addr_complete
+        _dc = str(gio.get("dia_chi") or "")
         missing = [x for x, ok in (("size (cao nặng người mặc)", prof.get("size_ao")), ("SĐT", gio.get("sdt")),
-                                   ("địa chỉ", gio.get("dia_chi"))) if not ok]
+                                   ("địa chỉ" if not _dc else "địa chỉ đầy đủ (phường, quận, tỉnh)",
+                                    _dc and addr_complete(_dc))) if not ok]
         out.append({"sender_id": sid, "profile": prof, "items": items, "missing": missing,
                     "minutes": int(silent), "signature": sig})
     return out

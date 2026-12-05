@@ -16,6 +16,8 @@ import tempfile
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="fitman_sim_"))
 os.environ["HUMAN_TYPING_DELAY"] = "0"  # giả lập: không chờ "đang soạn tin..."
+os.environ["MESSAGE_GATHER_SECONDS"] = "0"  # không chờ gom tin (test gom tin tự đặt)
+os.environ["MESSAGE_GATHER_ADDRESS_SECONDS"] = "0"
 # Giả lập không được nhắn thật cho khách / chủ shop (chỉ giữ OPENAI_API_KEY để chạy --real)
 for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB_ADS_ACCESS_TOKEN", "FB_AD_ACCOUNT_ID"):
     os.environ[_k] = ""
@@ -135,6 +137,20 @@ LONGTAIL_SCENARIOS = [
     ("Lạ: chưa nhận ra size", ["lấy 46", "a mặc áo thun bình thường size L thì bên e size gì"]),
 ]
 
+# Chat thật 05/12 (đã đổi SĐT / địa chỉ): khách nhắn nhiều tin liền nhau, gửi địa chỉ từng mảnh, nhờ ghi chú,
+# đổi màu sau khi lên đơn. "A ⏎ B" = các tin khách gửi liền nhau trong vài giây (bot gom lại trả lời 1 lần).
+REAL_CHATS_0512 = [
+    ("05/12 khách XL gửi địa chỉ từng mảnh", [
+        "Tư vấn size cho mình", "Mình 175 năng 70kg ạh", "Mình muôn mặc rộng", "Cho mình size L nha ⏎ Hay XL",
+        "Uhm bạn cứ lấy xl đu", "Trắng", "Ah ko cần ạh", "0901234567",
+        "36 Nguyễn Văn Cừ ⏎ P Tân Mai ⏎ Biên Hoà Đồng Nai",
+        "Àh thi đó la địa chỉ mình đó. Công ty TNHH Minh Phát ⏎ Bạn note vao cho dễ tìm",
+        "Bạn đổi lại giup minh ⏎ Màu đen đi", ":)))", "Ok chốt màu đen size xl nha", "Tk"]),
+    ("05/12 địa chỉ gửi chậm từng tin", [
+        "Giá bao nhiêu?", "170 65", "đen", "0912345678", "36 Nguyễn Văn Cừ", "P Tân Mai", "Biên Hoà Đồng Nai",
+        "Bạn note giúp mình: giao giờ hành chính"]),
+]
+
 # Khách nói chuyện tự nhiên như khách thật từ quảng cáo (không theo kịch bản đẹp)
 REAL_SCENARIOS = [
     ("Khách từ quảng cáo, hỏi chung chung", [
@@ -219,7 +235,13 @@ def simulate(real: bool = False, scenarios=None):
             else:
                 event = {"sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
                          "message": {"mid": f"{psid}_{n}", "text": text.replace("[LẶP]", "").strip()}}
-            payload = {"object": "page", "entry": [{"id": "1", "time": 1, "messaging": [event]}]}
+            events = [event]
+            if "⏎" in text:
+                # Khách gửi liền mấy tin: chạy đúng đường gom tin của webhook (chờ rất ngắn thay cho 6-10 giây)
+                events = [{"sender": {"id": psid}, "recipient": {"id": "page"}, "timestamp": n,
+                           "message": {"mid": f"{psid}_{n}_{k}", "text": part.strip()}}
+                          for k, part in enumerate(text.split("⏎"))]
+            payload = {"object": "page", "entry": [{"id": "1", "time": 1, "messaging": events}]}
             patches = [
                 patch("app.routers.webhook.send_text_message", new_callable=AsyncMock),
                 patch("app.routers.webhook.send_image_message", new_callable=AsyncMock),
@@ -229,6 +251,10 @@ def simulate(real: bool = False, scenarios=None):
                 patch("app.routers.webhook.send_sender_action", new_callable=AsyncMock),
                 patch("app.routers.webhook.send_handover_alert", new_callable=AsyncMock),
             ]
+            if "⏎" in text:
+                from app.config import settings as _st
+                patches.append(patch.object(_st, "MESSAGE_GATHER_SECONDS", 0.05))
+                patches.append(patch.object(_st, "MESSAGE_GATHER_ADDRESS_SECONDS", 0.05))
             if not real:
                 patches.append(patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=fake.post))
             ai_spy = patch("app.services.llm_service._ask_llm", new_callable=AsyncMock, side_effect=orig_ask)
@@ -302,7 +328,7 @@ def find_issues(text, replies, images, prev_replies=()):
 def run(real: bool) -> int:
     problems = 0
     scenarios = SCENARIOS + REAL_SCENARIOS if (real or "--all" in sys.argv) else SCENARIOS
-    scenarios = scenarios + REAL_CHATS_0412
+    scenarios = scenarios + REAL_CHATS_0412 + REAL_CHATS_0512
     if real or "--longtail" in sys.argv:
         scenarios = scenarios + LONGTAIL_SCENARIOS
     for idx, (title, turns) in enumerate(simulate(real, scenarios), 1):

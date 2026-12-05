@@ -98,6 +98,12 @@ def extract_body_measurements_from_text(text: str) -> tuple[Optional[float], Opt
         d = h_m5.group(1)
         h5 = float("1." + (d if len(d) == 2 else d + "0"))
         height = h5 if 1.4 <= h5 <= 1.99 else None  # "M1" là mã mẫu, không phải 1m10
+    if height is None and weight:
+        # "Mình 175 năng 70kg" (chat thật 05/12): số 140-199 đứng riêng cạnh cân nặng là chiều cao (cm)
+        h_m6 = re.search(r'(?<![\d.,/])(1[4-9]\d)(?![\d.,/])(?!\s*(?:kg|kí|ký|ki|jg|kq|kgs|kilo|k|cân|can|k)\b)', text,
+                         re.IGNORECASE)
+        if h_m6 and int(h_m6.group(1)) != int(weight):
+            height = int(h_m6.group(1)) / 100.0
 
     return weight, height
 
@@ -229,8 +235,9 @@ def cart_info(profile: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     except Exception:
         fresh = False
     if not fresh:
-        return {"sdt": "", "dia_chi": "", "da_len_don": ""}
-    return {"sdt": old.get("sdt") or "", "dia_chi": old.get("dia_chi") or "", "da_len_don": old.get("da_len_don") or ""}
+        return {"sdt": "", "dia_chi": "", "da_len_don": "", "ghi_chu": ""}
+    return {"sdt": old.get("sdt") or "", "dia_chi": old.get("dia_chi") or "", "da_len_don": old.get("da_len_don") or "",
+            "ghi_chu": old.get("ghi_chu") or ""}
 
 
 def cart_signature(cart: Dict[str, Any], size: Optional[str] = None) -> str:
@@ -827,7 +834,54 @@ async def generate_response(
     # ---------------------------------------------------------------- đọc mẫu / SĐT / địa chỉ bằng code
     # SĐT / địa chỉ khách gửi: tách ra trước để "12 lê lợi q1" không bị đọc thành quần Q1
     msg_phone = extract_phone(normalized_user_message)
-    msg_addr, _sel_text = extract_address(normalized_user_message, "địa chỉ" in last_bot_low)
+    msg_addr, _sel_text = extract_address(normalized_user_message, "địa chỉ" in last_bot_low or (
+        "địa chỉ" in " ".join(recent_bot[-2:]).lower() and not cart_info(customer_profile)["dia_chi"]))
+    if msg_addr and "\n" in normalized_user_message:
+        # tin gom từ nhiều tin ("36 Nguyễn Văn Cừ" / "P Tân Mai" / "Biên Hoà Đồng Nai"): giữ dấu phẩy giữa các mảnh
+        _lines = [re.sub(r"\s+", " ", x).strip(" ,.;:-") for x in normalized_user_message.split("\n")]
+        _in = [x for x in _lines if x and x in msg_addr]
+        if _in and " ".join(_in) == re.sub(r"\s+", " ", msg_addr).strip():
+            msg_addr = ", ".join(_in)
+    _raw_addr = msg_addr
+    # Khách gửi địa chỉ từng mảnh qua nhiều tin ("36 Nguyễn Văn Cừ" / "P Tân Mai" / "Biên Hoà Đồng Nai", chat thật 05/12):
+    # ghép vào địa chỉ đã có, không đọc "Quận 7" thành quần Q7, không lên đơn khi còn thiếu phường / quận / tỉnh
+    _prev_addr = cart_info(customer_profile)["dia_chi"]
+    _addr_edit = hr.addr_is_edit(normalized_user_message.lower())
+    _asked_addr = bool(re.search(r"địa chỉ|phường|quận/huyện|tỉnh/thành", last_bot_low))
+    if msg_addr and _prev_addr:
+        msg_addr = hr.merge_address(_prev_addr, msg_addr, _addr_edit)
+    elif not msg_addr and hr.addr_fragment(_PHONE_RE.sub(" ", normalized_user_message)) and (
+            _prev_addr or any(v for k, v in hr.addr_parts(normalized_user_message).items() if k != "tinh")) and (
+            _asked_addr or (_prev_addr and (not hr.addr_complete(_prev_addr)
+                                            or hr.addr_adds_part(_prev_addr, normalized_user_message)))):
+        _frag = re.sub(r"\s+", " ", _PHONE_RE.sub(" ", normalized_user_message)).strip(" ,.;:-")
+        # "mình ở Biên Hoà", "giao về quận 7": chỉ giữ phần địa chỉ
+        _frag = re.sub(r"(?i)^(?:dạ|ừ|à|ah|ok)?\s*(?:(?:anh|a|chị|c|em|e|mình|m|tôi|t|nhà)\s+)?(?:ở|o|giao|ship)?\s*(?:về|tới|đến|qua)?\s*",
+                       "", _frag).strip(" ,.;:-") or _frag
+        msg_addr = hr.merge_address(_prev_addr, _frag, _addr_edit)
+        _sel_text = ""
+    if msg_addr and not hr.addr_complete(msg_addr) and not hr.addr_parts(msg_addr)["tinh"]:
+        # "chị ở hà nội" rồi "25 ngõ 4 cầu giấy": ghép tỉnh / thành khách đã nói trước đó
+        for _u in reversed(prev_users[-6:]):
+            _pv = hr.addr_province(_u)
+            if _pv:
+                msg_addr = f"{msg_addr}, {_pv}"
+                break
+    # Ghi chú giao hàng ("Àh thi đó la địa chỉ mình đó. Công ty TNHH ..." rồi "Bạn note vao cho dễ tìm", chat thật 05/12):
+    # ghi vào đơn, không để AI trả lời "em không lưu thông tin vào hệ thống được"
+    note_new = ""
+    note_asked = False
+    _place_note = re.search(r"(?<!\w)(?:công ty|cty|văn phòng|tòa nhà|toà nhà|tiệm|nhà sách|bệnh viện|đối diện|kế bên|"
+                            r"giờ hành chính|gọi trước|giao giờ|giao sau|giao trước)(?!\w)", _lower_msg)
+    if not msg_phone and not _raw_addr and (hr.is_note_request(_lower_msg) or (
+            _place_note and not is_q and (_prev_addr or msg_addr) and not hr.addr_fragment(normalized_user_message))):
+        note_asked = True
+        note_new = hr.note_content(normalized_user_message)
+        if not note_new and hr.is_note_request(_lower_msg) and prev_users:
+            note_new = hr.note_content(prev_users[-1])
+        if not hr.is_note_request(_lower_msg) and _place_note is not None:
+            msg_addr = None if msg_addr and msg_addr != _raw_addr else msg_addr
+        _sel_text = ""
     if _h_now:
         _sel_text = re.sub(r"(?<![\w.])[mM][4-9]\d\b", " ", _sel_text)
     selection = phan_tich_ma_chon(_sel_text)
@@ -859,8 +913,10 @@ async def generate_response(
     # báo giá như quảng cáo, hỏi màu đen hay trắng thay vì "mẫu số mấy")
     _anh_last = [i for i in (profile.get("anh_gan_nhat") or []) if not str(i).endswith("bang_size.jpg")]
     _gio_old = profile.get("gio_hang") or {}
+    # 2 ảnh ghép mẫu mới gửi kèm ảnh áo bóng rổ lúc đầu (kyle 05/12) không làm mất ngữ cảnh áo bóng rổ
+    _collages = set(_new_model_images(None)) | {"/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"}
     bong_ro_focus = bool({"B1", "B2"} & set(ad_codes)) and not (
-        any(i not in _B_IMG.values() for i in _anh_last)
+        any(i not in _B_IMG.values() and i not in _collages for i in _anh_last)
         or any(str(c).upper() not in ("B1", "B2") for c in xem_codes)
         or any(str(c).upper() not in ("B1", "B2") for c in list(_gio_old.get("ao") or []) + list(_gio_old.get("quan") or []))
         or any(str(c).upper() not in ("B1", "B2") for c in selection["ao"] + selection["quan"]))
@@ -868,6 +924,11 @@ async def generate_response(
     _take_word = bool(re.search(r"\b(?:lấy|lay|chốt|chot|đặt|dat|order)\b"
                                 r"|\bcho\s+(?:a|anh|e|em|mình|m|tôi|t|c|chị)\s+(?:\d+\s+)?(?:cái|áo|mẫu|chiếc)\b", _sel_low))
     _bw = [w for w in ("đen", "trắng") if re.search(rf"\b{w}\b", _sel_low)]
+    # Đã chọn 1 màu áo bóng rổ rồi nói màu kia: "Màu đen đi", "đổi lại màu đen", "chốt màu đen" = đổi màu (chat thật 05/12)
+    _old_b = [str(c).upper() for c in list(_gio_old.get("ao") or []) + list(_gio_old.get("quan") or [])]
+    _switch_b = bool(_bw and _old_b and set(_old_b) <= {"B1", "B2"}
+                     and re.search(r"(?<!\w)(?:đổi|doi|đi|thôi|thoi|chốt|chot|lại|hay là|vậy)(?!\w)", _sel_low)
+                     and not re.search(r"(?<!\w)(?:thêm|them|nữa|nua|cả|với|mỗi)(?!\w)|\d\s*(?:áo\s+|cái\s+)?(?:đen|trắng)", _sel_low))
     _bong_ro_ctx = bool(re.search(r"bóng rổ|\(b1\)|\(b2\)|\bb1\b|\bb2\b", last_bot_low)) or any(
         re.search(r"bong ro|basketball", bo_dau(u.lower())) for u in prev_users[-2:]) or bong_ro_focus
     _asked_colour = bool(re.search(r"lấy màu nào|màu nào ạ\?|đen (?:\(b1\) )?hay trắng|mấy áo đen", last_bot_low))
@@ -903,9 +964,11 @@ async def generate_response(
     # Bot vừa hiểu "lấy áo màu đen" là áo bóng rổ B1 (khách quảng cáo) mà khách nói "ko phải": bỏ áo bóng rổ khỏi giỏ,
     # gửi mẫu khác cho khách chọn
     _b_taken = bool(re.search(r"áo bóng rổ b[12] màu (?:đen|trắng) giá", last_bot_low))
+    # "Ah ko cần ạh" sau câu mời lấy thêm 1 món là từ chối lấy thêm, không phải "không phải áo bóng rổ" (chat thật 05/12)
     if det_reply is None and (re.search(r"có phải (?:anh|chị) lấy áo bóng rổ", last_bot_low) or _b_taken) and (
-            hr.is_no(_lower_msg) or re.search(r"\b(?:không|ko|k|hông|hok)\s*(?:phải|fai|đúng)\b|\bnhầm\b|mẫu khác|cái khác",
-                                              _lower_msg)) and not re.search(r"\d", _lower_msg):
+            (hr.is_no(_lower_msg) and not _b_taken)
+            or re.search(r"\b(?:không|ko|k|hông|hok)\s*(?:phải|fai|đúng)\b|\bnhầm\b|mẫu khác|cái khác",
+                         _lower_msg)) and not re.search(r"\d", _lower_msg):
         det_reply = "Dạ vậy anh nhắn giúp em số mẫu ghi trên ảnh, hoặc chụp lại mẫu anh ưng gửi em nha?"
         if _b_taken:
             _gio_b = dict(profile.get("gio_hang") or {})
@@ -954,11 +1017,11 @@ async def generate_response(
     # "cái màu trắng", "cái thứ 2": mẫu khách vừa được xem ảnh
     ref_codes = _resolve_picture_ref(_sel_low, _shown) if (det_reply is None and no_codes and _shown) else []
     if det_reply is None and no_codes and not ref_codes and _bw and _bong_ro_ctx and (
-            _take_word or _asked_colour or re.search(r"\b(?:cái|mẫu|áo|màu)\b", _sel_low)):
+            _take_word or _asked_colour or _switch_b or re.search(r"\b(?:cái|mẫu|áo|màu)\b", _sel_low)):
         ref_codes = [{"đen": "B1", "trắng": "B2"}[w] for w in _bw]
     _ref_note = ""
     if ref_codes:
-        if _take_word or selection.get("so_ao_noi") or (_asked_colour and _bong_ro_ctx):
+        if _take_word or selection.get("so_ao_noi") or (_asked_colour and _bong_ro_ctx) or _switch_b:
             _select(ref_codes, max(1, int(selection.get("so_ao_noi") or 1)) if len(ref_codes) == 1 else 1)
             _m_mau = re.search(r"\b(trắng|đen|kem|xám|xanh|đỏ|be|nâu|hồng|vàng|cam|tím)\b", _sel_low)
             _ref_note = f" màu {_m_mau.group(1)}" if _m_mau and len(ref_codes) == 1 else ""
@@ -1044,7 +1107,13 @@ async def generate_response(
 
     # ---------------------------------------------------------------- giỏ hàng + thông tin giao hàng
     # Giỏ hàng: cộng dồn các mẫu khách chọn qua nhiều tin ("quần 4" rồi "thêm áo 46" = 2 món)
-    cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _sel_low if is_selection else "")
+    _b_new = sorted(set(str(c).upper() for c in selection["ao"] + selection["quan"])) if is_selection else []
+    if _switch_b and len(_b_new) == 1 and _b_new[0] in ("B1", "B2") and _b_new[0] not in _old_b:
+        # đổi màu giữ nguyên số áo đã chọn ("2 áo trắng" rồi "đổi qua đen đi" = 2 áo đen)
+        _select(_b_new, max(len(_old_b), selection["so_luong"]))
+        cart = merge_cart(customer_profile, selection, _sel_low + " đổi")
+    else:
+        cart = merge_cart(customer_profile, selection if is_selection else {"ao": [], "quan": []}, _sel_low if is_selection else "")
     cart["so_luong"] = len(cart["ao"]) + len(cart["quan"])
     info_old = cart_info(customer_profile)
     info = dict(info_old)
@@ -1052,13 +1121,18 @@ async def generate_response(
         info["sdt"] = msg_phone
     if msg_addr:
         info["dia_chi"] = msg_addr
+    note_changed = False
+    if note_new and hr._ad(note_new) not in hr._ad(info_old.get("ghi_chu") or ""):
+        info["ghi_chu"] = f"{info_old['ghi_chu']}; {note_new}" if info_old.get("ghi_chu") else note_new
+        note_changed = True
     contact_changed = bool((msg_phone and msg_phone != info_old["sdt"]) or (msg_addr and msg_addr != info_old["dia_chi"]))
     cart_total_k = tinh_gia(cart["so_luong"])["tong_tien"] // 1000 if cart["so_luong"] else 0
-    if sender_id and (is_selection or msg_phone or msg_addr):
+    if sender_id and (is_selection or msg_phone or msg_addr or note_changed):
         try:
             save_customer_profile(sender_id, gio_hang={
                 "ao": cart["ao"], "quan": cart["quan"], "luc": _now_str(),
                 "sdt": info["sdt"], "dia_chi": info["dia_chi"], "da_len_don": info["da_len_don"],
+                "ghi_chu": info.get("ghi_chu") or "",
             })
         except Exception:
             pass
@@ -1077,18 +1151,23 @@ async def generate_response(
             return "Anh nặng bao nhiêu ký để em chọn size chuẩn ạ?"
         if cart["so_luong"]:
             kind = hr.question_kind(info, known_size, has_measure)
+            if kind == "address_more":
+                return hr.addr_missing_question(info["dia_chi"])
             return hr.pick(kind, recent_bot) if kind else ""
         if not known_size and not has_measure:
             return hr.pick("size", recent_bot)
         return hr.pick("colour" if bong_ro_focus else "model", recent_bot)
 
     _B_PHOTOS = [_B_IMG["B1"], _B_IMG["B2"]]
+    # Lần đầu gửi ảnh áo bóng rổ: gửi kèm 2 ảnh ghép mẫu mới để khách thấy nhiều mẫu, dễ lấy 2 món
+    # (kyle 05/12: "tôi muốn gửi 2 cái mẫu mới kia để có nhiều mẫu")
+    _B_FIRST = _B_PHOTOS + [i for i in _new_model_images(None) if i not in _B_PHOTOS]
 
     def _bong_ro_first(lead: str) -> None:
         """Lần đầu khách hỏi áo bóng rổ: trả lời + giới thiệu 2 màu + giá như quảng cáo, gửi ảnh B1 B2, rồi mới hỏi."""
         nonlocal det_reply, det_images, det_follow, ma_vua_xem_new
         det_reply = hr.bong_ro_with_photos(lead)
-        det_images = list(_B_PHOTOS)
+        det_images = list(_B_FIRST)
         det_follow = next_q() or hr.pick("colour", recent_bot)
         ma_vua_xem_new = ["B1", "B2"]
 
@@ -1100,7 +1179,7 @@ async def generate_response(
 
     # 1. TỰ LÊN ĐƠN: đủ giỏ + size + SĐT + địa chỉ thì code tự tạo đơn (không phụ thuộc AI)
     if (det_reply is None and cart["so_luong"] and sel_clear and known_size and info["sdt"] and info["dia_chi"]
-            and (not placed_before or contact_changed)):
+            and hr.addr_complete(info["dia_chi"]) and (not placed_before or contact_changed or note_changed)):
         size_quan = profile.get("size_quan")
         if known_weight:
             try:
@@ -1119,6 +1198,7 @@ async def generate_response(
                 dia_chi=info["dia_chi"],
                 ten_khach_hang=customer_name or "Khách hàng",
                 sender_id=sender_id or "",
+                ghi_chu=info.get("ghi_chu") or "",
             )
         except Exception as ex:
             logger.error(f"Auto order failed: {ex}")
@@ -1128,6 +1208,20 @@ async def generate_response(
             tool_calls_made.append("tao_don_hang")
             det_reply = hr.order_reply(cart, cart_total_k, known_size, size_quan if cart["quan"] else None, info,
                                        updated=bool(info["da_len_don"]), goi=goi)
+            if note_changed and placed_before and not contact_changed:
+                det_reply = hr.note_reply(note_new, order_done=True, goi=goi)
+            elif _switch_b and info["da_len_don"]:
+                det_reply = det_reply.replace("em cập nhật đơn", "em đổi màu áo, cập nhật đơn", 1)
+
+    # 1b. Ghi chú giao hàng khi đơn chưa đủ thông tin (hoặc chưa rõ khách muốn ghi gì)
+    if det_reply is None and note_asked:
+        if not note_new:
+            det_reply = f"Dạ {goi} muốn em ghi chú gì cho shipper ạ?"
+        elif not note_changed and placed_before:
+            det_reply = f"Dạ em ghi chú vào đơn rồi nha {goi}, shipper tới sẽ thấy ạ, em cảm ơn {goi} ❤️"
+        else:
+            _nq = next_q()
+            det_reply = hr.note_reply(note_new, order_done=placed_before and not _nq, goi=goi) + (f"\n{_nq}" if _nq else "")
 
     # 2. Khách chọn mẫu: báo đúng giỏ + giá do code đếm
     if det_reply is None and is_selection:
@@ -1138,14 +1232,14 @@ async def generate_response(
                                               with_price=not _price_said)
             ma_vua_xem_new = ["B1", "B2"]
             if not has_sent_product_photos:
-                det_images = list(_B_PHOTOS)
+                det_images = list(_B_FIRST)
         elif not sel_clear:
             det_reply = hr.unclear_reply(selection, cart, selection_missing, _lower_msg)
             if selection.get("hoi_mau"):
                 ma_vua_xem_new = ["B1", "B2"]
                 det_images = [i for i in (_B_IMG["B1"], _B_IMG["B2"]) if i not in (profile.get("anh_gan_nhat") or [])]
         elif placed_before:
-            det_reply = f"Dạ {hr.mo_ta_gio(cart)} em lên đơn cho anh rồi nha, hàng tới trong 1-4 ngày ạ."
+            det_reply = f"Dạ {hr.mo_ta_gio(cart)} em lên đơn cho anh rồi nha, hàng tới trong 1-4 ngày ạ, em cảm ơn anh ❤️"
         else:
             det_reply = hr.selection_reply(cart, cart_total_k, known_size, has_measure, info, recent_bot)
             if not cart["quan"] and re.search(r"(?:có|co|còn|con|xem|thêm|them)\s*(?:quần|quan|short)|(?:quần|quan|short)\s*(?:nào|nao|gì|gi|ko|không|khong|k)\b", _lower_msg):
@@ -1278,7 +1372,7 @@ async def generate_response(
         # "1m70 65kg" / "170 65" trả lời lời chào quảng cáo: báo size, gửi ảnh B1 B2 kèm giá, rồi hỏi màu
         _head, _, _tail = det_reply.rpartition("\n")
         det_reply = hr.bong_ro_with_photos(_head)
-        det_images = list(_B_PHOTOS)
+        det_images = list(_B_FIRST)
         det_follow = _tail
         ma_vua_xem_new = ma_vua_xem_new or (["B1", "B2"] if not xem_codes else None)
     if det_reply is not None and _w_now and not det_images and not has_sent_product_photos and not cart["so_luong"] \
@@ -1296,7 +1390,7 @@ async def generate_response(
             q = next_q()
             det_reply = hr.size_change_reply(size_now) + (f"\n{q}" if q else "")
         else:
-            det_reply = f"Dạ em ghi size {size_now} cho anh rồi nha.\n{hr.pick('model', recent_bot)}"
+            det_reply = f"Dạ em ghi size {size_now} cho anh rồi nha.\n{next_q() or hr.pick('model', recent_bot)}"
 
     # 9b. "mình muốn mặc áo rộng chút": lên 1 size (XL là size lớn nhất), rồi hỏi tiếp bước đang dở (chat thật 04/12)
     if det_reply is None and re.search(r"(?:muốn|thích|mặc|lấy|cho)\s+(?:áo\s+|size\s+|form\s+)?rộng|rộng (?:chút|xíu|tí|hơn)",
@@ -1337,6 +1431,10 @@ async def generate_response(
     # 12b. Đổi địa chỉ / sđt
     if det_reply is None and hr.change_contact_kind(_lower_msg):
         det_reply = hr.change_contact_reply(hr.change_contact_kind(_lower_msg), placed_before)
+    # "Bạn đổi lại giup minh" chưa nói đổi gì (chat thật 05/12): hỏi lại, không để AI đoán
+    if det_reply is None and (cart["so_luong"] or placed_before) and not is_selection and not size_now and not _bw \
+            and re.search(r"(?<!\w)(?:đổi|doi|sửa|sua)(?!\w)", _lower_msg) and len(_lower_msg.split()) <= 8:
+        det_reply = f"Dạ được {goi}, {goi} muốn đổi màu, size hay địa chỉ ạ?"
 
     # 13. Chào ("ib", "?", "ok" là tin đầu tiên cũng chào như bình thường)
     _first_contact = not recent_bot
@@ -1432,7 +1530,17 @@ async def generate_response(
 
     # 18. "không", "thôi" / "ok", "dạ", "👍": đáp theo câu bot vừa hỏi
     if det_reply is None and hr.is_no(_lower_msg):
-        det_reply = hr.no_reply(_last_bot, placed_before, recent_bot)
+        _nq = next_q() if cart["so_luong"] else ""
+        if _nq and re.search(r"thêm 1 món|lấy thêm|mẫu khác|đủ 2 món", last_bot_low):
+            # "Ah ko cần ạh" sau câu mời lấy thêm món: hỏi tiếp bước đang dở của đơn (sđt, địa chỉ...)
+            det_reply = f"Dạ vâng {goi}, {hr.lower_first(_nq)}"
+        else:
+            det_reply = hr.no_reply(_last_bot, placed_before, recent_bot)
+    # ":)))", "haha": đáp nhẹ, không để AI nói lại tổng tiền
+    if det_reply is None and re.fullmatch(r"\s*(?:[:;=]+\s*[)D]+|[)]{2,}|(?:ha|he|hi|hj|kk|kaka|hihi|haha|hehe|=\)+)+)\s*[!.]*\s*", _lower_msg):
+        _nq = next_q()
+        det_reply = f"Dạ hihi, {hr.lower_first(_nq)}" if _nq else ("Dạ hihi, em cảm ơn anh ạ ❤️" if placed_before
+                                                                  else f"Dạ hihi, {hr.lower_first(hr.pick('model', recent_bot))}")
     if det_reply is None and hr.is_ack(_lower_msg):
         prev_acks = 0
         for u in reversed(prev_users):
@@ -1567,7 +1675,10 @@ async def generate_response(
                 if not has_sent_product_photos:
                     suggested_images = _new_model_images(customer_profile)
                 follow_up_text = "Anh xem ưng mẫu nào thì nhắn em số mẫu nha?" if suggested_images else (next_q() or hr.pick("model", recent_bot))
-            # f. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
+            # f. AI nói không lưu / không ghi được thông tin, nhắc "hệ thống" (chat thật 05/12): không gửi, hỏi chủ shop
+            if re.search(r"(?i)không (?:thể )?(?:lưu|ghi|note)|hệ thống|không có quyền|trợ lý ảo|\bbot\b|chatbot", reply_text):
+                reply_text = hr.OWNER_REPLY
+            # g. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
             if hr.needs_owner(reply_text):
                 reply_text = hr.OWNER_REPLY
             reply_text = enforce_brevity(reply_text)
@@ -1639,6 +1750,7 @@ async def generate_response(
                 save_customer_profile(sender_id, gio_hang={
                     "ao": cart["ao"], "quan": cart["quan"], "luc": _now_str(),
                     "sdt": info["sdt"], "dia_chi": info["dia_chi"], "da_len_don": cart_signature(cart, known_size),
+                    "ghi_chu": info.get("ghi_chu") or "",
                 })
             if ma_vua_xem_new:
                 save_customer_profile(sender_id, ma_vua_xem={"ma": list(ma_vua_xem_new), "luc": _now_str()})

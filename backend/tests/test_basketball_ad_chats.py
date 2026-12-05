@@ -20,6 +20,8 @@ sim = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sim)
 
 B_PHOTOS = ["model_B1.jpg", "model_B2.jpg"]
+# kyle 05/12: lần đầu gửi ảnh áo bóng rổ thì gửi kèm 2 ảnh ghép mẫu mới để khách thấy nhiều mẫu
+B_FIRST = B_PHOTOS + ["mau_moi_1.png", "mau_moi_2.png"]
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +57,8 @@ def test_bot_never_says_old_price_or_cream_or_newest_collage_to_ad_customers(cha
             assert "gồm ship" not in reply and "180k (gồm" not in reply, (title, text, reply)
             assert "kem" not in reply.lower() or "không có màu kem" in reply, (title, text, reply)
             assert "2 mẫu mới nhất" not in reply, (title, text, reply)
-            assert "mau_moi_1.png" not in imgs, (title, text, imgs)
+            # ảnh ghép mẫu mới chỉ gửi kèm ảnh áo bóng rổ (khách quảng cáo luôn thấy áo mình bấm vào)
+            assert "mau_moi_1.png" not in imgs or imgs[:2] == B_PHOTOS, (title, text, imgs)
 
 
 def test_meta_notices_get_no_reply(chats):
@@ -74,7 +77,7 @@ def test_meta_notices_get_no_reply(chats):
 def test_size_question_gets_sizes_photos_price_and_measure_question(chats, title, text):
     reply, imgs = _turn(chats, title, text)
     assert "S, M, L, XL" in reply
-    assert imgs == B_PHOTOS
+    assert imgs == B_FIRST
     assert "150k + 30k ship" in reply
     assert "cao nặng" in reply.split("\n")[-1] and reply.rstrip().endswith("?")
 
@@ -86,7 +89,7 @@ def test_size_question_gets_sizes_photos_price_and_measure_question(chats, title
 def test_price_question_quotes_like_the_ad_with_photos(chats, title, text):
     reply, imgs = _turn(chats, title, text)
     assert "150k + 30k ship" in reply and "300k" in reply
-    assert imgs == B_PHOTOS
+    assert imgs == B_FIRST
     assert "cao nặng" in reply.split("\n")[-1]
 
 
@@ -94,7 +97,7 @@ def test_bare_numbers_reply_to_ad_greeting(chats):
     reply, imgs = _turn(chats, "Quảng cáo mới: Giá bao nhiêu, trả lời số trơn", "170 65")
     assert "1m70 65kg" in reply and "áo M" in reply and "đen hay trắng" in reply
     reply, imgs = _turn(chats, "Quảng cáo mới: trả lời lời chào bằng số đo", "1m80 85kg")
-    assert "áo XL" in reply and imgs == B_PHOTOS and "150k + 30k ship" in reply and "đen hay trắng" in reply
+    assert "áo XL" in reply and imgs == B_FIRST and "150k + 30k ship" in reply and "đen hay trắng" in reply
     reply, _ = _turn(chats, "Quảng cáo mới: Giá bao nhiêu, trả lời số trơn", "lấy 1 đen 1 trắng")
     assert "B1, B2 là 300k freeship" in reply and "sđt" in reply
 
@@ -114,7 +117,7 @@ def test_162_63kg_is_height_and_weight(chats):
 
 def test_one_shirt_asks_black_or_white(chats):
     reply, imgs = _turn(chats, "04/12 K8 lấy 1 áo đen, muốn rộng", "Cho mình 1 áo với")
-    assert "đen (B1) hay trắng (B2)" in reply and "mẫu số mấy" not in reply and imgs == B_PHOTOS
+    assert "đen (B1) hay trắng (B2)" in reply and "mẫu số mấy" not in reply and imgs == B_FIRST
     reply, _ = _turn(chats, "04/12 K8 lấy 1 áo đen, muốn rộng", "Mình cao m76 nặng 90kg")
     assert "áo XL" in reply and "sđt" in reply and "quần" not in reply
     reply, _ = _turn(chats, "04/12 K8 lấy 1 áo đen, muốn rộng", "Mình muốn mặc áo rộng chút")
@@ -125,7 +128,7 @@ def test_one_shirt_asks_black_or_white(chats):
 
 def test_colour_question_only_black_and_white(chats):
     reply, imgs = _turn(chats, "04/12 K11 hỏi màu, chọn kem", "Áo có màu gì?")
-    assert "đen (B1)" in reply and "trắng (B2)" in reply and "kem" not in reply and imgs == B_PHOTOS
+    assert "đen (B1)" in reply and "trắng (B2)" in reply and "kem" not in reply and imgs == B_FIRST
     reply, _ = _turn(chats, "04/12 K11 hỏi màu, chọn kem", "Kem")
     assert "không có màu kem" in reply and "đen (B1)" in reply
 
@@ -137,7 +140,7 @@ def test_black_price_question(chats):
 
 def test_no_2xl_and_height_after_weight(chats):
     reply, imgs = _turn(chats, "04/12 K14 hỏi 2XL, 102kg", "có 2XL không?")
-    assert "không có 2XL" in reply and "XL" in reply and imgs == B_PHOTOS
+    assert "không có 2XL" in reply and "XL" in reply and imgs == B_FIRST
     reply, _ = _turn(chats, "04/12 K14 hỏi 2XL, 102kg", "cao m93 . số đo như này ha em?")
     assert "1m93 102kg" in reply and "áo XL" in reply
     reply, _ = _turn(chats, "04/12 K14 hỏi 2XL, 102kg", "hello 👋")
@@ -150,7 +153,7 @@ def test_no_2xl_and_height_after_weight(chats):
 
 def test_fabric_typo_answered(chats):
     reply, imgs = _turn(chats, "04/12 K7 xem chất vải", "Xem chat vãi shop")
-    assert "cotton 100%" in reply and imgs == B_PHOTOS
+    assert "cotton 100%" in reply and imgs == B_FIRST
 
 
 def test_double_tap_answered_once(chats):
@@ -259,7 +262,7 @@ def test_freeship_question_in_ad_referral_is_answered_not_just_greeted():
         client.post("/webhook", json=payload)
     texts = " ".join(c.args[1] for c in t.await_args_list)
     assert "150k + 30k ship" in texts and "300k" in texts
-    assert [c.args[1].rsplit("/", 1)[-1] for c in i.await_args_list] == B_PHOTOS
+    assert [c.args[1].rsplit("/", 1)[-1] for c in i.await_args_list] == B_FIRST
 
 
 def test_duplicate_text_within_90s():

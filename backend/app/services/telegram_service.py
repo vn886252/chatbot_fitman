@@ -219,11 +219,14 @@ async def send_new_order_notification(order: Dict[str, Any]) -> bool:
         kenh = "Website" if ad_src.get("channel") == "website" else "Messenger"
         ad_line = f"\n🎯 <b>Nguồn đơn:</b> Quảng cáo Facebook → {kenh} (<b>{camp}</b>{ad_name_str}{p_str})"
 
+    _note = str(order.get("ghi_chu") or "").strip()
+    note_line = f"\n📝 <b>Ghi chú:</b> {html.escape(_note)}" if _note else ""
+
     msg = f"""{title}
 🔖 <b>Mã đơn:</b> <code>{order_id}</code>
 
 {customer_info}{ad_line}
-📍 <b>Địa chỉ:</b> {dia_chi}
+📍 <b>Địa chỉ:</b> {dia_chi}{note_line}
 📦 <b>Số lượng:</b> {so_luong} món
 📋 <b>Chi tiết món:</b>
 {items_html}

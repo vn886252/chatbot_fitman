@@ -334,7 +334,7 @@ def test_cart_total_and_delivery_questions(runs):
 def test_first_measurement_sends_photos(runs):
     (text, reply, imgs), = _all(runs["Số đo lần đầu"])
     # Khách mới (thường từ quảng cáo áo bóng rổ) gửi số đo: báo size, gửi ảnh đen B1, trắng B2, hỏi lấy màu nào
-    assert "áo L" in reply and imgs == ["model_B1.jpg", "model_B2.jpg"]
+    assert "áo L" in reply and imgs == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
     assert re.search(r"màu|mẫu", reply.split("\n")[-1]) and reply.rstrip().endswith("?")
 
 

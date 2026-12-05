@@ -202,8 +202,10 @@ async def test_generate_response_only_two_models_on_initial_query():
         # Khách mới hỏi xem mẫu (thường từ quảng cáo áo bóng rổ, Facebook không gửi thông tin quảng cáo):
         # gửi 2 ảnh áo bóng rổ đen B1, trắng B2 + giá như quảng cáo, nói thêm là còn nhiều mẫu khác
         res = await generate_response([], "cho mình xem mẫu áo với shop")
+        # áo bóng rổ đen / trắng + 2 ảnh ghép mẫu mới (kyle 05/12: cho khách thấy nhiều mẫu)
         assert res["suggested_images"] == ["/static/products/new_models/model_B1.jpg",
-                                           "/static/products/new_models/model_B2.jpg"]
+                                           "/static/products/new_models/model_B2.jpg",
+                                           "/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"]
         assert "150k + 30k ship" in res["reply_text"] and "mẫu khác" in res["reply_text"]
         assert res["follow_up_text"].endswith("?")
 

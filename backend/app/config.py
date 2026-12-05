@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     ))
     # Bot nhắn như người thật: hiện "đang soạn tin..." và chờ chút trước mỗi tin (giây, 0 = tắt)
     HUMAN_TYPING_DELAY: float = Field(default=1.0)
+    # Khách nhắn nhiều tin liền nhau ("Cho mình size L nha" / "Hay XL", địa chỉ gửi từng mảnh): chờ khách ngừng nhắn
+    # chừng này giây rồi trả lời 1 lần cho cả cụm (kyle 05/12). Lúc bot đang xin sđt / địa chỉ thì chờ lâu hơn. 0 = tắt
+    MESSAGE_GATHER_SECONDS: float = Field(default=6.0)
+    MESSAGE_GATHER_ADDRESS_SECONDS: float = Field(default=10.0)
     # Tự xử lý BÌNH LUẬN trên bài/quảng cáo (cần webhook "feed" + quyền pages_read_user_content, pages_manage_engagement)
     COMMENT_AUTO_REPLY: bool = Field(default=False)  # TẮT mặc định: bật bằng biến môi trường trên Render khi token trang đủ quyền
     COMMENT_PUBLIC_REPLY: bool = Field(default=True)       # trả lời ngắn công khai dưới bình luận

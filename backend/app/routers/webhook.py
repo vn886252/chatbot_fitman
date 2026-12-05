@@ -2,6 +2,7 @@ import re
 import time
 import asyncio
 import logging
+from typing import Optional
 from collections import defaultdict, OrderedDict
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from app.config import settings
@@ -54,6 +55,59 @@ ERROR_SUPPRESS_WINDOW = 60.0
 # 4. Khách bấm 2 lần cùng 1 câu hỏi mẫu của quảng cáo trong vài giây: chỉ trả lời 1 lần (chat thật 04/12)
 _last_text_seen: dict[str, tuple] = {}
 DUPLICATE_TEXT_WINDOW = 90.0
+
+
+# 5. Gom tin: khách nhắn nhiều tin liền nhau thì chờ khách ngừng nhắn rồi trả lời 1 lần (kyle 05/12: khách gửi
+#    địa chỉ từng chút, bot trả lời lia lịa từng tin)
+_pending_texts: dict[str, list] = defaultdict(list)
+_pending_seq: dict[str, int] = defaultdict(int)
+_ADDR_ASK_RE = re.compile(r"sđt|số điện thoại|địa chỉ|phường|quận|tỉnh")
+
+
+def _gather_window(sender_id: str, text: str) -> float:
+    """Số giây chờ khách nhắn tiếp. Đang xin sđt / địa chỉ, hoặc tin giống mảnh địa chỉ / sđt: chờ lâu hơn."""
+    base = float(settings.MESSAGE_GATHER_SECONDS or 0)
+    addr = float(settings.MESSAGE_GATHER_ADDRESS_SECONDS or 0)
+    if base <= 0 and addr <= 0:
+        return 0.0
+    last_bot = ""
+    for m in reversed(_conversation_history.get(sender_id, [])):
+        if m.get("role") == "assistant":
+            last_bot = str(m.get("content") or "").lower()
+            break
+    t = text or ""
+    looks_contact = bool(re.search(r"\d{9,}|(?:^|\s)\d+[a-zA-Z]?(?:/\d+)*\s+\w", t)) or hr.addr_fragment(t)
+    if (_ADDR_ASK_RE.search(last_bot.rsplit("\n", 1)[-1]) or looks_contact) and addr > 0:
+        return max(addr, base)
+    return base
+
+
+def merge_gathered(parts: list) -> str:
+    """Ghép các tin khách vừa nhắn liền nhau thành 1 tin (bỏ tin lặp liền nhau do bấm 2 lần)."""
+    out: list = []
+    for p in parts:
+        p = (p or "").strip()
+        if not p:
+            continue
+        if out and re.sub(r"\W+", "", p.lower()) == re.sub(r"\W+", "", out[-1].lower()):
+            continue
+        out.append(p)
+    return "\n".join(out)
+
+
+async def gather_text(sender_id: str, text: str) -> Optional[str]:
+    """Chờ khách nhắn xong. Trả cả cụm tin để trả lời 1 lần, hoặc None nếu tin mới hơn sẽ trả lời thay."""
+    window = _gather_window(sender_id, text)
+    if window <= 0:
+        return text
+    _pending_texts[sender_id].append(text)
+    _pending_seq[sender_id] += 1
+    mine = _pending_seq[sender_id]
+    await asyncio.sleep(window)
+    if _pending_seq[sender_id] != mine:
+        return None
+    parts = _pending_texts.pop(sender_id, [])
+    return merge_gathered(parts) or text
 
 
 def is_duplicate_text(sender_id: str, text: str) -> bool:
@@ -143,9 +197,15 @@ async def send_ad_greeting(sender_id: str, campaign: dict) -> None:
     """Khách vừa bấm quảng cáo (chưa nhắn gì): câu giới thiệu mẫu quảng cáo, ảnh mẫu, rồi câu hỏi."""
     from app.services.customer_service import save_customer_profile
     greeting = str(campaign.get("greeting_text") or "").strip()
-    images = campaign.get("resolved_images") or []
+    images = list(campaign.get("resolved_images") or [])
     lines = [x.strip() for x in greeting.split("\n") if x.strip()]
     head, tail = (lines[0], " ".join(lines[1:])) if len(lines) > 1 else (greeting, "")
+    # Gửi kèm 2 ảnh ghép mẫu mới sau ảnh mẫu quảng cáo để khách thấy nhiều mẫu, dễ lấy 2 món (kyle 05/12)
+    _collages = ["/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"]
+    if images and not set(images) & set(_collages):
+        images += _collages
+        if head and "mẫu mới" not in greeting:
+            head = f"{head} Em gửi thêm anh mấy mẫu mới bên em, lấy 2 món là 300k freeship nha."
     if head:
         await send_text_message(sender_id, head)
     for img in images:
@@ -317,6 +377,13 @@ async def _handle_comment(page_id: str, value: dict) -> None:
 async def process_webhook_data(data: dict) -> None:
     """Xử lý các tin nhắn trong 1 lần Facebook gọi webhook (tin của cùng 1 khách chạy lần lượt theo khóa từng khách)."""
     if data.get("object") == "page":
+        # Facebook có lúc gửi nhiều tin của 1 khách trong cùng 1 lần gọi: tin cuối cùng trả lời cho cả cụm
+        _last_text_event: dict = {}
+        for _entry in data.get("entry", []) or []:
+            for _ev in _entry.get("messaging", []) or []:
+                _msg = _ev.get("message") or {}
+                if _msg.get("text") and not _msg.get("is_echo") and not _msg.get("attachments"):
+                    _last_text_event[(_ev.get("sender") or {}).get("id")] = id(_ev)
         for entry in data.get("entry", []):
             # Bình luận mới trên bài / quảng cáo (webhook field "feed")
             # Chạy riêng từng bình luận (có chờ 20-60s cho giống người) để không làm chậm tin nhắn Messenger
@@ -376,6 +443,11 @@ async def process_webhook_data(data: dict) -> None:
                         "chúng tôi có thể giúp gì cho bạn",
                         "bạn đang tìm mẫu áo",
                         "đã đặt giai đoạn",
+                        # Tin nhắc tự động của Meta khi khách im lâu (chat thật 05/12)
+                        "thật ngại quá",
+                        "that ngai qua",
+                        "có làm gì a giận",
+                        "có làm gì anh giận",
                     ])
                     first_at = _first_contact_at.get(customer_id) if customer_id else None
                     if not is_meta_automated and first_at is not None and time.time() - first_at < GREETING_ECHO_WINDOW:
@@ -526,6 +598,16 @@ async def process_webhook_data(data: dict) -> None:
                 if sender_id and (user_text or has_image):
                     record_last_customer(sender_id)
                     _mark_first_contact(sender_id)
+                    if user_text and not has_image:
+                        if _last_text_event.get(sender_id) not in (None, id(event)) and _gather_window(sender_id, user_text) > 0:
+                            _pending_texts[sender_id].append(user_text)
+                            _pending_seq[sender_id] += 1
+                            continue
+                        gathered = await gather_text(sender_id, user_text)
+                        if gathered is None:
+                            logger.info(f"[Gather] {sender_id} nhắn tiếp, gộp '{user_text[:40]}' vào tin sau.")
+                            continue
+                        user_text = gathered
                     user_lock = _user_locks[sender_id]
                     async with user_lock:
                         try:

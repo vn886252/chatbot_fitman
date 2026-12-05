@@ -39,6 +39,11 @@ QUESTIONS: Dict[str, List[str]] = {
         "Anh gửi em thêm địa chỉ nhận hàng nha?",
         "Anh cho em xin địa chỉ nhận hàng (số nhà, đường, phường, tỉnh) ạ?",
     ],
+    # Địa chỉ còn thiếu phường / quận / tỉnh (khách gửi từng mảnh): llm_service hỏi đúng phần thiếu bằng addr_missing_question
+    "address_more": [
+        "Anh gửi em thêm phường/xã, quận/huyện, tỉnh/thành để shipper giao đúng nha?",
+        "Anh cho em xin địa chỉ đầy đủ (phường, quận, tỉnh) để em lên đơn nha?",
+    ],
     "model": [
         "Anh ưng mẫu nào ạ?",
         "Anh thích mẫu số mấy để em giữ size cho mình ạ?",
@@ -54,8 +59,8 @@ QUESTIONS: Dict[str, List[str]] = {
     ],
     # Áo bóng rổ (quảng cáo) chỉ có đen B1 / trắng B2: hỏi màu thay cho "mẫu số mấy"
     "colour": [
-        "Anh lấy màu đen hay trắng ạ?",
-        "Anh ưng màu đen hay trắng để em giữ size cho mình ạ?",
+        "Anh lấy màu đen hay trắng, hay ưng thêm mẫu nào nữa ạ?",
+        "Anh ưng màu đen hay trắng, lấy thêm mẫu khác cho đủ 2 món freeship không ạ?",
     ],
 }
 
@@ -89,6 +94,8 @@ def question_kind(info: Dict[str, Any], known_size: Optional[str], has_measureme
         return "phone"
     if not info.get("dia_chi"):
         return "address"
+    if not addr_complete(info["dia_chi"]):
+        return "address_more"
     return ""
 
 
@@ -219,14 +226,22 @@ BONG_RO_COLOURS = "Dạ áo bóng rổ có 2 màu đen (B1) với trắng (B2) n
 BONG_RO_HELLO = "Dạ em chào anh, áo bóng rổ bên em có 2 màu đen (B1) với trắng (B2), giá 150k + 30k ship nha anh."
 
 
-def bong_ro_with_photos(lead: str) -> str:
-    """Câu trả lời lần đầu cho khách hỏi áo bóng rổ: thêm câu giới thiệu ảnh 2 màu + giá (nếu câu chưa có)."""
+MORE_MODELS_NOTE = "Em gửi thêm anh mấy mẫu mới bên em, lấy 2 món là 300k freeship nha."
+
+
+def bong_ro_with_photos(lead: str, more: bool = True) -> str:
+    """Câu trả lời lần đầu cho khách hỏi áo bóng rổ: thêm câu giới thiệu ảnh 2 màu + giá (nếu câu chưa có).
+    more=True: bot gửi kèm 2 ảnh mẫu mới (kyle 05/12: cho khách thấy nhiều mẫu để chốt được nhiều món)."""
     low = (lead or "").lower()
     if "(b1)" in low and "(b2)" in low and "150k" in low:
-        return lead
-    ten = "" if "bóng rổ" in low else "áo bóng rổ "
-    gia = "" if "150k" in low else ", giá 150k + 30k ship"
-    return f"{lead} Em gửi anh {ten}2 màu đen (B1), trắng (B2){gia} nha.".strip()
+        out = lead
+    else:
+        ten = "" if "bóng rổ" in low else "áo bóng rổ "
+        gia = "" if "150k" in low else ", giá 150k + 30k ship"
+        out = f"{lead} Em gửi anh {ten}2 màu đen (B1), trắng (B2){gia} nha."
+    if more and "mẫu mới" not in out:
+        out = f"{out} {MORE_MODELS_NOTE}" if "300k" not in out else f"{out} Em gửi thêm anh mấy mẫu mới bên em nha."
+    return out.strip()
 
 
 def bong_ro_ask_colour(n: int, tong_k: int, with_price: bool) -> str:
@@ -316,6 +331,8 @@ def contact_reply(got_phone: bool, got_addr: bool, cart_n: int, info: Dict[str, 
         return f"Dạ em lưu {nhan} rồi nha anh.\nAnh ưng mẫu nào để em lên đơn luôn ạ?"
     kind = question_kind(info, known_size, has_measurements)
     first = f"Dạ em nhận {nhan} rồi nha anh."
+    if kind == "address_more":
+        return f"{first}\n{addr_missing_question(info['dia_chi'])}"
     return f"{first}\n{pick(kind, recent_bot)}" if kind else first
 
 
@@ -452,8 +469,9 @@ _YES_RE = re.compile(
     r"lấy hết)\s*(?:e|em|nha|nhé|ạ|a|luôn|đi|shop)?\s*[.!👍]*\s*$"
 )
 _NO_RE = re.compile(
-    r"^\s*(?:không|ko|k|hông|hok|khỏi|thôi|chưa|ko cần|không cần|khỏi cần|chưa cần|dạ không|dạ thôi|thôi khỏi|ko đâu|không đâu)"
-    r"\s*(?:e|em|ạ|a|nha|nhé|shop|đâu|nữa)?\s*(?:e|em|ạ|a|nha|nhé)?\s*[.!]*\s*$"
+    r"^\s*(?:(?:à|àh|ah|á|uhm|um|ừm|ừ|dạ|thôi)\s*,?\s*)?"  # "Ah ko cần ạh" (chat thật 05/12)
+    r"(?:không|ko|k|hông|hok|khỏi|thôi|chưa|ko cần|không cần|khỏi cần|chưa cần|dạ không|dạ thôi|thôi khỏi|ko đâu|không đâu)"
+    r"\s*(?:e|em|ạ|ạh|a|nha|nhé|shop|đâu|nữa)?\s*(?:e|em|ạ|ạh|a|nha|nhé|đâu)?\s*[.!]*\s*$"
 )
 _THINK_RE = re.compile(
     r"suy nghĩ|suy nghi|tham khảo|tham khao|để (?:a|anh|e|em|c|chị|mình|t|tôi)? ?(?:xem|coi|tính) (?:đã|lại|thêm)|"
@@ -993,15 +1011,36 @@ _SIZE_ASKED_RE = re.compile(
 )
 
 
+_SIZE_PICK_RE = re.compile(
+    r"(?:^|[\s,.])(?:lấy|lay|hay|chọn|chon|thôi|vậy|v|cứ lấy|cu lay|cho\s+(?:mình|minh|em|anh|a|e|m|tôi|t|chị|c))"
+    r"\s+(?:size\s+|sz\s+|cỡ\s+|áo\s+)?(xxl|2xl|xl|[sml])\b(?![\w])"
+    r"|^\s*(?:size\s+|sz\s+)?(xxl|2xl|xl|[sml])\s*(?:nha|nhé|nhe|đi|đu|ạ|luôn|lun|e|em|nha e|nha em)?\s*[.!]*\s*$"
+)
+
+
+def _last_size(pattern: "re.Pattern", text: str) -> Optional[str]:
+    found = [next(g for g in m.groups() if g) for m in pattern.finditer(text or "")]
+    if not found:
+        return None
+    sz = found[-1].upper()
+    return "XXL" if sz == "2XL" else sz
+
+
 def size_from_message(text_lower: str, is_question: bool, has_order_verb: bool) -> Optional[str]:
-    """Size khách CHỐT trong tin này (hỏi "size L còn ko" thì không tính)."""
-    m = _SIZE_CHANGE_RE.search(text_lower or "")
-    if m:
-        return m.group(1).upper()
-    m = _SIZE_STATED_RE.search(text_lower or "")
-    if m and (has_order_verb or not is_question):
-        return m.group(1).upper()
-    return None
+    """Size khách CHỐT trong tin này (hỏi "size L còn ko" thì không tính). Nhắc nhiều size thì lấy size nói sau cùng
+    ("Cho mình size L nha, Hay XL" -> XL)."""
+    picks = []
+    for m in _SIZE_CHANGE_RE.finditer(text_lower or ""):
+        picks.append((m.start(), m.group(1).upper()))
+    for m in _SIZE_PICK_RE.finditer(text_lower or ""):
+        g = next(x for x in m.groups() if x).upper()
+        picks.append((m.start(), "XXL" if g == "2XL" else g))
+    if not is_question or has_order_verb:
+        for m in _SIZE_STATED_RE.finditer(text_lower or ""):
+            picks.append((m.start(), m.group(1).upper()))
+    if not picks:
+        return None
+    return max(picks)[1]
 
 
 def asked_size(text_lower: str) -> Optional[str]:
@@ -1073,3 +1112,153 @@ def split_bubbles(text: str) -> List[str]:
     if len(lines) == 2 and len(lines[0]) <= 220 and len(lines[1]) <= 160:
         return lines
     return [text]
+
+
+# ---------------------------------------------------------------------------
+# Địa chỉ giao hàng: khách hay gửi từng mảnh ("36 Nguyễn Văn Cừ" / "P Tân Mai" / "Biên Hoà Đồng Nai", chat thật 05/12).
+# Chỉ lên đơn khi địa chỉ đủ (có tỉnh/thành, hoặc số nhà + quận/huyện); mảnh sau ghép vào mảnh trước.
+# ---------------------------------------------------------------------------
+_PROVINCES = (
+    "ho chi minh|hcm|tphcm|tp hcm|sai gon|saigon|sg|ha noi|hn|da nang|hai phong|can tho|an giang|ba ria|vung tau|"
+    "bac giang|bac kan|bac can|bac lieu|bac ninh|ben tre|binh dinh|binh duong|binh phuoc|binh thuan|ca mau|cao bang|"
+    "dak lak|daklak|dac lac|dak nong|dien bien|dong nai|dong thap|gia lai|ha giang|ha nam|ha tinh|hai duong|hau giang|"
+    "hoa binh|hung yen|khanh hoa|kien giang|kon tum|lai chau|lam dong|lang son|lao cai|long an|nam dinh|nghe an|"
+    "ninh binh|ninh thuan|phu tho|phu yen|quang binh|quang nam|quang ngai|quang ninh|quang tri|soc trang|son la|"
+    "tay ninh|thai binh|thai nguyen|thanh hoa|thua thien hue|(?<!nguyen )hue|tien giang|tra vinh|tuyen quang|vinh long|vinh phuc|"
+    "yen bai|nha trang|da lat|bien hoa|thu duc|thu dau mot|di an|buon ma thuot|pleiku|quy nhon|ha long"
+)
+_ADDR_PROV_RE = re.compile(rf"\b(?:tinh|thanh pho|tp\.?|t\.p|{_PROVINCES})\b")
+_ADDR_DIST_RE = re.compile(r"\b(?:quan|huyen|thi xa|tx|q\.?\s?\d{1,2}|q\.\s?[a-z]+|thanh pho thuoc)\b")
+_ADDR_WARD_RE = re.compile(r"\b(?:phuong|xa|thi tran|tt|ap|thon|xom|khu pho|kp|to dan pho|p\.?\s?\d{1,2})\b|(?:^|[\s,])p\.?\s+[a-z]{2,}")
+_ADDR_HOUSE_RE = re.compile(r"(?:^|[\s,])(?:so\s*)?\d+[a-z]?(?:/\d+)*\s+[a-z]{2,}")
+
+
+# Chữ có dấu trùng với tên địa danh khi bỏ dấu: "quần" -> "quan", "tính tiền" -> "tinh", "giá lại" -> "gia lai",
+# "Huyền" -> "huyen", "quan tâm", "xa quá". Bỏ trước khi bỏ dấu để không đọc nhầm thành quận / tỉnh.
+_AMBIG_RE = re.compile(
+    r"quần|quàn|quầnn|quán|quan tâm|quan trọng|quan hệ|tính|giá lại|đi ăn|huyền|áp dụng|(?<!\w)áp(?!\w)"
+    r"|(?<!\w)xa\s*(?:quá|lắm|không|ko|k|hông|vậy|thế|hơn|nhỉ|ha|hả|nha|ghê|z)(?!\w)|(?<!\w)xa\s*[?.!]*$")
+
+
+def _ad(text: str) -> str:
+    from app.tools.business_rules import bo_dau
+    low = _AMBIG_RE.sub(" _ ", (text or "").lower())
+    return re.sub(r"\s+", " ", bo_dau(low))
+
+
+def addr_parts(addr: str) -> Dict[str, bool]:
+    t = _ad(addr)
+    return {"tinh": bool(_ADDR_PROV_RE.search(t)), "quan": bool(_ADDR_DIST_RE.search(t)),
+            "phuong": bool(_ADDR_WARD_RE.search(t)), "so_nha": bool(_ADDR_HOUSE_RE.search(t))}
+
+
+def addr_complete(addr: str) -> bool:
+    """Đủ để giao: có tỉnh/thành + thêm 1 phần nữa, hoặc số nhà + quận/huyện ("5 lê lợi q1")."""
+    p = addr_parts(addr)
+    return (p["tinh"] and (p["quan"] or p["phuong"] or p["so_nha"])) or (p["so_nha"] and p["quan"])
+
+
+def addr_fragment(text: str) -> bool:
+    """Mảnh địa chỉ không có số nhà: "P Tân Mai", "Biên Hoà Đồng Nai", "quận 7 tp hcm"."""
+    t = _ad(text).strip(" .,!")
+    if not t or len(t.split()) > 10 or "?" in (text or ""):
+        return False
+    # tin chọn mẫu / hỏi hàng ("lấy thêm quần Q1", "size L", "ship bao lâu") không phải mảnh địa chỉ
+    if _SHOP_TALK_RE.search((text or "").lower()):
+        return False
+    p = addr_parts(t)
+    return p["tinh"] or p["quan"] or p["phuong"]
+
+
+_SHOP_TALK_RE = re.compile(r"(?<!\w)(?:lấy|lay|thêm|them|chốt|chot|mẫu|size|sz|áo|quần|quàn|đổi|doi|sửa|màu|giá|bao nhiêu|"
+                           r"ship|cod|freeship|đen|trắng|mặc|kg|ký|cân|cao)(?!\w)")
+_ADDR_EDIT_RE = re.compile(r"(?<!\w)(?:đổi|doi|sửa|sua|thay|nhầm|nham|lộn|ghi lại|địa chỉ mới|dia chi moi|chuyển|chuyen)(?!\w)")
+
+
+def addr_is_edit(text_lower: str) -> bool:
+    """Khách sửa địa chỉ ("đổi qua quận 7", "nhầm, ở Thủ Đức") chứ không gửi thêm mảnh."""
+    return bool(_ADDR_EDIT_RE.search(text_lower or ""))
+
+
+def merge_address(prev: str, new: str, edit: bool = False) -> str:
+    """Ghép mảnh địa chỉ khách gửi nhiều tin ("36 Nguyễn Văn Cừ" / "P Tân Mai" / "Biên Hoà Đồng Nai")."""
+    prev = (prev or "").strip(" ,.")
+    new = (new or "").strip(" ,.")
+    if not prev or edit or not new:
+        return new or prev
+    a_prev, a_new = _ad(prev), _ad(new)
+    if a_new in a_prev:
+        return prev
+    if a_prev in a_new:
+        return new
+    p_new, p_prev = addr_parts(new), addr_parts(prev)
+    if not p_new["so_nha"]:
+        return f"{prev}, {new}"
+    # mảnh có số nhà tới sau phường / tỉnh: số nhà đứng trước
+    if not p_prev["so_nha"] and not addr_complete(new):
+        return f"{new}, {prev}"
+    return new
+
+
+_PROV_NAME_RE = re.compile(rf"\b(?:{_PROVINCES})\b")
+
+
+def addr_province(text: str) -> str:
+    """Tên tỉnh / thành khách nhắc trong tin ("chị ở hà nội" -> "hà nội"), giữ nguyên chữ khách gõ."""
+    from app.tools.business_rules import bo_dau
+    raw = text or ""
+    low = raw.lower()
+    plain = bo_dau(low)
+    if len(plain) != len(raw):
+        return ""
+    m = _PROV_NAME_RE.search(plain)
+    if not m or not _ADDR_PROV_RE.search(_ad(raw)):
+        return ""
+    return raw[m.start():m.end()]
+
+
+def addr_adds_part(prev: str, frag: str) -> bool:
+    """Mảnh mới bổ sung phần địa chỉ cũ chưa có ("tp hcm" sau "36 Nguyễn Văn Cừ, Quận 7")."""
+    p_prev, p_new = addr_parts(prev), addr_parts(frag)
+    return any(p_new[k] and not p_prev[k] for k in ("tinh", "quan", "phuong"))
+
+
+def addr_missing_question(addr: str) -> str:
+    p = addr_parts(addr)
+    thieu = []
+    if not p["so_nha"] and not p["phuong"]:
+        thieu.append("số nhà, đường")
+    if not p["phuong"] and not p["quan"]:
+        thieu.append("phường/xã")
+    if not p["quan"] and not p["tinh"]:
+        thieu.append("quận/huyện")
+    if not p["tinh"]:
+        thieu.append("tỉnh/thành phố")
+    return f"Anh gửi em thêm {', '.join(thieu) or 'địa chỉ cụ thể'} để shipper giao đúng nha?"
+
+
+# Khách nhờ ghi chú cho đơn ("Bạn note vao cho dễ tìm", "ghi chú giúp: giao giờ hành chính")
+_NOTE_RE = re.compile(r"\b(?:note|nốt|ghi chú|ghi chu|ghi giúp|ghi dùm|ghi giùm|ghi vào|ghi vao|ghi lại|nhắn shipper|dặn shipper)\b")
+_NOTE_FILLER_RE = re.compile(
+    r"(?i)(?:à|àh|ah|ừ|uhm)?\s*(?:thì|thi)?\s*(?:đó|do)\s*(?:là|la)\s*địa\s*chỉ\s*(?:của\s*)?(?:mình|minh|anh|a|em|e|tôi)\s*(?:đó|do)?[.,!]*"
+    r"|(?:bạn|ban|em|e|shop|anh|a)?\s*(?:note|nốt|ghi chú|ghi chu|ghi giúp|ghi dùm|ghi giùm|ghi lại)\s*(?:vào|vao|lại|giúp|dùm|giùm)?"
+    r"\s*(?:đơn|don)?\s*(?:cho|giúp|dùm)?\s*(?:mình|minh|anh|a|em|e|tôi)?\s*(?:cho|để|de)?\s*(?:dễ|de)?\s*(?:tìm|tim|giao)?\s*(?:nha|nhé|nhe|với|nhá|ạ)?\s*:?"
+)
+
+
+def is_note_request(text_lower: str) -> bool:
+    return bool(_NOTE_RE.search(text_lower or ""))
+
+
+def note_content(text: str) -> str:
+    """Phần khách muốn ghi chú (bỏ câu nhờ "bạn note vào cho dễ tìm", "đó là địa chỉ mình đó")."""
+    out = _NOTE_FILLER_RE.sub(" ", text or "")
+    out = re.sub(r"\s+", " ", out).strip(" ,.;:-!")
+    return out if len(re.findall(r"[^\W\d_]{2,}", out)) >= 2 else ""
+
+
+def note_reply(note: str, order_done: bool, goi: str = "anh") -> str:
+    """Đã ghi chú cho shipper. Đơn đã chốt thì chỉ cảm ơn, không hỏi thêm."""
+    note = re.sub(r"(?i)\s*(?:nha|nhé|nhe|nhá|ạ|với|giúp|giùm|dùm)(?:\s+(?:em|e|shop|bạn|ban))?\s*[.!]*$", "", note).strip() or note
+    head = f"Dạ em ghi chú \"{note}\" cho shipper rồi nha {goi}"
+    return f"{head}, em cảm ơn {goi} ạ ❤️" if order_done else f"{head}."

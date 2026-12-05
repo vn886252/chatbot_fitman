@@ -96,7 +96,7 @@ async def test_price_quote_split():
         assert "150k + 30k ship" in res["reply_text"] and "180k" not in res["reply_text"]
         assert "áo bóng rổ" in res["reply_text"]
         assert "Anh có muốn chọn mẫu nào không ạ?" not in res["reply_text"]
-        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg"]
+        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
         assert "cao nặng" in res["follow_up_text"] and res["follow_up_text"].endswith("?")
         # Câu hỏi giá do code trả lời theo bảng giá, không cần hỏi AI
         mock_post.assert_not_called()
@@ -137,7 +137,7 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
             sender_id="test_customer_choice_1"
         )
         # Khách quảng cáo áo bóng rổ (chat thật 04/12, Khách 3): gửi ảnh đen B1, trắng B2 chứ không phải "2 mẫu mới nhất"
-        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg"]
+        assert [os.path.basename(x) for x in res["suggested_images"]] == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
         assert "2 mẫu mới nhất" not in res["reply_text"]
         # Câu freeship trả lời theo chính sách cố định, giá nói giống quảng cáo, không theo AI
         assert "150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]
