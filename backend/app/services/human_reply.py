@@ -59,8 +59,8 @@ QUESTIONS: Dict[str, List[str]] = {
     ],
     # Áo bóng rổ (quảng cáo) chỉ có đen B1 / trắng B2: hỏi màu thay cho "mẫu số mấy"
     "colour": [
-        "Anh lấy màu đen hay trắng, hay ưng thêm mẫu nào nữa ạ?",
-        "Anh ưng màu đen hay trắng, lấy thêm mẫu khác cho đủ 2 món freeship không ạ?",
+        "Anh lấy màu đen hay trắng, hay ưng mẫu nào khác trong ảnh ạ?",
+        "Anh ưng màu đen hay trắng ạ?",
     ],
 }
 
@@ -163,13 +163,31 @@ def gia_gio(n: int, tong_k: int) -> str:
     return f"là {tong_k}k freeship"
 
 
+# Câu mời lấy thêm món / combo. Chỉ mời 1 lần cả đoạn chat (chat thật 05/12: khách "Đừng up-sale a nữa :))")
+_UPSELL_RE = re.compile(r"thêm 1 món|lấy (?:thêm )?2 (?:món|áo)|2 (?:món|áo) (?:là |thì )?300k|combo 3 món|đủ 2 món|"
+                        r"lấy combo|3 (?:món|áo) 400k")
+
+
+def upsold(bot_texts: Iterable[str]) -> bool:
+    """Bot đã mời lấy thêm món / báo giá combo trong đoạn chat này chưa."""
+    return any(_UPSELL_RE.search((t or "").lower()) for t in bot_texts)
+
+
+_UPSELL_COMPLAINT_RE = re.compile(r"up\s*-?\s*sale|upsale|úp sale|đừng (?:mời|dụ|chào|gợi ý)|ko mời|không mời|"
+                                  r"(?:mời|dụ) (?:thêm|hoài|mãi|quá)|(?:không|ko|k|hông) (?:lấy|mua) thêm")
+
+
+def is_upsell_complaint(text_lower: str) -> bool:
+    return bool(_UPSELL_COMPLAINT_RE.search(text_lower or ""))
+
+
 def selection_reply(cart: Dict[str, Any], tong_k: int, known_size: Optional[str], has_measurements: bool,
-                    info: Dict[str, Any], recent_bot: List[str]) -> str:
-    """Khách vừa chọn mẫu: báo đúng giỏ + giá, gợi ý combo 1 lần, hỏi bước tiếp theo."""
+                    info: Dict[str, Any], recent_bot: List[str], already_upsold: bool = False) -> str:
+    """Khách vừa chọn mẫu: báo đúng giỏ + giá, gợi ý combo 1 lần cả đoạn chat, hỏi bước tiếp theo."""
     n = len(cart.get("ao") or []) + len(cart.get("quan") or [])
     items = mo_ta_gio(cart)
     first = f"Dạ {items} {gia_gio(n, tong_k)} anh nha"
-    da_goi_y = any("thêm 1 món nữa" in (t or "") for t in recent_bot)
+    da_goi_y = already_upsold or upsold(recent_bot)
     if not da_goi_y and n == 1:
         first += ", lấy thêm 1 món nữa là 2 món 300k freeship luôn ạ"
     elif not da_goi_y and n == 2:
@@ -719,6 +737,9 @@ def no_reply(last_bot: str, order_done: bool, recent_bot: List[str]) -> Optional
         return "Dạ vâng, em cảm ơn anh đã ghé shop nha, có size lớn hơn em báo anh liền ạ ❤️"
     if "gặp nhân viên" in lb:
         return f"Dạ vâng, {lower_first(pick('model', recent_bot))}"
+    if ("sđt" in lb or "địa chỉ" in lb) and "lên đơn" in lb and "thêm 1 món" not in lb:
+        # "không" khi bot xin sđt, địa chỉ: khách còn phân vân, không ép
+        return "Dạ vâng anh, anh còn phân vân gì để em tư vấn thêm ạ?"
     if "gửi thêm mẫu" in lb or "xem thêm mẫu" in lb or "tư vấn thêm" in lb:
         return "Dạ vâng anh cứ xem thoải mái nha, ưng mẫu nào nhắn em liền ạ 😊"
     if "lấy luôn không" in lb or "giữ size" in lb or "thêm vào đơn" in lb or "thêm 1 món" in lb:

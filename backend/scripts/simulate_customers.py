@@ -149,6 +149,10 @@ REAL_CHATS_0512 = [
     ("05/12 địa chỉ gửi chậm từng tin", [
         "Giá bao nhiêu?", "170 65", "đen", "0912345678", "36 Nguyễn Văn Cừ", "P Tân Mai", "Biên Hoà Đồng Nai",
         "Bạn note giúp mình: giao giờ hành chính"]),
+    # Khách bấm liền 2 nút của mẫu quảng cáo, rồi chê bot mời mua thêm hoài (chat thật 05/12 chiều)
+    ("05/12 bấm 2 nút liền, không muốn bị mời thêm", [
+        "Tư vấn size cho mình ⏎ Giá bao nhiêu?", "170 65", "trắng", "Đừng up-sale a nữa :))", "0934567890",
+        "15 Lê Lợi, P Bến Thành, Q1, HCM"]),
 ]
 
 # Khách nói chuyện tự nhiên như khách thật từ quảng cáo (không theo kịch bản đẹp)

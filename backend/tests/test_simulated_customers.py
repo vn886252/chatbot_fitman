@@ -398,7 +398,8 @@ def test_black_after_basketball_question_is_b1(runs):
     assert "màu nào" not in reply["V lấy a áo màu đen nha"]
     turns = _all(runs["Áo bóng rổ còn không, trả lời cụt"])
     assert "áo bóng rổ còn đủ size" in turns[0][1] and "đen (B1)" in turns[0][1]
-    assert turns[0][2] == ["model_B1.jpg", "model_B2.jpg"]
+    assert turns[0][2] == ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
+    assert "150k + 30k ship" in turns[0][1]
     assert "áo bóng rổ B1 màu đen giá 150k + 30k ship" in turns[1][1]
     reply = dict((t, r) for t, r, _ in _all(runs["Áo bóng rổ 1 đen 1 trắng"]))
     assert "áo B1, B2 là 300k" in reply["lấy 1 đen 1 trắng"] and "áo 1 " not in reply["lấy 1 đen 1 trắng"]

@@ -38,6 +38,7 @@ def _turn(chats, title, text):
 
 FAST = "05/12 khách XL gửi địa chỉ từng mảnh"
 SLOW = "05/12 địa chỉ gửi chậm từng tin"
+TAPS = "05/12 bấm 2 nút liền, không muốn bị mời thêm"
 
 
 def test_no_automatic_issues(chats):
@@ -77,9 +78,14 @@ def test_height_with_typo_and_bigger_size(chats):
     assert "XL" in reply and "size L" not in reply
 
 
-def test_no_more_items_keeps_cart_and_asks_contact(chats):
-    reply, _ = _turn(chats, FAST, "Ah ko cần ạh")
-    assert "sđt" in reply and "số mẫu" not in reply
+def test_no_more_items_keeps_cart_and_asks_next_step():
+    """"Ah ko cần ạh" sau câu mời lấy thêm 1 món: giữ giỏ, hỏi tiếp bước đang dở (trước đây xoá áo khỏi giỏ)."""
+    out = sim.simulate(False, [("ko can", ["hi", "lấy áo B1", "Ah ko cần ạh", "170 65"])])
+    turns = out[0][1]
+    assert "thêm 1 món" in "\n".join(turns[1][1])
+    reply = "\n".join(turns[2][1])
+    assert "cao" in reply and "nặng" in reply and "số mẫu" not in reply
+    assert "B1" in "\n".join(turns[3][1]) or "sđt" in "\n".join(turns[3][1])
 
 
 def test_address_burst_placed_once_with_full_address_and_xl(chats):
@@ -281,3 +287,32 @@ def test_ad_greeting_sends_new_model_collages_too():
     assert [c.args[1].rsplit("/", 1)[-1] for c in i.await_args_list] == B_FIRST
     assert "mẫu mới" in t.await_args_list[0].args[1]
     assert t.await_args_list[-1].args[1].endswith("?")
+
+
+# ---------------------------------------------------------------- bấm 2 nút liền, mời mua thêm (chat thật 05/12 chiều)
+def test_two_template_buttons_get_one_reply_with_price_and_photos(chats):
+    reply, imgs = _turn(chats, TAPS, "Tư vấn size cho mình ⏎ Giá bao nhiêu?")
+    assert imgs == B_FIRST and "150k + 30k ship" in reply and reply.count("cao nặng") == 1
+
+
+def test_upsell_at_most_once_per_chat(chats):
+    for title in (FAST, SLOW, TAPS):
+        bot = [r for _, r, _ in chats[title]]
+        upsells = [r for r in bot if hr.upsold([r])]
+        assert len(upsells) <= 1, (title, upsells)
+    reply, _ = _turn(chats, TAPS, "trắng")
+    assert "B2" in reply and "thêm 1 món" not in reply and "300k" not in reply
+
+
+def test_upsell_complaint_gets_apology_not_discount(chats):
+    reply, _ = _turn(chats, TAPS, "Đừng up-sale a nữa :))")
+    assert "xin lỗi" in reply and "combo" not in reply and "300k" not in reply and "sđt" in reply
+    reply, _ = _turn(chats, TAPS, "15 Lê Lợi, P Bến Thành, Q1, HCM")
+    assert "em lên đơn" in reply and "Áo B2 (size M)" in reply
+
+
+def test_basketball_price_question_answers_price_first():
+    out = sim.simulate(False, [("gia", ["áo bóng rổ bao nhiêu", "đen"])])
+    (t1, r1, i1), (t2, r2, _) = out[0][1]
+    assert "150k + 30k ship" in r1[0] and i1 == B_FIRST
+    assert "B1 màu đen" in r2[0]

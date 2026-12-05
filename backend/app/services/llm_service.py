@@ -775,6 +775,9 @@ async def generate_response(
     _last_bot = recent_bot[-1] if recent_bot else ""
     last_bot_low = _last_bot.lower()
     prev_users = [str(m.get("content") or "") for m in messages if m.get("role") == "user"]
+    # đã mời lấy thêm món / báo combo trong đoạn chat chưa (chỉ mời 1 lần)
+    _upsold = hr.upsold(str(m.get("content") or "") for m in messages if m.get("role") == "assistant") or bool(
+        (customer_profile or {}).get("khong_moi_them"))
 
     # Đã gửi ảnh sản phẩm cho khách chưa (để không gửi lặp)
     has_sent_product_photos = bool(profile.get("has_sent_product_photos")) or any(
@@ -924,6 +927,9 @@ async def generate_response(
     _take_word = bool(re.search(r"\b(?:lấy|lay|chốt|chot|đặt|dat|order)\b"
                                 r"|\bcho\s+(?:a|anh|e|em|mình|m|tôi|t|c|chị)\s+(?:\d+\s+)?(?:cái|áo|mẫu|chiếc)\b", _sel_low))
     _bw = [w for w in ("đen", "trắng") if re.search(rf"\b{w}\b", _sel_low)]
+    # Trả lời cụt "đen", "màu trắng nha" khi đang nói về áo bóng rổ = chọn áo đó (dù bot vừa hỏi cao nặng)
+    _bare_colour = bool(re.fullmatch(r"\s*(?:dạ\s+|ok\s+|vậy\s+)?(?:lấy\s+)?(?:áo\s+|cái\s+)?(?:màu\s+)?(?:đen|trắng)"
+                                     r"(?:\s+(?:nha|nhé|nhe|đi|ạ|à|a|e|em|shop|nhá))*\s*[.!]*\s*", _sel_low))
     # Đã chọn 1 màu áo bóng rổ rồi nói màu kia: "Màu đen đi", "đổi lại màu đen", "chốt màu đen" = đổi màu (chat thật 05/12)
     _old_b = [str(c).upper() for c in list(_gio_old.get("ao") or []) + list(_gio_old.get("quan") or [])]
     _switch_b = bool(_bw and _old_b and set(_old_b) <= {"B1", "B2"}
@@ -1017,11 +1023,12 @@ async def generate_response(
     # "cái màu trắng", "cái thứ 2": mẫu khách vừa được xem ảnh
     ref_codes = _resolve_picture_ref(_sel_low, _shown) if (det_reply is None and no_codes and _shown) else []
     if det_reply is None and no_codes and not ref_codes and _bw and _bong_ro_ctx and (
-            _take_word or _asked_colour or _switch_b or re.search(r"\b(?:cái|mẫu|áo|màu)\b", _sel_low)):
+            _take_word or _asked_colour or _switch_b or _bare_colour or re.search(r"\b(?:cái|mẫu|áo|màu)\b", _sel_low)):
         ref_codes = [{"đen": "B1", "trắng": "B2"}[w] for w in _bw]
     _ref_note = ""
     if ref_codes:
-        if _take_word or selection.get("so_ao_noi") or (_asked_colour and _bong_ro_ctx) or _switch_b:
+        if _take_word or selection.get("so_ao_noi") or (_asked_colour and _bong_ro_ctx) or _switch_b or (
+                _bare_colour and _bong_ro_ctx):
             _select(ref_codes, max(1, int(selection.get("so_ao_noi") or 1)) if len(ref_codes) == 1 else 1)
             _m_mau = re.search(r"\b(trắng|đen|kem|xám|xanh|đỏ|be|nâu|hồng|vàng|cam|tím)\b", _sel_low)
             _ref_note = f" màu {_m_mau.group(1)}" if _m_mau and len(ref_codes) == 1 else ""
@@ -1213,6 +1220,17 @@ async def generate_response(
             elif _switch_b and info["da_len_don"]:
                 det_reply = det_reply.replace("em cập nhật đơn", "em đổi màu áo, cập nhật đơn", 1)
 
+    # 1a. "Đừng up-sale a nữa :))": xin lỗi, không mời thêm nữa, hỏi tiếp bước đang dở (chat thật 05/12)
+    if det_reply is None and hr.is_upsell_complaint(_lower_msg) and not is_selection:
+        if sender_id:
+            try:
+                save_customer_profile(sender_id, khong_moi_them=True)
+            except Exception:
+                pass
+        _nq = next_q()
+        det_reply = f"Dạ em xin lỗi {goi} 😅 em không mời thêm nữa ạ." + (
+            f"\n{_nq}" if _nq else ("" if placed_before else f"\n{hr.pick('model', recent_bot)}"))
+
     # 1b. Ghi chú giao hàng khi đơn chưa đủ thông tin (hoặc chưa rõ khách muốn ghi gì)
     if det_reply is None and note_asked:
         if not note_new:
@@ -1233,15 +1251,25 @@ async def generate_response(
             ma_vua_xem_new = ["B1", "B2"]
             if not has_sent_product_photos:
                 det_images = list(_B_FIRST)
+        elif (not sel_clear and selection.get("hoi_mau") and not selection["ao"] and not selection["quan"]
+              and not cart["so_luong"] and not has_sent_product_photos and (_PRICE_Q_RE.search(_lower_msg) or is_q)):
+            # "áo bóng rổ bao nhiêu", "áo bóng rổ còn không" (khách mới): trả lời giá như quảng cáo + ảnh, rồi hỏi
+            # (trước đây chỉ hỏi "lấy màu nào" mà không báo giá)
+            _sz_q = hr.asked_size(_lower_msg) if hr.asked_size(_lower_msg) != "XXL" else None
+            _bong_ro_first(hr.BONG_RO_PRICE if _PRICE_Q_RE.search(_lower_msg)
+                           else f"Dạ áo bóng rổ {'có size ' + _sz_q if _sz_q else 'còn đủ size S, M, L, XL'} nha anh.")
         elif not sel_clear:
             det_reply = hr.unclear_reply(selection, cart, selection_missing, _lower_msg)
             if selection.get("hoi_mau"):
                 ma_vua_xem_new = ["B1", "B2"]
                 det_images = [i for i in (_B_IMG["B1"], _B_IMG["B2"]) if i not in (profile.get("anh_gan_nhat") or [])]
+                if not has_sent_product_photos:
+                    det_images = list(_B_FIRST)
         elif placed_before:
             det_reply = f"Dạ {hr.mo_ta_gio(cart)} em lên đơn cho anh rồi nha, hàng tới trong 1-4 ngày ạ, em cảm ơn anh ❤️"
         else:
-            det_reply = hr.selection_reply(cart, cart_total_k, known_size, has_measure, info, recent_bot)
+            det_reply = hr.selection_reply(cart, cart_total_k, known_size, has_measure, info, recent_bot,
+                                           already_upsold=_upsold)
             if not cart["quan"] and re.search(r"(?:có|co|còn|con|xem|thêm|them)\s*(?:quần|quan|short)|(?:quần|quan|short)\s*(?:nào|nao|gì|gi|ko|không|khong|k)\b", _lower_msg):
                 det_reply = f"{det_reply.split(chr(10))[0]}\nBên em có quần short, em gửi anh xem, anh ưng quần số mấy ạ?"
                 det_images = list(ALL_ANH_QUAN)
@@ -1280,10 +1308,14 @@ async def generate_response(
     # 4b. "áo bóng rổ còn không": áo bóng rổ chỉ có đen (B1), trắng (B2) -> trả lời luôn, gửi ảnh nếu khách chưa xem
     if det_reply is None and selection.get("hoi_mau") and is_availability:
         _sz = hr.asked_size(_lower_msg)
-        det_reply = (f"Dạ áo bóng rổ còn {'size ' + _sz if _sz else 'đủ size'} nha anh, có màu đen (B1) với trắng (B2), "
-                     f"anh lấy màu nào ạ?")
-        ma_vua_xem_new = ["B1", "B2"]
-        det_images = [i for i in (_B_IMG["B1"], _B_IMG["B2"]) if i not in (profile.get("anh_gan_nhat") or [])]
+        if not has_sent_product_photos and not cart["so_luong"]:
+            # khách mới: trả lời + giá như quảng cáo + ảnh đen, trắng và 2 ảnh mẫu mới, rồi hỏi tiếp
+            _bong_ro_first(f"Dạ áo bóng rổ còn {'size ' + _sz if _sz else 'đủ size'} nha anh.")
+        else:
+            det_reply = (f"Dạ áo bóng rổ còn {'size ' + _sz if _sz else 'đủ size'} nha anh, có màu đen (B1) với trắng (B2), "
+                         f"anh lấy màu nào ạ?")
+            ma_vua_xem_new = ["B1", "B2"]
+            det_images = [i for i in (_B_IMG["B1"], _B_IMG["B2"]) if i not in (profile.get("anh_gan_nhat") or [])]
 
     # 4. "mẫu 46 còn ko", "mẫu 46 có size S ko"
     if det_reply is None and is_availability and codes_now:
