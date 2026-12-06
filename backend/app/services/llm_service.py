@@ -1448,7 +1448,7 @@ async def generate_response(
     if det_reply is None and size_now:
         if cart["so_luong"]:
             q = next_q()
-            det_reply = hr.size_change_reply(size_now) + (f"\n{q}" if q else "")
+            det_reply = hr.size_change_reply(size_now, _lower_msg) + (f"\n{q}" if q else "")
         else:
             det_reply = f"Dạ em ghi size {size_now} cho anh rồi nha.\n{next_q() or hr.pick('model', recent_bot)}"
 

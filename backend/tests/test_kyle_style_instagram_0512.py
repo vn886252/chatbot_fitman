@@ -272,3 +272,8 @@ def test_described_print_asks_model_number_not_ad_model():
     assert "B1" not in reply and "số mẫu" in reply  # "cái đầu lâu" không phải "cái đầu" (cái thứ nhất)
     reply, _ = turns["mẫu 10 nha"]
     assert "áo 10" in reply and "sđt" in reply
+
+
+def test_size_said_again_is_not_called_a_change():
+    assert hr.size_change_reply("L", "size l") == "Dạ em ghi size L cho anh rồi nha."
+    assert hr.size_change_reply("M", "đổi sang m được ko").startswith("Dạ được anh, em đổi qua size M")

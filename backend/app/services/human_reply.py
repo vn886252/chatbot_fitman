@@ -385,8 +385,11 @@ def under_size_reply(w: float, h: Optional[float], min_kg: int) -> str:
             f"Mặc rộng kiểu oversize vẫn đẹp, em lấy size S cho mình nha anh?")
 
 
-def size_change_reply(size: str) -> str:
-    return f"Dạ được anh, em đổi qua size {size} cho mình nha."
+def size_change_reply(size: str, text_lower: str = "") -> str:
+    """"đổi sang M được ko" -> đổi qua; "size L" (chỉ báo size, có thể trùng size đã có) -> ghi size."""
+    if not text_lower or re.search(r"đổi|doi|sang|chuyển|thay|lên size|xuống size|lên 1 size|xuống 1 size", text_lower):
+        return f"Dạ được anh, em đổi qua size {size} cho mình nha."
+    return f"Dạ em ghi size {size} cho anh rồi nha."
 
 
 def ask_measure_for_size(asked: Optional[str], lead: str = "") -> str:
