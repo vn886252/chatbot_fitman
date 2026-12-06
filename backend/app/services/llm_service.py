@@ -1177,12 +1177,14 @@ async def generate_response(
 
     def _bong_ro_first(lead: str, follow: Optional[str] = None, photos: bool = False) -> None:
         """Lần đầu khách hỏi áo bóng rổ.
-        AD_FIRST_REPLY_SHORT (mặc định): như chủ shop nhắn tay, chỉ trả lời đúng câu khách hỏi rồi hỏi tiếp, ảnh gửi lúc báo size.
+        AD_FIRST_REPLY_SHORT (mặc định): như chủ shop nhắn tay, chữ ngắn đúng câu khách hỏi, rồi ảnh B1 B2 + 2 ảnh mẫu mới,
+        rồi câu hỏi tiếp. (Trước 06/12 bản ngắn để ảnh tới lúc báo size: sáng 06/12 5 khách không nhận ảnh nào vì chưa
+        gửi cao nặng; kyle: "bot trả lời ok rồi nhưng ko có gửi hình ảnh cho khách".)
         Tắt: trả lời + bảng giá + ảnh B1 B2 + 2 ảnh mẫu mới, rồi mới hỏi."""
         nonlocal det_reply, det_images, det_follow, ma_vua_xem_new
         if _short_first:
             det_reply = lead
-            det_images = list(_B_FIRST) if photos else []  # photos: khách xin xem mẫu thì gửi ảnh luôn
+            det_images = list(_B_FIRST)
             det_follow = next_q() or hr.pick("colour", recent_bot) if follow is None else follow
             ma_vua_xem_new = ["B1", "B2"]
             return
@@ -1499,7 +1501,7 @@ async def generate_response(
     if det_reply is None and (hr.is_greeting(_lower_msg) or hr.is_ad_template(_lower_msg) or (_first_contact and (
             hr.is_ping(_lower_msg) or hr.is_ack(_lower_msg) or hr.is_slow_complaint(_lower_msg)))):
         if not has_sent_product_photos and not recent_bot and bong_ro_focus and _short_first:
-            _bong_ro_first(hr.ask_measure_greeting(_ten, hello=True), follow="")
+            _bong_ro_first(hr.photo_greeting(_ten, hello=True), follow=hr.ASK_MEASURE)
         elif not has_sent_product_photos and not recent_bot and bong_ro_focus:
             _bong_ro_first(hr.BONG_RO_HELLO)
         elif not has_sent_product_photos and not recent_bot:
@@ -1511,13 +1513,13 @@ async def generate_response(
 
     # 14. "tư vấn cho mình với"
     if det_reply is None and hr.is_advice(_lower_msg) and bong_ro_focus and not has_sent_product_photos and _short_first:
-        # "Tư vấn size cho mình" (nút quảng cáo): như chủ shop, chào tên + xin cao nặng. Bấm luôn nút "Giá bao nhiêu" thì báo giá
+        # "Tư vấn size cho mình" (nút quảng cáo): chào tên + ảnh mẫu + xin cao nặng. Bấm luôn nút "Giá bao nhiêu" thì báo giá
         if _PRICE_Q_RE.search(_lower_msg):
             _bong_ro_first(hr.PRICE_QUOTE)
         elif has_measure or known_size:
             _bong_ro_first(hr.BONG_RO_SIZES)
         else:
-            _bong_ro_first(hr.ask_measure_greeting(_ten), follow="")
+            _bong_ro_first(hr.photo_greeting(_ten), follow=hr.ASK_MEASURE)
     if det_reply is None and hr.is_advice(_lower_msg) and bong_ro_focus and not has_sent_product_photos:
         _bong_ro_first(hr.BONG_RO_SIZES)
     if det_reply is None and hr.is_advice(_lower_msg):

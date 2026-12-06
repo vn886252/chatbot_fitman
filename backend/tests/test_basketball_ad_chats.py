@@ -269,8 +269,9 @@ def test_freeship_question_in_ad_referral_is_answered_not_just_greeted():
         client.post("/webhook", json=payload)
     texts = " ".join(c.args[1] for c in t.await_args_list)
     assert "150k + 30k ship" in texts and "300k" in texts
-    # kiểu mặc định như kyle nhắn tay: trả lời câu hỏi + xin cao nặng, ảnh gửi lúc báo size
-    assert not i.await_args_list and "cao nặng" in texts
+    # kiểu mặc định: chữ ngắn trả lời câu hỏi + ảnh B1 B2 + 2 ảnh mẫu mới + xin cao nặng
+    # (kyle 06/12: "bot trả lời ok rồi nhưng ko có gửi hình ảnh cho khách")
+    assert len(i.await_args_list) == 4 and "cao nặng" in texts
 
 
 def test_duplicate_text_within_90s():

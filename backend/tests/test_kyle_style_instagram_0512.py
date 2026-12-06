@@ -62,10 +62,12 @@ def test_bmang_chat_replayed_like_kyle():
     out = sim.simulate(False, [(f"{t} [kyle]", turns) for t, turns in sim.REAL_CHATS_0512 if "BMăng" in t])
     turns = {t: ("\n".join(r), imgs) for t, r, imgs in out[0][1]}
     reply, imgs = turns["Tư vấn size cho mình"]
-    assert imgs == [] and "chiều cao cân nặng" in reply and "150k" not in reply
+    # chữ ngắn như kyle, nhưng ảnh gửi ngay tin đầu (kyle 06/12: "ko có gửi hình ảnh cho khách")
+    assert imgs == B_FIRST and "chiều cao cân nặng" in reply and "150k" not in reply
+    assert reply.rstrip().endswith("?") and reply.index("mẫu áo") < reply.index("chiều cao")
     reply, imgs = turns["m82 nặng 95 ạ"]
     assert "1m82 95kg" in reply and "áo XL" in reply and "dài" not in reply  # dài áo chỉ nói khi khách hỏi (kyle 06/12)
-    assert imgs == B_FIRST
+    assert imgs == []
     reply, imgs = turns["ngoài áo đấy còn mẫu áo nào nữa ko ạ, nếu có xin xem ạ"]
     assert "hơn 50 mẫu" in reply and len(imgs) >= 5
     reply, _ = turns["bao nhiêu 1 cái ạ"]
@@ -81,7 +83,9 @@ def test_greeting_uses_customer_name():
     from app.services.llm_service import generate_response
     with patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=AssertionError("không được hỏi GPT")):
         res = asyncio.run(generate_response([], "Tư vấn size cho mình", customer_name="Âu Hùng"))
-    assert res["reply_text"].startswith("Dạ chào anh Hùng,") and res["suggested_images"] == []
+    assert res["reply_text"] == "Dạ chào anh Hùng, em gửi anh mẫu áo bên em nha."
+    assert [i.rsplit("/", 1)[-1] for i in res["suggested_images"]] == B_FIRST
+    assert "chiều cao cân nặng" in res["follow_up_text"]  # câu hỏi gửi sau ảnh
 
 
 def test_full_first_turn_still_available():
@@ -234,8 +238,9 @@ def test_measure_only_when_asked_in_chat():
                                     "vai rộng nhiêu", "size L ngực bao nhiêu"])]
     out = sim.simulate(False, chat)
     turns = {t: ("\n".join(r), imgs) for t, r, imgs in out[0][1]}
+    assert turns["Tư vấn size cho mình"][1] == B_FIRST
     reply, imgs = turns["1m75 70kg"]
-    assert "áo M" in reply and "cm" not in reply and imgs == B_FIRST
+    assert "áo M" in reply and "cm" not in reply and imgs == []
     reply, imgs = turns["áo dài bao nhiêu vậy shop"]
     assert "size M dài 72cm" in reply and "bang_size.jpg" not in " ".join(imgs) and reply.rstrip().endswith("?")
     reply, _ = turns["vai rộng nhiêu"]

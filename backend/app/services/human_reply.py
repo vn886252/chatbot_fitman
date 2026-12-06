@@ -279,6 +279,16 @@ def ask_measure_greeting(ten: str = "", hello: bool = False) -> str:
     return f"Dạ {'em chào' if hello else 'chào'} {goi}, anh cho em xin chiều cao cân nặng để em tư vấn size chuẩn cho anh nha?"
 
 
+ASK_MEASURE = "Anh cho em xin chiều cao cân nặng để em tư vấn size chuẩn cho anh nha?"
+
+
+def photo_greeting(ten: str = "", hello: bool = False) -> str:
+    """Tin đầu kèm ảnh mẫu (kyle 06/12: "bot trả lời ok rồi nhưng ko có gửi hình ảnh cho khách"): chào tên, báo gửi mẫu.
+    Câu xin cao nặng gửi SAU ảnh (ASK_MEASURE) để tin cuối khách thấy là câu hỏi."""
+    goi = f"anh {ten}" if ten else "anh"
+    return f"Dạ {'em chào' if hello else 'chào'} {goi}, em gửi anh mẫu áo bên em nha."
+
+
 def size_first_reply(size_line: str, ao: str, ten: str = "") -> str:
     """Lần đầu báo size cho khách quảng cáo: như chủ shop ("Dạ a Măng mặc size XL bên e đẹp đó a").
     Không tự nói dài áo (kyle 06/12: "chiều dài áo khách hỏi hả nói chứ ko phải khách nào cũng trả lời vậy")."""

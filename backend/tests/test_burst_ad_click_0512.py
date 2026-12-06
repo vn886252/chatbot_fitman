@@ -82,7 +82,7 @@ def _replay_hung_au(psid):
 def test_burst_after_ad_click_gets_one_reply():
     texts, images, img_alert, ad_alert = _replay_hung_au("hung_au_0512")
     joined = "\n".join(texts)
-    assert images == [], images                                     # như kyle nhắn tay: ảnh gửi lúc báo size
+    assert images == B_FIRST, images                                # kyle 06/12: tin đầu luôn kèm ảnh mẫu
     assert len(texts) == 2, texts                                   # bảng giá + câu hỏi
     assert joined.count("150k + 30k ship") == 1
     assert sum(1 for t in texts if "cao nặng" in t) == 1
@@ -146,6 +146,6 @@ def test_simulator_replays_hung_au_burst():
     turns = out[0][1]
     burst = [t for t in turns if "⏎" in t[0]][0]
     text, replies, images = burst
-    assert images == [] and len(replies) == 2 and "nhận được ảnh" not in "\n".join(replies)
+    assert images == B_FIRST and len(replies) == 2 and "nhận được ảnh" not in "\n".join(replies)
     size_turn = [t for t in turns if t[0] == "1m75 72kg"][0]
-    assert size_turn[2] == B_FIRST
+    assert size_turn[2] == []  # ảnh đã gửi ở tin đầu, không gửi lại

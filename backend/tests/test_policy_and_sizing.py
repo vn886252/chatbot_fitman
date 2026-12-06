@@ -34,6 +34,8 @@ def test_system_prompt_availability_rule():
     assert "LUÔN CÒN HÀNG" in prompt
     assert "KHÔNG gọi tim_anh_san_pham" in prompt
 
+B_FIRST_NAMES = ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
+
 
 def test_system_prompt_initial_two_models_rule():
     prompt = get_system_prompt()
@@ -93,13 +95,13 @@ async def test_price_quote_split():
         mock_resp.status_code = 200
         mock_resp.json.return_value = mock_llm_response
         mock_post.return_value = mock_resp
-        # Khách mới (từ quảng cáo áo bóng rổ) hỏi giá: như kyle nhắn tay, báo đủ bậc giá (mỗi bậc 1 dòng) + hỏi cao nặng,
-        # chưa gửi ảnh (ảnh gửi lúc báo size)
+        # Khách mới (từ quảng cáo áo bóng rổ) hỏi giá: báo đủ bậc giá (mỗi bậc 1 dòng) + ảnh B1 B2 + 2 ảnh mẫu mới
+        # + hỏi cao nặng (kyle 06/12: tin đầu phải có ảnh)
         res = await generate_response([], "áo này giá sao shop")
         assert "150k + 30k ship" in res["reply_text"] and "180k" not in res["reply_text"]
         assert "\n3 áo: 400k freeship\n" in res["reply_text"] and "Từ áo thứ 4 chỉ thêm 130k/áo" in res["reply_text"]
         assert "Anh có muốn chọn mẫu nào không ạ?" not in res["reply_text"]
-        assert res["suggested_images"] == []
+        assert [i.rsplit("/", 1)[-1] for i in res["suggested_images"]] == B_FIRST_NAMES
         assert "cao nặng" in res["follow_up_text"] and res["follow_up_text"].endswith("?")
         # Kiểu tin đầu "đủ": bảng giá + ảnh đen B1, trắng B2 + 2 ảnh mẫu mới
         with patch.object(settings, "AD_FIRST_REPLY_SHORT", False):
@@ -144,9 +146,9 @@ async def test_ask_model_choice_attaches_images_when_not_sent_yet():
             user_message="Có freeship cho đơn hàng dưới 300k không?",
             sender_id="test_customer_choice_1"
         )
-        # Khách quảng cáo áo bóng rổ (chat thật 04/12, Khách 3): không gửi "2 mẫu mới nhất"; như kyle nhắn tay thì tin đầu
-        # chỉ trả lời + xin cao nặng, ảnh áo bóng rổ gửi lúc báo size
-        assert res["suggested_images"] == []
+        # Khách quảng cáo áo bóng rổ (chat thật 04/12, Khách 3): không nói "2 mẫu mới nhất"; tin đầu trả lời + ảnh B1 B2
+        # + 2 ảnh mẫu mới + xin cao nặng (kyle 06/12)
+        assert [i.rsplit("/", 1)[-1] for i in res["suggested_images"]] == B_FIRST_NAMES
         assert "2 mẫu mới nhất" not in res["reply_text"]
         # Câu freeship trả lời theo chính sách cố định, giá nói giống quảng cáo, không theo AI
         assert "150k + 30k ship" in res["reply_text"] and "gồm ship" not in res["reply_text"]
