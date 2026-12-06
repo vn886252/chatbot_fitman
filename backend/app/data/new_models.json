@@ -34,12 +34,16 @@
     {
       "id": "ANH_MOI_2",
       "image_url": "/static/products/mau_moi_2.png",
-      "description": "Ảnh tổng hợp mẫu mới: R1, R2, R3, R4",
+      "description": "Ảnh tổng hợp mẫu bán chạy 4, 6, 9, 10 và mẫu mới R1, R2, R3, R4",
       "codes": [
-        "R3",
-        "R4",
+        "4",
+        "6",
+        "9",
+        "10",
+        "R1",
         "R2",
-        "R1"
+        "R3",
+        "R4"
       ],
       "added_at": "2026-10-18T00:00:00"
     }

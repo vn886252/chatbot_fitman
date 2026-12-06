@@ -22,10 +22,11 @@ ANH_TONG_HOP = {
         "description": "Ảnh tổng hợp mẫu mới: YL10, YL11, YL12, B1 (bóng rổ đen), B2 (bóng rổ trắng), R6, R7, R8, R9",
         "codes": ["YL10", "YL11", "YL12", "B1", "B2", "R7", "R6", "R8", "R9"],
     },
+    # kyle 06/12: thêm 4 mẫu bán chạy (mẫu 4 Mentality, 6 vết cào, 9 mây trời, 10 đầu lâu) vào ảnh này, R1-R4 dải dưới
     "/static/products/mau_moi_2.png": {
         "id": "ANH_MOI_2",
-        "description": "Ảnh tổng hợp mẫu mới: R1, R2, R3, R4",
-        "codes": ["R3", "R4", "R2", "R1"],
+        "description": "Ảnh tổng hợp mẫu bán chạy 4, 6, 9, 10 và mẫu mới R1, R2, R3, R4",
+        "codes": ["4", "6", "9", "10", "R1", "R2", "R3", "R4"],
     },
 }
 
@@ -34,7 +35,7 @@ def _fix_legacy(data: Dict[str, Any]) -> Dict[str, Any]:
     """File cũ còn mẫu "M1"/"M2" trỏ vào 2 ảnh tổng hợp: đổi thành ảnh tổng hợp có danh sách mã."""
     for m in data.get("models", []) or []:
         info = ANH_TONG_HOP.get(str(m.get("image_url") or ""))
-        if info and not m.get("codes"):
+        if info:  # mã trên 2 ảnh tổng hợp theo code (file dữ liệu cũ trên server có thể còn danh sách mã cũ)
             m.update({"id": info["id"], "description": info["description"], "codes": list(info["codes"])})
     return data
 

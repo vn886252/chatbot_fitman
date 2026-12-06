@@ -248,3 +248,25 @@ def test_measure_only_when_asked_in_chat():
     reply, _ = turns["size L ngực bao nhiêu"]
     assert "size L ngực 56cm" in reply
     assert not [k for k in sim.AI_TURNS if k[0] == 0 and k[1] >= 2]  # code trả lời, không hỏi GPT
+
+
+# ---------------------------------------------------------------- ảnh mẫu bán chạy (kyle 06/12)
+# "áo mẫu 4 mẫu 6 mẫu 9 mẫu 10 bán rất chạy e có cách nào thêm hình vào trong 2 hình mới gửi khách"
+def test_best_sellers_in_second_collage():
+    from app.services.new_models_service import find_model_by_id
+    from app.tools.business_rules import tim_anh_san_pham
+    for code in ("4", "6", "9", "10", "R1", "R4"):
+        assert find_model_by_id(code)["image_url"] == "/static/products/mau_moi_2.png", code
+    # khách xin xem riêng 1 mẫu thì gửi ảnh riêng của mẫu, không gửi lại ảnh tổng hợp
+    assert tim_anh_san_pham("4")["image_urls"] == ["/static/products/nhom_1.jpg"]
+    assert tim_anh_san_pham("10")["image_urls"] == ["/static/products/nhom_2.jpg"]
+    assert tim_anh_san_pham("R1")["image_urls"] == ["/static/products/mau_moi_2.png"]
+
+
+def test_described_print_asks_model_number_not_ad_model():
+    out = sim.simulate(False, [("Bán chạy [kyle 06/12]", ["Giá bao nhiêu?", "cái đầu lâu còn ko", "175 72", "mẫu 10 nha"])])
+    turns = {t: ("\n".join(r), imgs) for t, r, imgs in out[0][1]}
+    reply, _ = turns["cái đầu lâu còn ko"]
+    assert "B1" not in reply and "số mẫu" in reply  # "cái đầu lâu" không phải "cái đầu" (cái thứ nhất)
+    reply, _ = turns["mẫu 10 nha"]
+    assert "áo 10" in reply and "sđt" in reply

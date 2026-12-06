@@ -307,6 +307,9 @@ def tim_anh_san_pham(ma_san_pham_hoac_tu_khoa: str) -> Dict[str, Any]:
     try:
         from app.services.new_models_service import find_model_by_id
         m_direct = find_model_by_id(tu_khoa)
+        # Mã có ảnh riêng (vd mẫu 4, 10 nằm trong ảnh tổng hợp bán chạy): gửi ảnh riêng của mẫu, không gửi lại ảnh tổng hợp
+        if m_direct and m_direct.get("codes") and tu_khoa_upper in ANH_THEO_MA:
+            m_direct = None
         if m_direct and m_direct.get("image_url"):
             found_specific_codes.append(m_direct["image_url"])
     except Exception:
@@ -332,6 +335,8 @@ def tim_anh_san_pham(ma_san_pham_hoac_tu_khoa: str) -> Dict[str, Any]:
             try:
                 from app.services.new_models_service import find_model_by_id
                 m = find_model_by_id(w_clean)
+                if m and m.get("codes") and w_clean in ANH_THEO_MA:
+                    m = None  # mã có ảnh riêng: dùng ảnh riêng (bên dưới)
                 if m and m.get("image_url") and m["image_url"] not in found_specific_codes:
                     found_specific_codes.append(m["image_url"])
             except Exception:

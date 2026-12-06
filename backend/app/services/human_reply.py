@@ -564,10 +564,12 @@ _BOT_RE = re.compile(
     r"ai đang trả lời|là ai vậy|\bai\s+(?:hả|à)\b|chatgpt|\bgpt\b"
 )
 _PICTURE_REF_RE = re.compile(
-    r"cái thứ|mẫu thứ|cái đầu|cái cuối|trong ảnh|trong hình|trên ảnh|trên hình|cái này|mẫu này|cái đó|mẫu đó|"
+    r"cái thứ|mẫu thứ|cái đầu(?!\s*lâu)|cái cuối|trong ảnh|trong hình|trên ảnh|trên hình|cái này|mẫu này|cái đó|mẫu đó|"
     r"trong video|trong clip|quảng cáo|cái kia|mẫu kia|cái (?:màu|có chữ|có hình|in chữ|in hình|chữ)|mẫu (?:màu|có chữ|có hình)|"
-    r"áo (?:có chữ|in chữ|có hình)"
+    r"áo (?:có chữ|in chữ|có hình)|(?:cái|áo|mẫu) (?:hình )?(?:đầu lâu|mây|vết cào|con chó|bulldog)"
 )
+# Khách tả hình in trên áo (không phải áo bóng rổ trong quảng cáo): không đoán là mẫu quảng cáo, hỏi số mẫu trên ảnh
+_PRINT_DESC_RE = re.compile(r"đầu lâu|mây|vết cào|con chó|bulldog|chữ|có hình|in hình")
 _ORDER_STATUS_RE = re.compile(
     r"(?:đã|mới|vừa|hôm qua|hôm kia|bữa trước|bữa|tuần trước)\b.{0,15}\bđặt\b|đặt rồi|đặt hàng rồi|"
     r"chưa (?:nhận|thấy) (?:được )?hàng|đơn (?:của )?(?:a|anh|e|em|c|chị|mình|tôi|t)\b.{0,20}(?:sao|chưa|đâu|bao giờ|khi nào)|"
@@ -831,7 +833,7 @@ def image_received_reply(known_size: Optional[str], has_measurements: bool) -> s
 
 
 def picture_ref_reply(ad_codes: List[str], known_size: Optional[str], recent_bot: List[str], text_lower: str = "") -> str:
-    if ad_codes:
+    if ad_codes and not (_PRINT_DESC_RE.search(text_lower or "") and not re.search(r"bóng rổ|bong ro", text_lower or "")):
         ten = ", ".join(ad_codes[:3])
         q = f"Anh lấy size {known_size} luôn không ạ?" if known_size else pick("size", recent_bot)
         return f"Dạ mẫu trong quảng cáo là mẫu {ten} đó anh, còn đủ size nha.\n{q}"
