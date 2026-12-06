@@ -17,16 +17,17 @@ def _get_data_path() -> str:
 # 2 ảnh "mẫu mới" bot gửi khi chào là ẢNH TỔNG HỢP nhiều mẫu (mã ghi trên ảnh), không phải 1 mẫu.
 # Trước đây file dữ liệu gọi 2 ảnh này là mẫu "M1", "M2": chủ shop không có mã M1, M2 (2026-12-04).
 ANH_TONG_HOP = {
+    # kyle 06/12: "sửa ảnh mẫu mới 1 thêm 4 món đó vào": dải "MẪU BÁN CHẠY NHẤT" mẫu 4 (Mentality), 6 (vết cào),
+    # 9 (mây trời), 10 (đầu lâu) ở trên, ảnh mẫu mới 1 cũ ở dưới
     "/static/products/mau_moi_1.png": {
         "id": "ANH_MOI_1",
-        "description": "Ảnh tổng hợp mẫu mới: YL10, YL11, YL12, B1 (bóng rổ đen), B2 (bóng rổ trắng), R6, R7, R8, R9",
-        "codes": ["YL10", "YL11", "YL12", "B1", "B2", "R7", "R6", "R8", "R9"],
+        "description": "Ảnh tổng hợp: mẫu bán chạy 4, 6, 9, 10 + mẫu mới YL10, YL11, YL12, B1 (bóng rổ đen), B2 (bóng rổ trắng), R6, R7, R8, R9",
+        "codes": ["4", "6", "9", "10", "YL10", "YL11", "YL12", "B1", "B2", "R7", "R6", "R8", "R9"],
     },
-    # kyle 06/12: thêm 4 mẫu bán chạy (mẫu 4 Mentality, 6 vết cào, 9 mây trời, 10 đầu lâu) vào ảnh này, R1-R4 dải dưới
     "/static/products/mau_moi_2.png": {
         "id": "ANH_MOI_2",
-        "description": "Ảnh tổng hợp mẫu bán chạy 4, 6, 9, 10 và mẫu mới R1, R2, R3, R4",
-        "codes": ["4", "6", "9", "10", "R1", "R2", "R3", "R4"],
+        "description": "Ảnh tổng hợp mẫu mới: R1, R2, R3, R4",
+        "codes": ["R3", "R4", "R2", "R1"],
     },
 }
 

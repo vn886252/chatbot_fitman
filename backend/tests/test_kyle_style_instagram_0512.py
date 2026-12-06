@@ -252,11 +252,13 @@ def test_measure_only_when_asked_in_chat():
 
 # ---------------------------------------------------------------- ảnh mẫu bán chạy (kyle 06/12)
 # "áo mẫu 4 mẫu 6 mẫu 9 mẫu 10 bán rất chạy e có cách nào thêm hình vào trong 2 hình mới gửi khách"
-def test_best_sellers_in_second_collage():
+def test_best_sellers_in_first_collage():
+    # kyle: "sửa ảnh mẫu mới 1 thêm 4 món đó vào ảnh mẫu mới"
     from app.services.new_models_service import find_model_by_id
     from app.tools.business_rules import tim_anh_san_pham
     for code in ("4", "6", "9", "10", "R1", "R4"):
-        assert find_model_by_id(code)["image_url"] == "/static/products/mau_moi_2.png", code
+        want = "/static/products/mau_moi_2.png" if code.startswith("R") else "/static/products/mau_moi_1.png"
+        assert find_model_by_id(code)["image_url"] == want, code
     # khách xin xem riêng 1 mẫu thì gửi ảnh riêng của mẫu, không gửi lại ảnh tổng hợp
     assert tim_anh_san_pham("4")["image_urls"] == ["/static/products/nhom_1.jpg"]
     assert tim_anh_san_pham("10")["image_urls"] == ["/static/products/nhom_2.jpg"]
