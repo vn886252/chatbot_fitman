@@ -150,13 +150,18 @@ async def lifespan(app: FastAPI):
     # Báo chủ shop khi khách chọn mẫu rồi im, chưa để lại SĐT / địa chỉ
     cart_task = asyncio.create_task(_stale_cart_loop())
 
+    # Chat Shopee qua hộp thư Pancake (tắt mặc định: SHOPEE_CHAT_ENABLED + PANCAKE_CHAT_TOKEN)
+    from app.services.pancake_chat_service import poll_loop as _shopee_poll_loop
+    shopee_task = asyncio.create_task(_shopee_poll_loop())
+
     yield
 
     scheduler_task.cancel()
     telegram_task.cancel()
     cart_task.cancel()
+    shopee_task.cancel()
     try:
-        await asyncio.gather(scheduler_task, telegram_task, cart_task, return_exceptions=True)
+        await asyncio.gather(scheduler_task, telegram_task, cart_task, shopee_task, return_exceptions=True)
     except Exception:
         pass
 

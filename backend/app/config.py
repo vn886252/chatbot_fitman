@@ -56,6 +56,16 @@ class Settings(BaseSettings):
     # Tin đầu cho khách quảng cáo như chủ shop nhắn tay (chat BMăng 05/12): chỉ chào + xin cao nặng / chỉ báo giá khi hỏi giá,
     # ảnh mẫu gửi lúc báo size. False = tin đầu gửi luôn bảng giá + 4 ảnh như trước
     AD_FIRST_REPLY_SHORT: bool = Field(default=True)
+    # Chat SHOPEE qua hộp thư Pancake (kyle 07/12: "a muốn e kết nối với shopee để trả lời khách bên đó luôn").
+    # Shopee nối vào pages.fm (đăng nhập shop + OTP); bot hỏi Pancake mỗi PANCAKE_POLL_SECONDS giây rồi trả lời qua Pancake.
+    # TẮT mặc định: bật SHOPEE_CHAT_ENABLED=true + PANCAKE_CHAT_TOKEN (mã truy cập ở pages.fm/account) trên Render.
+    SHOPEE_CHAT_ENABLED: bool = Field(default=False)
+    PANCAKE_CHAT_TOKEN: str = Field(default="")
+    PANCAKE_CHAT_PAGE_IDS: str = Field(default="")   # trống = tự tìm trang Shopee (id bắt đầu "spo_" / nền tảng shopee)
+    PANCAKE_POLL_SECONDS: float = Field(default=20.0)
+    PANCAKE_API_BASE: str = Field(default="https://pages.fm/api")
+    SHOPEE_REPLY_MAX_AGE_MINUTES: float = Field(default=15.0)  # chỉ trả lời tin khách mới hơn chừng này (lúc mới bật)
+    SHOPEE_HUMAN_PAUSE_HOURS: float = Field(default=12.0)      # nhân viên nhắn khách Shopee thì bot im chừng này giờ
     # Không gửi lại cùng 1 ảnh / cùng 1 câu / câu hỏi cao nặng cho 1 khách trong chừng này giây (0 = tắt)
     OUTGOING_DEDUPE_SECONDS: float = Field(default=30.0)
     # Tự xử lý BÌNH LUẬN trên bài/quảng cáo (cần webhook "feed" + quyền pages_read_user_content, pages_manage_engagement)
