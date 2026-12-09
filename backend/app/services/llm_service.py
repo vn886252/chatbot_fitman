@@ -1786,7 +1786,8 @@ async def generate_response(
             # c2. Chính sách AI tự nâng lên ("đổi trả miễn phí", "hoàn tiền", "bảo hành"): chỉ có đổi size 7 ngày
             reply_text = _guard_policy(reply_text)
             # d. Đã biết số đo / size mà AI hỏi lại chiều cao cân nặng
-            if (known_weight or known_size) and reply_text:
+            # (nặng quá size lớn nhất mà chưa có size: đang mua cho người khác, được xin cao nặng người mặc - K1 04/12)
+            if (known_size or (known_weight and known_weight <= MAX_CAN_NANG_KG)) and reply_text:
                 ask_hw = re.compile(r'(?i)\s*(?:anh|chị|bạn)?\s*(?:cho em xin|xin|nhắn em|báo em|gửi em)\s*(?:chiều cao|cân nặng|chiều cao và cân nặng|chiều cao cân nặng|số đo)[^!.?\n]*[!.?]?(\s*💪)?')
                 reply_text = ask_hw.sub('', reply_text).strip()
             # e. Câu bảng giá AI tự viết -> bảng giá chuẩn
@@ -1799,7 +1800,7 @@ async def generate_response(
             if re.search(r"(?i)không (?:thể )?(?:lưu|ghi|note)|hệ thống|không có quyền|trợ lý ảo|\bbot\b|chatbot", reply_text):
                 reply_text = hr.OWNER_REPLY
             # f2. AI nói "em chốt đơn" khi đơn chưa đủ size / sđt / địa chỉ (simulate K1 "Ko e"): bỏ câu đó, giữ câu hỏi
-            if not placed_before and re.search(r"(?i)chốt đơn|lên đơn (?:luôn|liền|ngay)", reply_text):
+            if not placed_before and hr.has_fake_order_claim(reply_text):
                 reply_text = hr.drop_fake_order_claim(reply_text) or (next_q() or hr.pick("model", recent_bot))
             # g. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
             if hr.needs_owner(reply_text):

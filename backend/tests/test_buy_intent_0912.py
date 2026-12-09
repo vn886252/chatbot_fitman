@@ -138,3 +138,11 @@ def test_gpt_order_claim_removed_when_order_not_placed():
                                    "Anh cho em xin cao nặng để em chọn size nha?")
     assert "Q2" not in out and out.endswith("Anh cho em xin cao nặng để em chọn size nha?")
     assert hr.drop_fake_order_claim("Dạ em chốt đơn cho anh nha.") == ""
+
+    # RC 09/12 lần 3: câu trả lời chính không được mất theo
+    keep = "Dạ em giao hàng tận nơi, anh nhận hàng rồi mới trả tiền nha, anh gửi em sđt địa chỉ để em lên đơn luôn ạ?"
+    assert not hr.has_fake_order_claim(keep) and hr.drop_fake_order_claim(keep) == keep
+    keep2 = "Dạ em giao tận nơi nha. Anh gửi em sđt để em chốt đơn nha?"
+    assert not hr.has_fake_order_claim(keep2)
+    out = hr.drop_fake_order_claim("Dạ em giao tận nơi, nhận hàng rồi trả tiền nha. Em chốt đơn cho anh luôn nha.")
+    assert out == "Dạ em giao tận nơi, nhận hàng rồi trả tiền nha."

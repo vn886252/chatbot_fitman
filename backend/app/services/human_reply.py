@@ -1125,20 +1125,30 @@ def combo_price_reply(n: int, tong_k: int, discount: bool = False) -> str:
     return f"Dạ {n} món bên em chỉ {tong_k}k freeship thôi anh, tính ra khoảng {tb}k/cái ạ."
 
 
+# GPT tự nói đã / sẽ chốt đơn ("Giờ em chốt đơn cho anh nha", "Em chốt đơn với áo 1, 2, 3 ..."). "để em chốt đơn" (xin
+# thông tin để chốt) và "để em lên đơn luôn" là câu hỏi bình thường, giữ nguyên.
+_FAKE_ORDER_CLAIM_RE = re.compile(r"(?i)(?<!để )\b(?:em|mình|shop)\s+(?:đã\s+|sẽ\s+|xin\s+)?chốt đơn")
+
+
+def has_fake_order_claim(text: str) -> bool:
+    return bool(_FAKE_ORDER_CLAIM_RE.search(text or ""))
+
+
 def drop_fake_order_claim(text: str) -> str:
-    """Bỏ câu "em chốt đơn ..." của GPT khi đơn chưa lên (chưa đủ size, sđt, địa chỉ).
-    Câu hỏi dạng "Giờ em chốt đơn cho anh nha, cho em xin cao nặng ...?" thì giữ phần hỏi sau dấu phẩy."""
-    claim = re.compile(r"(?i)chốt đơn|lên đơn (?:luôn|liền|ngay)")
+    """Bỏ câu "em chốt đơn ..." của GPT khi đơn chưa lên (chưa đủ size, sđt, địa chỉ), giữ phần trả lời và câu hỏi.
+    Câu khẳng định có "em chốt đơn": bỏ cả câu. Câu hỏi ("Giờ em chốt đơn cho anh nha, cho em xin cao nặng ...?"):
+    chỉ bỏ vế có "em chốt đơn"."""
     out = []
     for sent in re.split(r"(?<=[.!?])\s+|\n", (text or "").strip()):
         sent = sent.strip()
-        if not sent or not claim.search(sent):
-            if sent:
-                out.append(sent)
+        if not sent:
             continue
-        if sent.endswith("?") and "," in sent[claim.search(sent).end():]:
-            rest = sent[claim.search(sent).end():].split(",", 1)[1].strip()
-            if rest and not claim.search(rest):
+        if not _FAKE_ORDER_CLAIM_RE.search(sent):
+            out.append(sent)
+        elif sent.endswith("?"):
+            kept = [c.strip() for c in sent.split(",") if c.strip() and not _FAKE_ORDER_CLAIM_RE.search(c)]
+            if kept and kept != ["Dạ"]:
+                rest = ", ".join(k for k in kept if k != "Dạ")
                 out.append(rest[:1].upper() + rest[1:])
     res = " ".join(out).strip()
     return "" if res in ("", "Dạ", "Dạ,") else res
