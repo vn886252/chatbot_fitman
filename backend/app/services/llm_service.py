@@ -467,6 +467,8 @@ def _guard_ship(text: str) -> str:
     return " ".join(x for x in out if x.strip()).strip()
 
 
+# Câu hỏi chiều cao / cân nặng (để kèm nút chọn cân nặng)
+_MEASURE_ASK_RE = re.compile(r"cao nặng|chiều cao|cân nặng|nặng (?:nhiêu|bao nhiêu)")
 # AI hỏi khách chọn mẫu / màu (cần có ảnh mẫu trước đó)
 _ASKS_MODEL_RE = re.compile(r"(?i)mẫu nào|ưng mẫu|chọn mẫu|thích mẫu|lấy mẫu|màu nào|số mẫu")
 _STOCK_LIE_RE = re.compile(
@@ -704,6 +706,10 @@ async def generate_response(
     _lower_msg = normalized_user_message.lower()
     is_q = is_question_msg(_lower_msg)
     _w_now, _h_now = extract_body_measurements_from_text(normalized_user_message)
+    # Khách bấm nút cân nặng ("60-72kg"): chọn size theo nút, không đọc "72kg" thành cân nặng
+    _btn = hr.size_button(_lower_msg)
+    if _btn:
+        _w_now = _h_now = None
     if _w_now:
         known_weight = _w_now
         if not hr.size_from_message(_lower_msg, is_q, True):
@@ -711,7 +717,7 @@ async def generate_response(
     if _h_now:
         known_height = _h_now
     _order_verb_now = bool(re.search(r"\b(?:lấy|lay|chốt|chot|đặt|dat|thêm|them)\b", _lower_msg))
-    size_now = hr.size_from_message(_lower_msg, is_q, _order_verb_now)
+    size_now = hr.size_from_message(_lower_msg, is_q, _order_verb_now) or (_btn[1] if _btn else None)
     no_2xl = size_now == "XXL"
     if no_2xl:
         size_now = None
@@ -724,6 +730,10 @@ async def generate_response(
             continue
         c = str(m.get("content") or "")
         if not c:
+            continue
+        if hr.size_button(c.lower()):
+            if not known_size:
+                known_size = hr.size_button(c.lower())[1]
             continue
         w, h = extract_body_measurements_from_text(c)
         if w and not known_weight:
@@ -1196,6 +1206,13 @@ async def generate_response(
         ma_vua_xem_new = ["B1", "B2"]
 
     # ================================================================ CODE TRẢ LỜI (theo thứ tự ưu tiên)
+    # 0a. Khách bấm nút cân nặng ("60-72kg") hoặc "Chưa biết size" (nút dưới câu hỏi cao nặng)
+    if det_reply is None and _btn:
+        det_reply = f"{hr.size_button_reply(_btn[0], _btn[1], goi)}\n" \
+                    f"{next_q() or hr.pick('colour' if bong_ro_focus else 'model', recent_bot)}"
+    elif det_reply is None and hr.is_size_unknown(_lower_msg):
+        det_reply = f"Dạ {goi} cho em xin chiều cao cân nặng, em chọn size chuẩn cho {goi} nha?"
+
     # 0. Khách nhắc lại đơn cũ ngay sau khi bot nói sẽ kiểm tra đơn
     if det_reply is None and after_status and (has_sel or msg_phone or msg_addr):
         det_reply = hr.order_followup_reply()
@@ -1281,7 +1298,7 @@ async def generate_response(
             # "áo bóng rổ bao nhiêu", "áo bóng rổ còn không" (khách mới): trả lời giá như quảng cáo + ảnh, rồi hỏi
             # (trước đây chỉ hỏi "lấy màu nào" mà không báo giá)
             _sz_q = hr.asked_size(_lower_msg) if hr.asked_size(_lower_msg) != "XXL" else None
-            _bong_ro_first((hr.PRICE_QUOTE if _short_first else hr.BONG_RO_PRICE) if _PRICE_Q_RE.search(_lower_msg)
+            _bong_ro_first((hr.PRICE_FIRST if _short_first else hr.BONG_RO_PRICE) if _PRICE_Q_RE.search(_lower_msg)
                            else f"Dạ áo bóng rổ {'có size ' + _sz_q if _sz_q else 'còn đủ size S, M, L, XL'} nha anh.")
         elif not sel_clear:
             det_reply = hr.unclear_reply(selection, cart, selection_missing, _lower_msg)
@@ -1519,7 +1536,7 @@ async def generate_response(
     if det_reply is None and hr.is_advice(_lower_msg) and bong_ro_focus and not has_sent_product_photos and _short_first:
         # "Tư vấn size cho mình" (nút quảng cáo): chào tên + ảnh mẫu + xin cao nặng. Bấm luôn nút "Giá bao nhiêu" thì báo giá
         if _PRICE_Q_RE.search(_lower_msg):
-            _bong_ro_first(hr.PRICE_QUOTE)
+            _bong_ro_first(hr.PRICE_FIRST)
         elif has_measure or known_size:
             _bong_ro_first(hr.BONG_RO_SIZES)
         else:
@@ -1570,7 +1587,7 @@ async def generate_response(
         elif bong_ro_focus:
             # "Giá bao nhiêu?" từ quảng cáo áo bóng rổ: báo đúng giá như quảng cáo + ảnh 2 màu + hỏi cao nặng
             if not has_sent_product_photos:
-                _bong_ro_first(hr.PRICE_QUOTE if _short_first else hr.BONG_RO_PRICE)
+                _bong_ro_first(hr.PRICE_FIRST if _short_first else hr.BONG_RO_PRICE)
             else:
                 det_reply = f"{hr.PRICE_QUOTE}\n{next_q() or hr.pick('colour', recent_bot)}"
         else:
@@ -1905,8 +1922,15 @@ async def generate_response(
         except Exception as e:
             logger.warning(f"Error saving conversation state: {e}")
 
+    # Câu cuối hỏi cao nặng mà chưa biết size: kèm nút chọn cân nặng (kyle 09/12 "nút chọn size khỏi gõ")
+    _last_line = (follow_up_text or reply_text or "").strip().split("\n")[-1]
+    quick_replies = hr.size_quick_replies() if (
+        not order_ok and not known_size and not known_weight and not hr.is_size_unknown(_lower_msg)
+        and "?" in _last_line and _MEASURE_ASK_RE.search(_last_line.lower())) else []
+
     return {
         "reply_text": reply_text,
+        "quick_replies": quick_replies,
         "tool_calls_made": tool_calls_made,
         "suggested_image": suggested_images[0] if suggested_images else None,
         "suggested_images": suggested_images,

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     DAILY_REPORT_HOUR: int = Field(default=22)
     # Khách đã chọn mẫu mà im lặng chừng này phút chưa để lại SĐT / địa chỉ -> báo Telegram cho chủ shop vào chốt
     ABANDONED_CART_MINUTES: int = Field(default=10)
+    # Nhắc khách 1 lần khi khách im sau câu hỏi của bot (kyle 09/12), trong 24 giờ Meta cho phép, 8h-21h VN
+    NUDGE_ENABLED: bool = Field(default=True)
+    NUDGE_AFTER_MINUTES: float = Field(default=90.0)
     # Thư mục lưu dữ liệu bền (đơn, khách, lịch sử chat, ảnh upload). Để trống = backend/app/data
     DATA_DIR: str = Field(default="")
     # Phiên bản Graph API của Facebook (bản cũ v19.0 đã hết hạn hỗ trợ)

@@ -222,6 +222,11 @@ def is_bot_paused(customer_id: str = "") -> Tuple[bool, float]:
     return False, 0.0
 
 
+def ever_handed_over(customer_id: str) -> bool:
+    """Người thật đã từng vào chat với khách này / khách đã xin gặp người (kể cả đã hết tạm dừng)."""
+    return bool(customer_id) and customer_id in _handover_state
+
+
 def unpause_bot(customer_id: str) -> None:
     """Bỏ tạm dừng bot cho khách hàng."""
     if customer_id in _handover_state:

@@ -69,7 +69,7 @@ def test_ad_customer_gets_basketball_and_new_model_photos(chats):
     reply, imgs = _turn(chats, FAST, "Mình 175 năng 70kg ạh")
     assert imgs == [] and "áo M" in reply and "dài" not in reply  # dài áo chỉ nói khi khách hỏi (kyle 06/12)
     reply, imgs = _turn(chats, SLOW, "Giá bao nhiêu?")
-    assert imgs == B_FIRST and "3 áo: 400k freeship" in reply and "cao nặng" in reply
+    assert imgs == B_FIRST and "3 áo 400k freeship" in reply and "cao nặng" in reply  # tin đầu gọn 4 dòng (kyle 09/12)
     reply, imgs = _turn(chats, SLOW, "170 65")
     assert imgs == []  # đã gửi ở tin đầu, không gửi lại
 
@@ -297,7 +297,7 @@ def test_ad_greeting_sends_new_model_collages_too():
 # ---------------------------------------------------------------- bấm 2 nút liền, mời mua thêm (chat thật 05/12 chiều)
 def test_two_template_buttons_get_one_reply_with_price_and_photos(chats):
     reply, imgs = _turn(chats, TAPS, "Tư vấn size cho mình ⏎ Giá bao nhiêu?")
-    assert imgs == B_FIRST and "150k + 30k ship" in reply and "3 áo: 400k" in reply and reply.count("cao nặng") == 1
+    assert imgs == B_FIRST and "150k + 30k ship" in reply and "3 áo 400k" in reply and reply.count("cao nặng") == 1
 
 
 def test_upsell_at_most_once_per_chat(chats):

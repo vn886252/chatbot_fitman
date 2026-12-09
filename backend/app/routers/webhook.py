@@ -238,7 +238,7 @@ def _is_measure_question(text: str) -> bool:
     return "?" in low and bool(_MEASURE_Q_RE.search(low)) and len(low) < 120
 
 
-async def send_text_once(sender_id: str, text: str) -> bool:
+async def send_text_once(sender_id: str, text: str, quick_replies: Optional[list] = None) -> bool:
     """Gửi 1 tin chữ, bỏ qua nếu vừa gửi y hệt (2 lượt chạy chồng nhau) hoặc vừa hỏi cao nặng xong."""
     key = _norm_out(text)
     if not key:
@@ -252,7 +252,10 @@ async def send_text_once(sender_id: str, text: str) -> bool:
     _note_sent(sender_id, "text", key)
     if _is_measure_question(text):
         _note_sent(sender_id, "measure_q", "1")
-    await send_text_message(sender_id, text)
+    if quick_replies:
+        await send_text_message(sender_id, text, quick_replies=quick_replies)
+    else:
+        await send_text_message(sender_id, text)
     return True
 
 
@@ -338,7 +341,7 @@ _SOFT_CALL_RE = re.compile(
 )
 
 
-async def send_like_human(sender_id: str, text: str, started: float = 0.0) -> None:
+async def send_like_human(sender_id: str, text: str, started: float = 0.0, quick_replies: Optional[list] = None) -> None:
     """
     Gửi tin như người thật nhắn: hiện "đang soạn tin...", chờ chút theo độ dài tin,
     tin 2 dòng thì tách thành 2 tin liên tiếp. Chủ shop vào chat giữa chừng thì dừng.
@@ -355,7 +358,7 @@ async def send_like_human(sender_id: str, text: str, started: float = 0.0) -> No
             paused, _ = is_bot_paused(sender_id)
             if paused:
                 return
-        await send_text_once(sender_id, bubble)
+        await send_text_once(sender_id, bubble, quick_replies if i == len(bubbles) - 1 else None)
 
 
 def _customer_profile(sender_id: str) -> dict:
@@ -807,6 +810,7 @@ async def process_webhook_data(data: dict) -> None:
                             if not suggested_images and res.get("suggested_image"):
                                 suggested_images = [res.get("suggested_image")]
                             follow_up_text = res.get("follow_up_text", "")
+                            quick_replies = res.get("quick_replies") or None  # nút chọn cân nặng dưới câu hỏi cuối
                             if res.get("handover"):
                                 # Khách đồng ý gặp nhân viên: dừng bot, báo chủ shop vào chat
                                 pause_bot(sender_id, reason="customer_requested")
@@ -864,7 +868,8 @@ async def process_webhook_data(data: dict) -> None:
                                     else:
                                         logger.warning(f"[Webhook] Suppressed repeated busy error message for {sender_id}.")
                                 else:
-                                    await send_like_human(sender_id, reply_text, started)
+                                    await send_like_human(sender_id, reply_text, started,
+                                                          quick_replies=None if follow_up_text else quick_replies)
 
                             # Gửi ảnh đính kèm dạng ảnh gốc (Native Photo Attachment):
                             # - Cho phép khách chạm vào là phóng to / zoom xem chi tiết từng mã số và form áo.
@@ -886,7 +891,7 @@ async def process_webhook_data(data: dict) -> None:
                                 paused_during_followup, _ = is_bot_paused(sender_id)
                                 if not paused_during_followup:
                                     await asyncio.sleep(0.5 if settings.HUMAN_TYPING_DELAY > 0 else 0)
-                                    await send_like_human(sender_id, follow_up_text)
+                                    await send_like_human(sender_id, follow_up_text, quick_replies=quick_replies)
 
                         except Exception as e:
                             logger.error(f"Error handling message for {sender_id}: {e}", exc_info=True)

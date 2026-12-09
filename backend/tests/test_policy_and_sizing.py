@@ -99,7 +99,10 @@ async def test_price_quote_split():
         # + hỏi cao nặng (kyle 06/12: tin đầu phải có ảnh)
         res = await generate_response([], "áo này giá sao shop")
         assert "150k + 30k ship" in res["reply_text"] and "180k" not in res["reply_text"]
-        assert "\n3 áo: 400k freeship\n" in res["reply_text"] and "Từ áo thứ 4 chỉ thêm 130k/áo" in res["reply_text"]
+        # tin đầu gọn 4 dòng, mỗi dòng 1 bậc (kyle 09/12 chọn "Sửa bot rồi bật lại QC": tin đầu gọn)
+        from app.services import human_reply as hr
+        assert res["reply_text"] == hr.PRICE_FIRST and len(res["reply_text"].split("\n")) == 4
+        assert "\n3 áo 400k freeship\n" in res["reply_text"] and "Từ áo thứ 4 chỉ thêm 130k/áo" in res["reply_text"]
         assert "Anh có muốn chọn mẫu nào không ạ?" not in res["reply_text"]
         assert [i.rsplit("/", 1)[-1] for i in res["suggested_images"]] == B_FIRST_NAMES
         assert "cao nặng" in res["follow_up_text"] and res["follow_up_text"].endswith("?")

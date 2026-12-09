@@ -10,7 +10,7 @@ Nguyên tắc:
 """
 import re
 import unicodedata
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 # ---------------------------------------------------------------------------
 # Câu hỏi bước tiếp theo: mỗi loại có vài cách nói, chọn cách chưa dùng gần đây
@@ -299,6 +299,46 @@ def size_first_reply(size_line: str, ao: str, ten: str = "") -> str:
 
 
 BONG_RO_SIZES = "Dạ áo bóng rổ có size S, M, L, XL, mặc vừa từ 55kg tới 105kg nha anh."
+# Tin đầu cho khách quảng cáo bấm "Giá bao nhiêu" (kyle 09/12 chọn "Sửa bot rồi bật lại QC": tin đầu gọn).
+# 4 dòng, mỗi dòng 1 bậc (vẫn đủ 3 áo + áo thứ 4 như kyle muốn), bỏ dòng tiêu đề và dòng "đồng giá, kiểm tra hàng".
+PRICE_FIRST = ("Dạ 1 áo 150k + 30k ship anh nha\n2 áo 300k freeship\n3 áo 400k freeship\n"
+               "Từ áo thứ 4 chỉ thêm 130k/áo 🔥")
+
+# Nút chọn cân nặng (Messenger / Instagram quick reply) dưới câu hỏi cao nặng, để khách khỏi phải gõ.
+# Theo đúng mốc của tinh_size: S dưới 60kg, M 60-72kg, L 73-81kg, XL 82-105kg; cao dưới 1m65 thì lên 1 size.
+SIZE_BUTTONS = [("Dưới 60kg", "S"), ("60-72kg", "M"), ("73-81kg", "L"), ("82-105kg", "XL")]
+SIZE_UNKNOWN_BUTTON = "Chưa biết size"
+_SIZE_BTN_RE = re.compile(r"^\s*(dưới\s*60|60\s*-\s*72|73\s*-\s*81|82\s*-\s*105)\s*kg\s*$")
+_SIZE_UNKNOWN_RE = re.compile(r"^\s*chưa biết (?:size|sz)\s*[.!?]*\s*$")
+_UP_ONE = {"S": "M", "M": "L", "L": "XL"}
+
+
+def size_quick_replies() -> List[Dict[str, str]]:
+    return [{"content_type": "text", "title": t, "payload": f"SIZE_{s}"} for t, s in SIZE_BUTTONS] + \
+        [{"content_type": "text", "title": SIZE_UNKNOWN_BUTTON, "payload": "SIZE_UNKNOWN"}]
+
+
+def size_button(text_lower: str) -> Optional[Tuple[str, str]]:
+    """Khách bấm nút cân nặng (tin nhắn = đúng chữ trên nút): (chữ trên nút, size)."""
+    m = _SIZE_BTN_RE.match(text_lower or "")
+    if not m:
+        return None
+    key = re.sub(r"\s+", "", m.group(1))
+    for title, size in SIZE_BUTTONS:
+        if re.sub(r"\s+", "", title.lower()).startswith(key):
+            return title, size
+    return None
+
+
+def is_size_unknown(text_lower: str) -> bool:
+    return bool(_SIZE_UNKNOWN_RE.match(text_lower or ""))
+
+
+def size_button_reply(title: str, size: str, goi: str = "anh") -> str:
+    note = f", {goi} cao dưới 1m65 thì lấy lên size {_UP_ONE[size]} cho thoải mái ạ" if size in _UP_ONE else ""
+    return f"Dạ {title[:1].lower() + title[1:]} {goi} mặc size {size} là vừa đẹp nha{note}."
+
+
 BONG_RO_PRICE = "Dạ áo bóng rổ bên em giá:\n" + bang_gia("áo")
 BONG_RO_COLOURS = "Dạ áo bóng rổ có 2 màu đen (B1) với trắng (B2) nha anh, giá 150k + 30k ship ạ."
 BONG_RO_HELLO = "Dạ em chào anh, áo bóng rổ bên em có 2 màu đen (B1) với trắng (B2) nha."

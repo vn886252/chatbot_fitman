@@ -225,6 +225,7 @@ class StubbornGPT:
 
 # (khách, lượt) nào phải hỏi AI (còn lại là code tự trả lời)
 AI_TURNS = set()
+BUTTONS = {}  # (khách thứ mấy, lượt thứ mấy) -> chữ trên các nút bấm nhanh bot gửi kèm
 
 
 def simulate(real: bool = False, scenarios=None):
@@ -294,6 +295,9 @@ def simulate(real: bool = False, scenarios=None):
                 AI_TURNS.add((idx, n))
             t_mock, i_mock, g_mock = mocks[0], mocks[1], mocks[2]
             replies = [c.args[1] for c in t_mock.await_args_list]
+            _qr = [q["title"] for c in t_mock.await_args_list for q in (c.kwargs.get("quick_replies") or [])]
+            if _qr:
+                BUTTONS[(idx, n)] = _qr
             images = [os.path.basename(c.args[1]) for c in i_mock.await_args_list] + \
                      [os.path.basename(x) for c in g_mock.await_args_list for x in c.args[1]]
             turns.append((text, replies, images))
@@ -364,6 +368,8 @@ def run(real: bool) -> int:
             print(f"{tag}: " + "\n".join(replies).replace("\n", "\n       "))
             if images:
                 print(f"ẢNH  : {images}")
+            if (idx, n) in BUTTONS:
+                print(f"NÚT  : {' | '.join(BUTTONS[(idx, n)])}")
             issues = find_issues(text, replies, images, prev)
             if not _skip_check(text):
                 prev = tuple(replies)

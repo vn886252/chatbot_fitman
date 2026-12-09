@@ -87,11 +87,12 @@ async def _daily_report_scheduler():
 
 async def _stale_cart_loop():
     """Mỗi phút xem có khách chọn mẫu rồi im, chưa để lại SĐT / địa chỉ không -> báo Telegram cho chủ shop."""
-    from app.services.followup_service import check_stale_carts
+    from app.services.followup_service import check_stale_carts, send_nudges
     while True:
         try:
             await asyncio.sleep(60)
             await check_stale_carts()
+            await send_nudges()  # nhắc khách im 1 lần (kyle 09/12)
         except asyncio.CancelledError:
             break
         except Exception as e:

@@ -2,6 +2,7 @@ import os
 import json
 import logging
 import httpx
+from typing import Optional
 from app.config import settings, ROOT_DIR
 from app.services.handover_service import record_bot_sent, record_bot_outgoing
 
@@ -152,7 +153,9 @@ async def send_sender_action(recipient_id: str, action: str = "typing_on") -> bo
         return False
 
 
-async def send_text_message(recipient_id: str, text: str, notification_type: str = "REGULAR") -> bool:
+async def send_text_message(recipient_id: str, text: str, notification_type: str = "REGULAR",
+                            quick_replies: Optional[list] = None) -> bool:
+    """quick_replies: nút bấm nhanh dưới tin (vd nút chọn cân nặng), Messenger và Instagram đều hiện."""
     record_bot_outgoing(recipient_id, text)
     url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     payload = {
@@ -161,6 +164,8 @@ async def send_text_message(recipient_id: str, text: str, notification_type: str
         "notification_type": notification_type,
         "message": {"text": text}
     }
+    if quick_replies:
+        payload["message"]["quick_replies"] = list(quick_replies)[:13]
     if is_instagram(recipient_id):
         payload.pop("notification_type", None)
     try:
