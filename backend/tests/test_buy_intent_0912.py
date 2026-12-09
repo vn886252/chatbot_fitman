@@ -158,7 +158,8 @@ def test_gpt_old_address_removed_when_customer_never_sent_one(monkeypatch):
                 "tool_calls_made": [], "order_ok": False, "order_args": None, "suggested_images": [], "busy": False}
 
     monkeypatch.setattr(llm, "_ask_llm", fake_llm)
-    out = sim.simulate(False, [("Địa chỉ cũ [09/12]", ["Thông tin giao hàng là gì e"])])
+    # ("Thông tin giao hàng là gì e" giờ do code trả lời, nên dùng câu khác rơi xuống GPT)
+    out = sim.simulate(False, [("Địa chỉ cũ [09/12]", ["người nhận khác người đặt được không e"])])
     reply = "\n".join(out[0][1][0][1])
     assert "cũ" not in reply and "địa chỉ và số điện thoại nhận hàng" in reply
     assert reply.rstrip().endswith("?")

@@ -1829,9 +1829,11 @@ async def generate_response(
                     reply_text = (reply_text + " " if reply_text else "") + \
                         f"{goi.capitalize()} gửi em sđt với địa chỉ nhận hàng là được nha?"
             # f4. AI xin khách xác nhận đơn khi chưa có size (04/12 K1 "Ko e", GPT thật 09/12): bỏ câu đó, hỏi bước còn thiếu
-            if cart["so_luong"] and not known_size and not placed_before and re.search(r"(?i)xác nhận", reply_text):
+            _confirm = lambda p: bool(re.search(r"(?i)xác nhận", p) or (
+                re.search(r"(?i)đúng (?:không|ko|k|chưa)|phải không", p) and re.search(r"(?i)đơn|địa chỉ|sđt|số điện thoại", p)))
+            if cart["so_luong"] and not known_size and not placed_before and _confirm(reply_text):
                 reply_text = " ".join(p.strip() for p in re.split(r"(?<=[.!?])\s+|\n", reply_text.strip())
-                                      if p.strip() and not re.search(r"(?i)xác nhận", p)).strip()
+                                      if p.strip() and not _confirm(p)).strip()
                 _q = next_q()
                 if _q and _q not in reply_text:
                     reply_text = f"{reply_text}\n{_q}".strip()

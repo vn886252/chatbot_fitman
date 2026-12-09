@@ -960,6 +960,12 @@ OWNER_REPLY = "Dạ để em hỏi lại chủ shop rồi báo anh ngay nha."
 # (chủ đề, mẫu câu hỏi, câu trả lời, các chủ đề câu trả lời đã bao gồm). Thứ tự = ưu tiên.
 # Câu trả lời chỉ dùng thông tin shop đã công bố.
 POLICY_FAQ = [
+    # "Thông tin giao hàng là gì e" (04/12 K1): GPT thật 09/12 đòi sđt địa chỉ "để chốt đơn" khi khách chưa chọn mẫu
+    ("ship_info",
+     r"thông tin (?:giao hàng|ship|vận chuyển)|giao hàng (?:thế nào|như nào|ra sao|sao|kiểu gì)|"
+     r"ship (?:thế nào|như nào|ra sao|kiểu gì)|(?:cách|hình thức) (?:giao hàng|ship|vận chuyển)",
+     "Dạ bên em giao toàn quốc 1-4 ngày, 1 món ship 30k, từ 2 món freeship, anh nhận hàng kiểm tra rồi mới trả tiền nha.",
+     {"ship_info", "ship_place", "delivery", "cod", "ship_fee"}),
     ("ship_place",
      r"(?:ship|giao|gửi)\s+(?:ra|về|tới|đến|vô|vào|lên|xuống|đi)\s+[^\d?]{2,25}(?:không|ko|k|hông|được không|đc ko|dc ko)\b"
      r"|\bở\s+[^\d?]{2,20}\s+có\s+(?:ship|giao)|có (?:ship|giao) (?:ra|về|tới|đến|vô|vào) [^\d?]{2,25}(?:không|ko|k|hông)\b",

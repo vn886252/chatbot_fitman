@@ -189,3 +189,29 @@ def test_gpt_order_confirmation_without_size_asks_size(monkeypatch):
     out = sim.simulate(False, [("Xác nhận đơn [09/12]", msgs + ["Ko e"])])
     reply = "\n".join(out[0][1][-1][1])
     assert "xác nhận" not in reply and "1-4 ngày" in reply and "cao nặng" in reply and reply.rstrip().endswith("?")
+
+
+@pytest.mark.parametrize("gpt", [
+    "Dạ đơn hàng sẽ giao trong khoảng 1-4 ngày anh nha. Anh xác nhận đơn này em giao về địa chỉ 12 nguyễn trãi p2 q5 hcm, "
+    "SĐT: 0901234590 đúng không ạ?",
+    "Dạ đơn này em giao về địa chỉ 12 nguyễn trãi p2 q5 hcm, SĐT: 0901234590 đúng không anh?",
+])
+def test_gpt_confirmation_variants_dropped(monkeypatch, gpt):
+    import app.services.llm_service as llm
+
+    async def fake_llm(*a, **k):
+        return {"reply_text": gpt, "tool_calls_made": [], "order_ok": False, "order_args": None,
+                "suggested_images": [], "busy": False}
+
+    monkeypatch.setattr(llm, "_ask_llm", fake_llm)
+    msgs = ["M6 120kg có size k e", "Lấy a áo 1 2 3 đi e", "0901234590", "12 nguyễn trãi p2 q5 hcm", "Ko e"]
+    out = sim.simulate(False, [(f"Xác nhận {gpt[:20]} [09/12]", msgs)])
+    reply = "\n".join(out[0][1][-1][1])
+    assert "đúng không" not in reply and "xác nhận" not in reply and "cao nặng" in reply and reply.rstrip().endswith("?")
+
+
+def test_ship_info_question_answered_by_code():
+    turns = _chat("Thông tin giao hàng [09/12]", ["Alo", "Thông tin giao hàng là gì e"])
+    reply = turns[1][0]
+    assert "1-4 ngày" in reply and "kiểm tra" in reply and "chốt đơn" not in reply and reply.rstrip().endswith("?")
+    assert not sim.AI_TURNS
