@@ -146,3 +146,19 @@ def test_gpt_order_claim_removed_when_order_not_placed():
     assert not hr.has_fake_order_claim(keep2)
     out = hr.drop_fake_order_claim("Dạ em giao tận nơi, nhận hàng rồi trả tiền nha. Em chốt đơn cho anh luôn nha.")
     assert out == "Dạ em giao tận nơi, nhận hàng rồi trả tiền nha."
+
+
+def test_gpt_old_address_removed_when_customer_never_sent_one(monkeypatch):
+    # 04/12 K1, GPT thật 09/12 (2 lần): "Anh có muốn giao về địa chỉ cũ không ạ?" khi khách chưa gửi địa chỉ nào
+    import app.services.llm_service as llm
+
+    async def fake_llm(*a, **k):
+        return {"reply_text": "Dạ thông tin giao hàng là địa chỉ và số điện thoại nhận hàng của anh ạ. "
+                              "Anh có muốn giao về địa chỉ cũ không ạ?",
+                "tool_calls_made": [], "order_ok": False, "order_args": None, "suggested_images": [], "busy": False}
+
+    monkeypatch.setattr(llm, "_ask_llm", fake_llm)
+    out = sim.simulate(False, [("Địa chỉ cũ [09/12]", ["Thông tin giao hàng là gì e"])])
+    reply = "\n".join(out[0][1][0][1])
+    assert "cũ" not in reply and "địa chỉ và số điện thoại nhận hàng" in reply
+    assert reply.rstrip().endswith("?")

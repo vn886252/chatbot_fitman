@@ -1802,6 +1802,14 @@ async def generate_response(
             # f2. AI nói "em chốt đơn" khi đơn chưa đủ size / sđt / địa chỉ (simulate K1 "Ko e"): bỏ câu đó, giữ câu hỏi
             if not placed_before and hr.has_fake_order_claim(reply_text):
                 reply_text = hr.drop_fake_order_claim(reply_text) or (next_q() or hr.pick("model", recent_bot))
+            # f3. AI nhắc "địa chỉ cũ" khi khách chưa gửi địa chỉ nào (04/12 K1 "Thông tin giao hàng là gì e"): bỏ câu đó
+            if not info["dia_chi"] and re.search(r"(?i)địa chỉ (?:cũ|trước|lần trước)|như cũ", reply_text):
+                reply_text = " ".join(
+                    p for p in re.split(r"(?<=[.!?])\s+|\n", reply_text.strip())
+                    if p.strip() and not re.search(r"(?i)địa chỉ (?:cũ|trước|lần trước)|như cũ", p)).strip()
+                if not info["sdt"] and not re.search(r"(?i)sđt|số điện thoại", reply_text):
+                    reply_text = (reply_text + " " if reply_text else "") + \
+                        f"{goi.capitalize()} gửi em sđt với địa chỉ nhận hàng là được nha?"
             # g. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
             if hr.needs_owner(reply_text):
                 reply_text = hr.OWNER_REPLY
