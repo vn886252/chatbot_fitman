@@ -404,7 +404,8 @@ _VIEW_QUAN_RE = re.compile(
 )
 _VIEW_GENERAL_RE = re.compile(
     r"mẫu mới|mau moi|áo mới|ao moi|mới nhất|cho xem mẫu|xem mẫu|xem mau|cho xem|cho coi|gửi mẫu|gui mau|xem ảnh|xem hình|"
-    r"mẫu đâu|ảnh đâu|có mẫu nào|shop có mẫu|xem áo|mẫu áo|sản phẩm|gửi ảnh|gửi hình"
+    r"mẫu đâu|ảnh đâu|có mẫu nào|shop có mẫu|xem áo|mẫu áo|sản phẩm|gửi ảnh|gửi hình|"
+    r"xin (?:các |mấy |vài |ít )?(?:mẫu|ảnh|hình)"  # "Cho anh xin mẫu" (chat QC 07/12)
 )
 _SIZE_CHART_RE = re.compile(r"bảng size|bang size|size chart|bảng số đo|bang so do|form size")
 _AMOUNT_RE = re.compile(r"(\d{2,3})(?:[.,]000\s*(?:đ|vnđ|vnd)?|\s*k\b|\s*nghìn|\s*ngàn)", re.IGNORECASE)
@@ -1827,6 +1828,13 @@ async def generate_response(
                 if not info["sdt"] and not re.search(r"(?i)sđt|số điện thoại", reply_text):
                     reply_text = (reply_text + " " if reply_text else "") + \
                         f"{goi.capitalize()} gửi em sđt với địa chỉ nhận hàng là được nha?"
+            # f4. AI xin khách xác nhận đơn khi chưa có size (04/12 K1 "Ko e", GPT thật 09/12): bỏ câu đó, hỏi bước còn thiếu
+            if cart["so_luong"] and not known_size and not placed_before and re.search(r"(?i)xác nhận", reply_text):
+                reply_text = " ".join(p.strip() for p in re.split(r"(?<=[.!?])\s+|\n", reply_text.strip())
+                                      if p.strip() and not re.search(r"(?i)xác nhận", p)).strip()
+                _q = next_q()
+                if _q and _q not in reply_text:
+                    reply_text = f"{reply_text}\n{_q}".strip()
             # g. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
             if hr.needs_owner(reply_text):
                 reply_text = hr.OWNER_REPLY

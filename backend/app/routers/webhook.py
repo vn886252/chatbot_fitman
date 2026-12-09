@@ -324,12 +324,17 @@ async def send_welcome(sender_id: str, user_text: str = "") -> None:
     from app.services.customer_service import save_customer_profile
     from app.services.new_models_service import get_new_models
     welcome = settings.WELCOME_TEXT
-    await send_text_once(sender_id, welcome)
+    # Câu hỏi cao nặng gửi SAU ảnh, kèm nút chọn cân nặng (nút chỉ hiện dưới tin cuối cùng của shop)
+    lines = [x.strip() for x in (welcome or "").split("\n") if x.strip()]
+    head, tail = (lines[0], "\n".join(lines[1:])) if len(lines) > 1 else (welcome, "")
+    await send_text_once(sender_id, head)
     images = [m.get("image_url") for m in get_new_models()[:2] if m.get("image_url")]
     if not images:
         images = ["/static/products/mau_moi_1.png", "/static/products/mau_moi_2.png"]
     for img in images:
         await send_image_once(sender_id, img)
+    if tail:
+        await send_text_once(sender_id, tail, hr.size_quick_replies() if _is_measure_question(tail) else None)
     save_customer_profile(sender_id, has_sent_product_photos=True)
     _conversation_history[sender_id].append({"role": "user", "content": user_text or "Bắt đầu"})
     _conversation_history[sender_id].append({"role": "assistant", "content": f"{welcome}\n[Đã gửi 2 ảnh mẫu mới]"})
@@ -756,7 +761,9 @@ async def process_webhook_data(data: dict) -> None:
                                         hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao"))),
                                         prof.get("xung_ho"))
 
-                                    await send_like_human(sender_id, image_reply)
+                                    _no_size = not (prof.get("size_ao") or prof.get("can_nang"))
+                                    await send_like_human(sender_id, image_reply, quick_replies=hr.size_quick_replies()
+                                                          if _no_size and _is_measure_question(image_reply.split("\n")[-1]) else None)
                                     _conversation_history[sender_id].append(
                                         {"role": "user", "content": f"[Khách gửi ảnh mẫu]{f': {user_text}' if user_text else ''}"})
                                     _conversation_history[sender_id].append({"role": "assistant", "content": image_reply})

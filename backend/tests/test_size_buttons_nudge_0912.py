@@ -157,3 +157,35 @@ def test_send_nudges_only_once():
     assert [q["title"] for q in mine[0].kwargs["quick_replies"]] == TITLES
     assert get_customer_profile(sid).get("nudged_at")
     assert wh._conversation_history[sid][-1]["content"] == mine[0].args[1]
+
+
+# ---------------------------------------------------------------- GPT thật 09/12 (chạy lại chat 06-07/12)
+def test_buttons_after_get_started_and_customer_photo():
+    turns = _chat("Bắt đầu [09/12]", ["Bắt đầu"])
+    reply, imgs, buttons = turns[0]
+    assert reply.split("\n")[-1].endswith("?") and buttons == TITLES and imgs
+    turns = _chat("Khách gửi ảnh [09/12]", ["[ẢNH]"])
+    assert turns[0][2] == TITLES
+
+
+def test_ask_for_models_sends_more_not_gpt():
+    turns = _chat("Xin mẫu [09/12]", ["mình muốn mua hàng bên shop", "Cho anh xin mẫu"])
+    reply, imgs, _ = turns[1]
+    assert imgs and not set(imgs) <= set(B_FIRST) and not sim.AI_TURNS
+
+
+def test_gpt_order_confirmation_without_size_asks_size(monkeypatch):
+    # 04/12 K1 "Ko e", GPT thật 09/12: "Anh xác nhận đơn này em giao về địa chỉ ..., SĐT ... đúng không ạ?" khi chưa có size
+    import app.services.llm_service as llm
+
+    async def fake_llm(*a, **k):
+        return {"reply_text": "Dạ đơn hàng sẽ giao trong khoảng 1-4 ngày anh nha. Anh xác nhận đơn này em giao về địa chỉ "
+                              "12 nguyễn trãi p2 q5 hcm, SĐT: 0901234590 đúng không ạ?",
+                "tool_calls_made": [], "order_ok": False, "order_args": None, "suggested_images": [], "busy": False}
+
+    msgs = ["M6 120kg có size k e", "Lấy a áo 1 2 3 đi e", "0901234590", "12 nguyễn trãi p2 q5 hcm"]
+    out = sim.simulate(False, [("Xác nhận đơn [09/12]", msgs)])
+    monkeypatch.setattr(llm, "_ask_llm", fake_llm)
+    out = sim.simulate(False, [("Xác nhận đơn [09/12]", msgs + ["Ko e"])])
+    reply = "\n".join(out[0][1][-1][1])
+    assert "xác nhận" not in reply and "1-4 ngày" in reply and "cao nặng" in reply and reply.rstrip().endswith("?")
