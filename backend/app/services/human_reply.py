@@ -613,6 +613,40 @@ def is_advice(t: str) -> bool:
     return bool(_ADVICE_RE.match(t or ""))
 
 
+# "mình muốn mua hàng", "e ơi a muốn đặt hàng", "cho mình đặt áo": khách muốn mua mà chưa nói mẫu, size.
+# Chat QC 06-07/12: tin này rơi xuống GPT, GPT hỏi "ưng mẫu nào" mà không gửi ảnh mẫu nào.
+_BUY_INTENT_RE = re.compile(
+    r"^\s*(?:(?:dạ|vâng|ok|oke|alo|hi|hello|chào shop|shop|sốp|ad|admin|e|em|chị|c|anh|a|bạn|b)\s*(?:ơi)?\s*[,.!]?\s+)?"
+    r"(?:(?:tôi|mình|em|e|t|anh|a|tui|chị|c)\s+)?"
+    r"(?:(?:muốn|mún|cần|định|tính|đang muốn|muốn được)\s+|cho\s+(?:tôi|mình|em|e|t|anh|a|tui|chị|c)\s+)?"
+    r"(?:mua|đặt|order|oder|lên đơn|chốt đơn)"
+    r"(?:\s+(?:hàng|áo|đồ|sp|sản phẩm|đơn|đơn hàng|bên (?:shop|em|e|mình)|với|nha|nhé|nhe|ạ|shop|e|em|luôn|ngay|"
+    r"được không|đc không|dc không|được ko|đc ko|dc ko))*"
+    r"\s*[.!?]*\s*$"
+)
+
+
+def is_buy_intent(t: str) -> bool:
+    return bool(_BUY_INTENT_RE.match(t or ""))
+
+
+def buy_intent_question(goi: str, need_size: bool, above: bool = False, bong_ro: bool = False) -> str:
+    """Câu hỏi sau khi khách nói muốn mua: chọn mẫu + cao nặng nếu chưa có size.
+    above=True: ảnh đã gửi ở trên rồi (câu nối sau "Dạ vâng anh, "). bong_ro=True: khách QC áo bóng rổ, ảnh B1 B2
+    không ghi mã nên hỏi màu đen/trắng như QUESTIONS["colour"]."""
+    g = goi if above else goi.capitalize()
+    tren = " em gửi ở trên" if above else ""
+    if bong_ro:
+        mau = f"{g} ưng màu đen, trắng hay mẫu khác trong ảnh{tren}"
+        if need_size:
+            return f"{mau}, kèm chiều cao cân nặng để em chọn size nha?"
+        return f"{mau} để em lên đơn luôn ạ?"
+    mau = f"{g} ưng mẫu nào trong ảnh{tren} thì nhắn em số mẫu" if above else f"{g} ưng mẫu nào thì nhắn em số mẫu ghi trên ảnh"
+    if need_size:
+        return f"{mau}, kèm chiều cao cân nặng để em chọn size cho {goi} nha?"
+    return f"{mau} để em lên đơn luôn nha?"
+
+
 def is_ack(t: str) -> bool:
     return bool(_ACK_RE.match(t or ""))
 

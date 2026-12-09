@@ -1529,6 +1529,27 @@ async def generate_response(
         if not has_sent_product_photos:
             det_images = _new_model_images(customer_profile)
 
+    # 14b. "mình muốn mua hàng" (chưa nói mẫu, size): chưa gửi ảnh thì gửi ảnh mẫu rồi hỏi số mẫu + cao nặng.
+    # Chat QC 06-07/12: tin này rơi xuống GPT, GPT hỏi "ưng mẫu nào" mà khách chưa thấy ảnh nào.
+    if det_reply is None and hr.is_buy_intent(_lower_msg) and not codes_now and not size_now and not has_sel \
+            and not msg_phone and not _PRICE_Q_RE.search(_lower_msg):
+        _need_size = not (known_size or has_measure)
+        if cart["so_luong"]:
+            q = next_q()
+            if q:
+                det_reply = f"Dạ em lên đơn cho {goi} liền nha.\n{q}"
+        elif not has_sent_product_photos:
+            lead = hr.photo_greeting(_ten, hello=True) if (not recent_bot and goi == "anh") \
+                else f"Dạ vâng {goi}, em gửi {goi} mẫu áo bên em nha."
+            if bong_ro_focus:
+                _bong_ro_first(lead, follow=hr.buy_intent_question(goi, _need_size, bong_ro=True))
+            else:
+                det_reply = lead
+                det_images = _new_model_images(customer_profile)
+                det_follow = hr.buy_intent_question(goi, _need_size)
+        else:
+            det_reply = f"Dạ vâng {goi}, {hr.buy_intent_question(goi, _need_size, above=True, bong_ro=bong_ro_focus)}"
+
     # 15. Hỏi giá chung ("giá sao shop", "quần bao nhiêu", "mua 3 cái bao nhiêu")
     if det_reply is None and cart["so_luong"] and not codes_now and n_noi == 0 and re.search(
             r"tổng|tất cả (?:bao nhiêu|nhiêu|hết)|hết bao nhiêu|hết nhiêu|bao nhiêu tiền\s*(?:vậy|v|ạ|e|em|shop)?\s*[?]*\s*$", _lower_msg):
@@ -1689,6 +1710,10 @@ async def generate_response(
         det_reply = hr.picture_ref_reply(ad_codes, known_size, recent_bot, _lower_msg)
         if ad_codes:
             ma_vua_xem_new = ad_codes
+        if bong_ro_focus and not has_sent_product_photos and not cart["so_luong"] and "mẫu trong quảng cáo" in det_reply:
+            # "[QC] muốn mua mẫu này" là tin đầu: gửi ảnh B1 B2 + mẫu mới rồi mới hỏi (trước đây hỏi mà không có ảnh)
+            det_reply, _, det_follow = det_reply.partition("\n")
+            det_images = list(_B_FIRST)
 
     # ================================================================ HỎI AI (chỉ câu lạ)
     follow_up_text = det_follow
