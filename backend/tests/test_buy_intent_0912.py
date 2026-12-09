@@ -20,14 +20,14 @@ B_FIRST = ["model_B1.jpg", "model_B2.jpg", "mau_moi_1.png", "mau_moi_2.png"]
 
 @pytest.mark.parametrize("text", [
     "mình muốn mua hàng", "Tôi muốn mua hàng", "e ơi a muốn đặt hàng", "cho mình đặt áo", "muốn mua áo",
-    "đặt hàng", "Shop ơi, mình muốn mua hàng", "cho em mua với", "em muốn order", "muốn đặt hàng được không",
+    "đặt hàng", "Shop ơi, mình muốn mua hàng", "mình muốn mua cho vợ", "chị muốn mua áo cho chồng", "cho em mua với", "em muốn order", "muốn đặt hàng được không",
 ])
 def test_buy_intent_matches(text):
     assert hr.is_buy_intent(text.lower())
 
 
 @pytest.mark.parametrize("text", [
-    "mua 3 cái bao nhiêu", "đã đặt hàng rồi", "mình muốn mua cho vợ", "không mua nữa", "mua ở đâu",
+    "mua 3 cái bao nhiêu", "đã đặt hàng rồi", "không mua nữa", "mua ở đâu",
     "mua trực tiếp được không", "mua lẻ được không", "muốn mua mẫu 4", "mua áo đen size L",
     "mình đặt hàng rồi mà chưa thấy", "mua 2 cái", "ko mua", "mình muốn tìm hiểu thêm",
 ])
@@ -77,3 +77,36 @@ def test_ad_model_first_message_also_sends_photos():
     # "[QC] muốn mua mẫu này": trước đây nói "mẫu B1, B2" rồi hỏi cao nặng mà không gửi ảnh
     reply, imgs = _turns("Mẫu này [09/12]", ["[QC]⏎muốn mua mẫu này"])[0]
     assert imgs == B_FIRST and "B1, B2" in reply and reply.rstrip().endswith("?")
+
+
+def test_buy_for_someone_else_asks_wearer_size():
+    # RC 09/12 GPT thật: "chị muốn mua áo cho chồng" -> GPT hỏi "chị ưng mẫu nào" mà không gửi ảnh
+    assert hr.is_buy_intent("chị muốn mua áo cho chồng") and hr.buys_for_other("chị muốn mua áo cho chồng")
+    reply, imgs = _turns("Mua cho chồng [09/12]", ["chị muốn mua áo cho chồng"])[0]
+    assert imgs == B_FIRST and "chị" in reply and "anh" not in reply.replace("anh nhà", "")
+    assert "người mặc" in reply and reply.rstrip().endswith("?")
+    assert not sim.AI_TURNS
+
+
+def test_size_answer_skips_pants_when_only_shirt_chosen():
+    # RC 09/12: "mẫu 4" rồi "1m70 65kg" -> "mặc áo M, quần M" dù khách không lấy quần
+    turns = _turns("Chỉ áo [09/12]", ["mình muốn mua hàng", "mẫu 4", "1m70 65kg"])
+    reply, _ = turns[2]
+    assert "áo M" in reply and "quần" not in reply
+
+
+def test_gpt_asking_model_without_photos_gets_photos(monkeypatch):
+    # Lưới an toàn: câu lạ rơi xuống GPT, GPT hỏi "ưng mẫu nào" khi khách chưa thấy ảnh -> gửi ảnh, câu hỏi sau ảnh
+    import app.services.llm_service as llm
+
+    async def fake_llm(*a, **k):
+        return {"reply_text": "Dạ áo mặc đi đám cưới cũng đẹp nha. Anh ưng mẫu nào để em tư vấn size ạ?",
+                "tool_calls_made": [], "order_ok": False, "order_args": None, "suggested_images": [], "busy": False}
+
+    monkeypatch.setattr(llm, "_ask_llm", fake_llm)
+    sim.AI_TURNS.clear()
+    out = sim.simulate(False, [("Đám cưới [09/12]", ["áo này mặc đi đám cưới được không"])])
+    _, replies, imgs = out[0][1][0]
+    assert imgs == B_FIRST
+    assert replies[0] == "Dạ áo mặc đi đám cưới cũng đẹp nha."
+    assert replies[-1] == "Anh ưng mẫu nào để em tư vấn size ạ?"

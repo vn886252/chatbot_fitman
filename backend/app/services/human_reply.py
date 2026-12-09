@@ -621,7 +621,9 @@ _BUY_INTENT_RE = re.compile(
     r"(?:(?:muốn|mún|cần|định|tính|đang muốn|muốn được)\s+|cho\s+(?:tôi|mình|em|e|t|anh|a|tui|chị|c)\s+)?"
     r"(?:mua|đặt|order|oder|lên đơn|chốt đơn)"
     r"(?:\s+(?:hàng|áo|đồ|sp|sản phẩm|đơn|đơn hàng|bên (?:shop|em|e|mình)|với|nha|nhé|nhe|ạ|shop|e|em|luôn|ngay|"
-    r"được không|đc không|dc không|được ko|đc ko|dc ko))*"
+    r"được không|đc không|dc không|được ko|đc ko|dc ko|"
+    r"cho (?:chồng|vợ|ny|người yêu|bạn trai|bạn gái|bố|ba|con|con trai|em trai|anh trai|bạn|người nhà|anh nhà|ông xã|bà xã)"
+    r"(?: (?:chị|c|em|e|mình|tôi|t|anh|a))?))*"
     r"\s*[.!?]*\s*$"
 )
 
@@ -630,20 +632,30 @@ def is_buy_intent(t: str) -> bool:
     return bool(_BUY_INTENT_RE.match(t or ""))
 
 
-def buy_intent_question(goi: str, need_size: bool, above: bool = False, bong_ro: bool = False) -> str:
+_BUY_FOR_OTHER_RE = re.compile(r"\bcho (?:chồng|vợ|ny|người yêu|bạn trai|bạn gái|bố|ba|con|em trai|anh trai|bạn|người nhà|anh nhà|ông xã|bà xã)\b")
+
+
+def buys_for_other(t: str) -> bool:
+    """"chị muốn mua áo cho chồng": size theo người mặc, không theo cao nặng của khách."""
+    return bool(_BUY_FOR_OTHER_RE.search(t or ""))
+
+
+def buy_intent_question(goi: str, need_size: bool, above: bool = False, bong_ro: bool = False,
+                        for_other: bool = False) -> str:
     """Câu hỏi sau khi khách nói muốn mua: chọn mẫu + cao nặng nếu chưa có size.
     above=True: ảnh đã gửi ở trên rồi (câu nối sau "Dạ vâng anh, "). bong_ro=True: khách QC áo bóng rổ, ảnh B1 B2
     không ghi mã nên hỏi màu đen/trắng như QUESTIONS["colour"]."""
     g = goi if above else goi.capitalize()
     tren = " em gửi ở trên" if above else ""
+    nguoi_mac = "người mặc " if for_other else ""
     if bong_ro:
         mau = f"{g} ưng màu đen, trắng hay mẫu khác trong ảnh{tren}"
         if need_size:
-            return f"{mau}, kèm chiều cao cân nặng để em chọn size nha?"
+            return f"{mau}, kèm chiều cao cân nặng {nguoi_mac}để em chọn size nha?"
         return f"{mau} để em lên đơn luôn ạ?"
     mau = f"{g} ưng mẫu nào trong ảnh{tren} thì nhắn em số mẫu" if above else f"{g} ưng mẫu nào thì nhắn em số mẫu ghi trên ảnh"
     if need_size:
-        return f"{mau}, kèm chiều cao cân nặng để em chọn size cho {goi} nha?"
+        return f"{mau}, kèm chiều cao cân nặng {nguoi_mac}để em chọn size{'' if for_other else ' cho ' + goi} nha?"
     return f"{mau} để em lên đơn luôn nha?"
 
 

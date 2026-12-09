@@ -467,6 +467,8 @@ def _guard_ship(text: str) -> str:
     return " ".join(x for x in out if x.strip()).strip()
 
 
+# AI hỏi khách chọn mẫu / màu (cần có ảnh mẫu trước đó)
+_ASKS_MODEL_RE = re.compile(r"(?i)mẫu nào|ưng mẫu|chọn mẫu|thích mẫu|lấy mẫu|màu nào|số mẫu")
 _STOCK_LIE_RE = re.compile(
     r"hết hàng|het hang|hết size|het size|tạm hết|không có sẵn|ko có sẵn|không còn (?:hàng|size|mẫu)|chỉ còn size|"
     r"(?:mẫu|áo|quần) \w{1,4} (?:chỉ có|không có) size|hết mẫu|ngừng bán|không sản xuất"
@@ -1389,7 +1391,9 @@ async def generate_response(
         ao_m = re.search(r'Áo\s*([SMLX]+)', sz.get("size", ""))
         quan_m = re.search(r'Quần\s*([SMLX]+)', sz.get("size", ""))
         ao = ao_m.group(1) if ao_m else (known_size or "M")
-        return hr.size_reply(w, h, ao, quan_m.group(1) if quan_m else None, not asked and not bong_ro_focus,
+        # khách đã chọn áo mà chưa lấy quần (RC 09/12 "mẫu 4" rồi "1m70 65kg"): chỉ báo size áo, không nhắc "quần M"
+        _show_quan = not asked and not bong_ro_focus and not (cart["so_luong"] and not cart["quan"])
+        return hr.size_reply(w, h, ao, quan_m.group(1) if quan_m else None, _show_quan,
                              cart if cart["so_luong"] else {"ao": [], "quan": []}, info, recent_bot, asked=asked,
                              viewing=(ma_vua_xem_new or xem_codes) if not placed_before else None,
                              model_kind="colour" if bong_ro_focus else "model")
@@ -1533,7 +1537,8 @@ async def generate_response(
     # Chat QC 06-07/12: tin này rơi xuống GPT, GPT hỏi "ưng mẫu nào" mà khách chưa thấy ảnh nào.
     if det_reply is None and hr.is_buy_intent(_lower_msg) and not codes_now and not size_now and not has_sel \
             and not msg_phone and not _PRICE_Q_RE.search(_lower_msg):
-        _need_size = not (known_size or has_measure)
+        _for_other = hr.buys_for_other(_lower_msg)
+        _need_size = _for_other or not (known_size or has_measure)
         if cart["so_luong"]:
             q = next_q()
             if q:
@@ -1542,13 +1547,13 @@ async def generate_response(
             lead = hr.photo_greeting(_ten, hello=True) if (not recent_bot and goi == "anh") \
                 else f"Dạ vâng {goi}, em gửi {goi} mẫu áo bên em nha."
             if bong_ro_focus:
-                _bong_ro_first(lead, follow=hr.buy_intent_question(goi, _need_size, bong_ro=True))
+                _bong_ro_first(lead, follow=hr.buy_intent_question(goi, _need_size, bong_ro=True, for_other=_for_other))
             else:
                 det_reply = lead
                 det_images = _new_model_images(customer_profile)
-                det_follow = hr.buy_intent_question(goi, _need_size)
+                det_follow = hr.buy_intent_question(goi, _need_size, for_other=_for_other)
         else:
-            det_reply = f"Dạ vâng {goi}, {hr.buy_intent_question(goi, _need_size, above=True, bong_ro=bong_ro_focus)}"
+            det_reply = f"Dạ vâng {goi}, {hr.buy_intent_question(goi, _need_size, above=True, bong_ro=bong_ro_focus, for_other=_for_other)}"
 
     # 15. Hỏi giá chung ("giá sao shop", "quần bao nhiêu", "mua 3 cái bao nhiêu")
     if det_reply is None and cart["so_luong"] and not codes_now and n_noi == 0 and re.search(
@@ -1811,6 +1816,20 @@ async def generate_response(
                 suggested_images = [x for x in ALL_ANH_AO if x not in da_gui][:2] or ALL_ANH_AO[:2]
             else:
                 suggested_images = _new_model_images(customer_profile)
+
+        # h. AI hỏi mẫu ("chị ưng mẫu nào") mà khách chưa thấy ảnh mẫu nào (chat QC 06-07/12, RC 09/12
+        # "chị muốn mua áo cho chồng"): gửi ảnh mẫu kèm theo, câu hỏi để sau ảnh
+        if not suggested_images and not has_sent_product_photos and not cart["so_luong"] and not order_ok \
+                and not placed_before and not hr.needs_owner(reply_text) and _ASKS_MODEL_RE.search(reply_text):
+            suggested_images = list(_B_FIRST) if bong_ro_focus else _new_model_images(customer_profile)
+            if bong_ro_focus:
+                ma_vua_xem_new = ["B1", "B2"]
+            parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n", reply_text.strip()) if p.strip()]
+            if suggested_images and not follow_up_text and parts and parts[-1].endswith("?"):
+                q = re.sub(r"(?i)^(?:dạ|vâng)[,\s]+", "", parts[-1])
+                follow_up_text = q[:1].upper() + q[1:]
+                reply_text = " ".join(parts[:-1]) if len(parts) > 1 and parts[:-1] != ["Dạ"] \
+                    else f"Dạ em gửi {goi} mẫu áo bên em nha."
 
         # Đơn đã chốt / đủ thông tin: không hỏi thêm gì (yêu cầu chủ shop)
         order_done = order_ok or placed_before
