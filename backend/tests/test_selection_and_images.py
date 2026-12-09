@@ -215,7 +215,10 @@ def test_get_started_sends_welcome_with_question_and_is_not_an_ad():
         res = TestClient(app).post("/webhook", json=payload)
     assert res.status_code == 200
     mock_llm.assert_not_called()
-    mock_text.assert_awaited_once_with("psid_start_1", settings.WELCOME_TEXT)
+    # lời chào, 2 ảnh, rồi câu hỏi cao nặng kèm nút chọn cân nặng (kyle 09/12: nút chọn size khỏi gõ)
+    head, tail = settings.WELCOME_TEXT.split("\n", 1)
+    assert [c.args for c in mock_text.await_args_list] == [("psid_start_1", head), ("psid_start_1", tail)]
+    assert len(mock_text.await_args_list[1].kwargs["quick_replies"]) == 5
     assert settings.WELCOME_TEXT.rstrip().endswith("?")
     assert "cao nặng" in settings.WELCOME_TEXT
     assert mock_img.await_count == 2
@@ -235,4 +238,4 @@ def test_typed_bat_dau_text_also_gets_welcome():
          patch("app.routers.webhook.generate_response", new_callable=AsyncMock) as mock_llm:
         TestClient(app).post("/webhook", json=payload)
     mock_llm.assert_not_called()
-    mock_text.assert_awaited_once_with("psid_start_2", settings.WELCOME_TEXT)
+    assert "\n".join(c.args[1] for c in mock_text.await_args_list) == settings.WELCOME_TEXT
