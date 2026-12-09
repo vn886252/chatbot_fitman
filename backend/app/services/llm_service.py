@@ -1539,12 +1539,14 @@ async def generate_response(
             and not msg_phone and not _PRICE_Q_RE.search(_lower_msg):
         _for_other = hr.buys_for_other(_lower_msg)
         _need_size = _for_other or not (known_size or has_measure)
+        _yn_q = bool(re.search(r"\b(?:được|đc|dc)\s+(?:không|ko|k|hông)\b", _lower_msg))  # "mua tặng bạn được không"
         if cart["so_luong"]:
             q = next_q()
             if q:
                 det_reply = f"Dạ em lên đơn cho {goi} liền nha.\n{q}"
         elif not has_sent_product_photos:
-            lead = hr.photo_greeting(_ten, hello=True) if (not recent_bot and goi == "anh") \
+            lead = f"Dạ được {goi}, em gửi {goi} mẫu áo bên em nha." if _yn_q \
+                else hr.photo_greeting(_ten, hello=True) if (not recent_bot and goi == "anh") \
                 else f"Dạ vâng {goi}, em gửi {goi} mẫu áo bên em nha."
             if bong_ro_focus:
                 _bong_ro_first(lead, follow=hr.buy_intent_question(goi, _need_size, bong_ro=True, for_other=_for_other))
@@ -1553,7 +1555,7 @@ async def generate_response(
                 det_images = _new_model_images(customer_profile)
                 det_follow = hr.buy_intent_question(goi, _need_size, for_other=_for_other)
         else:
-            det_reply = f"Dạ vâng {goi}, {hr.buy_intent_question(goi, _need_size, above=True, bong_ro=bong_ro_focus, for_other=_for_other)}"
+            det_reply = f"Dạ {'được' if _yn_q else 'vâng'} {goi}, {hr.buy_intent_question(goi, _need_size, above=True, bong_ro=bong_ro_focus, for_other=_for_other)}"
 
     # 15. Hỏi giá chung ("giá sao shop", "quần bao nhiêu", "mua 3 cái bao nhiêu")
     if det_reply is None and cart["so_luong"] and not codes_now and n_noi == 0 and re.search(
@@ -1796,6 +1798,9 @@ async def generate_response(
             # f. AI nói không lưu / không ghi được thông tin, nhắc "hệ thống" (chat thật 05/12): không gửi, hỏi chủ shop
             if re.search(r"(?i)không (?:thể )?(?:lưu|ghi|note)|hệ thống|không có quyền|trợ lý ảo|\bbot\b|chatbot", reply_text):
                 reply_text = hr.OWNER_REPLY
+            # f2. AI nói "em chốt đơn" khi đơn chưa đủ size / sđt / địa chỉ (simulate K1 "Ko e"): bỏ câu đó, giữ câu hỏi
+            if not placed_before and re.search(r"(?i)chốt đơn|lên đơn (?:luôn|liền|ngay)", reply_text):
+                reply_text = hr.drop_fake_order_claim(reply_text) or (next_q() or hr.pick("model", recent_bot))
             # g. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
             if hr.needs_owner(reply_text):
                 reply_text = hr.OWNER_REPLY

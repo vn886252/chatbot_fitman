@@ -110,3 +110,31 @@ def test_gpt_asking_model_without_photos_gets_photos(monkeypatch):
     assert imgs == B_FIRST
     assert replies[0] == "Dạ áo mặc đi đám cưới cũng đẹp nha."
     assert replies[-1] == "Anh ưng mẫu nào để em tư vấn size ạ?"
+
+
+def test_gift_question_says_yes_and_asks_wearer():
+    # RC 09/12: "mình mua tặng sinh nhật bạn được không" -> bot báo bảng giảm giá combo (hiểu "tặng" là khuyến mãi)
+    assert hr.is_buy_intent("mình mua tặng sinh nhật bạn được không") and hr.buys_for_other("mua làm quà được ko shop")
+    assert "discount" not in hr.faq_topics("mình mua tặng sinh nhật bạn được không")
+    assert "discount" in hr.faq_topics("có tặng gì không shop")
+    reply, imgs = _turns("Quà sinh nhật [09/12]", ["mình mua tặng sinh nhật bạn được không"])[0]
+    assert reply.startswith("Dạ được anh") and "người mặc" in reply and imgs == B_FIRST
+    assert "combo" not in reply and not sim.AI_TURNS
+
+
+def test_printed_model_question_is_not_custom_print():
+    # RC 09/12: "shop có mẫu nào in chữ to không" -> "báo chủ shop tư vấn in theo yêu cầu" (sai: khách hỏi mẫu có sẵn)
+    assert hr.special_reply("shop có mẫu nào in chữ to không") is None
+    assert hr.special_reply("shop có in tên theo yêu cầu không") is not None
+    assert hr.special_reply("in logo team được không") is not None
+
+
+def test_gpt_order_claim_removed_when_order_not_placed():
+    # simulate K1 "Ko e": GPT "Giờ em chốt đơn cho anh nha" khi chưa có size
+    out = hr.drop_fake_order_claim("Dạ đơn hàng sẽ giao trong 1-4 ngày ạ. Giờ em chốt đơn cho anh nha, "
+                                   "cho em xin cao nặng của người mặc để em chọn size cho chuẩn ạ?")
+    assert "chốt đơn" not in out and out.endswith("Cho em xin cao nặng của người mặc để em chọn size cho chuẩn ạ?")
+    out = hr.drop_fake_order_claim("Dạ giao 1-4 ngày anh nha. Em chốt đơn với áo 1, 2, 3 và quần Q2, Q6 nha. "
+                                   "Anh cho em xin cao nặng để em chọn size nha?")
+    assert "Q2" not in out and out.endswith("Anh cho em xin cao nặng để em chọn size nha?")
+    assert hr.drop_fake_order_claim("Dạ em chốt đơn cho anh nha.") == ""

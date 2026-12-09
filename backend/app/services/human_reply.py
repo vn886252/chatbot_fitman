@@ -579,6 +579,9 @@ _ORDER_STATUS_RE = re.compile(
     r"(?:kiểm tra|check|xem) (?:giúp |dùm |giùm )?(?:đơn|đơn hàng)|mã vận đơn|hủy đơn|huỷ đơn"
 )
 _CUSTOM_PRINT_RE = re.compile(r"\bin (?:theo|tên|logo|hình|chữ|số|team|lên|ảnh)|in ấn|đặt in|\bcustom\b|thiết kế riêng|in áo")
+# "shop có mẫu nào in chữ to không": hỏi mẫu in sẵn, không phải in theo yêu cầu (RC 09/12 GPT thật)
+_PRINTED_MODEL_Q_RE = re.compile(
+    r"(?:mẫu|áo|cái)(?: nào)?(?: có)? in (?:chữ|hình|số)(?!.*(?:theo|tên (?:mình|em|anh|tôi)|logo|đặt in|custom|thiết kế))")
 _WHOLESALE_RE = re.compile(r"\bsỉ\b|bán buôn|đại lý|cộng tác viên|\bctv\b|hợp tác|số lượng lớn")
 _FEMALE_FIT_RE = re.compile(r"nữ (?:mặc|mang|có mặc)|con gái (?:mặc|có mặc)|(?:mặc|dành|đồ|áo) cho nữ|\bunisex\b|phụ nữ mặc")
 _NOT_SOLD_RE = re.compile(
@@ -628,8 +631,17 @@ _BUY_INTENT_RE = re.compile(
 )
 
 
+# "mình mua tặng sinh nhật bạn được không", "mua làm quà được ko": muốn mua, size theo người được tặng
+_GIFT_RE = re.compile(r"\b(?:mua|lấy|đặt)\s+(?:áo\s+)?(?:để\s+)?(?:tặng|làm quà)\b|\bquà tặng\b")
+
+
+def is_gift(t: str) -> bool:
+    t = t or ""
+    return bool(_GIFT_RE.search(t)) and len(t.split()) <= 12 and not re.search(r"\d", t)
+
+
 def is_buy_intent(t: str) -> bool:
-    return bool(_BUY_INTENT_RE.match(t or ""))
+    return bool(_BUY_INTENT_RE.match(t or "")) or is_gift(t)
 
 
 _BUY_FOR_OTHER_RE = re.compile(r"\bcho (?:chồng|vợ|ny|người yêu|bạn trai|bạn gái|bố|ba|con|em trai|anh trai|bạn|người nhà|anh nhà|ông xã|bà xã)\b")
@@ -637,7 +649,7 @@ _BUY_FOR_OTHER_RE = re.compile(r"\bcho (?:chồng|vợ|ny|người yêu|bạn tr
 
 def buys_for_other(t: str) -> bool:
     """"chị muốn mua áo cho chồng": size theo người mặc, không theo cao nặng của khách."""
-    return bool(_BUY_FOR_OTHER_RE.search(t or ""))
+    return bool(_BUY_FOR_OTHER_RE.search(t or "")) or is_gift(t)
 
 
 def buy_intent_question(goi: str, need_size: bool, above: bool = False, bong_ro: bool = False,
@@ -971,7 +983,7 @@ POLICY_FAQ = [
      {"discount", "expensive"}),
     ("discount",
      r"\bgiảm\b(?! cân| mỡ| béo)|giam gia|\bbớt\b|khuyến mãi|khuyến mại|\bsale\b|rẻ hơn|ưu đãi|voucher|freeship thêm|"
-     r"\btặng\b|\bkm\b",
+     r"(?<!mua )(?<!để )(?<!làm quà )\btặng\b(?! (?:bạn|sinh nhật|người|ny|vợ|chồng|bố|mẹ|ba|anh|em|chị|quà))|\bkm\b",
      "Dạ bên em giảm theo combo anh nha:\n" + bang_gia("món").split("\n", 1)[1],
      {"discount"}),
     ("bigsize",
@@ -1113,11 +1125,30 @@ def combo_price_reply(n: int, tong_k: int, discount: bool = False) -> str:
     return f"Dạ {n} món bên em chỉ {tong_k}k freeship thôi anh, tính ra khoảng {tb}k/cái ạ."
 
 
+def drop_fake_order_claim(text: str) -> str:
+    """Bỏ câu "em chốt đơn ..." của GPT khi đơn chưa lên (chưa đủ size, sđt, địa chỉ).
+    Câu hỏi dạng "Giờ em chốt đơn cho anh nha, cho em xin cao nặng ...?" thì giữ phần hỏi sau dấu phẩy."""
+    claim = re.compile(r"(?i)chốt đơn|lên đơn (?:luôn|liền|ngay)")
+    out = []
+    for sent in re.split(r"(?<=[.!?])\s+|\n", (text or "").strip()):
+        sent = sent.strip()
+        if not sent or not claim.search(sent):
+            if sent:
+                out.append(sent)
+            continue
+        if sent.endswith("?") and "," in sent[claim.search(sent).end():]:
+            rest = sent[claim.search(sent).end():].split(",", 1)[1].strip()
+            if rest and not claim.search(rest):
+                out.append(rest[:1].upper() + rest[1:])
+    res = " ".join(out).strip()
+    return "" if res in ("", "Dạ", "Dạ,") else res
+
+
 def special_reply(text_lower: str) -> Optional[str]:
     """Hỏi tình trạng đơn / in theo yêu cầu: cần chủ shop trả lời."""
     if _ORDER_STATUS_RE.search(text_lower):
         return "Dạ để em kiểm tra đơn rồi báo anh ngay nha."
-    if _CUSTOM_PRINT_RE.search(text_lower):
+    if _CUSTOM_PRINT_RE.search(text_lower) and not _PRINTED_MODEL_Q_RE.search(text_lower):
         return "Dạ để em báo chủ shop tư vấn in theo yêu cầu cho anh nha."
     return None
 
