@@ -93,6 +93,11 @@ async def _stale_cart_loop():
             await asyncio.sleep(60)
             await check_stale_carts()
             await send_nudges()  # nhắc khách im 1 lần (kyle 09/12)
+            try:
+                from app.services.returning_service import release_due
+                await release_due()  # khách cũ chờ chủ shop quá 15 phút thì bot trả lời (kyle 10/12)
+            except Exception as e:
+                logger.error(f"Error releasing returning customers: {e}")
         except asyncio.CancelledError:
             break
         except Exception as e:

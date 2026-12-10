@@ -1190,6 +1190,13 @@ async def handle_telegram_update(update: dict) -> bool:
                 f"<code>/don 0901234567 300k 2 áo size L 123 Lê Lợi, Q1, HCM</code>"
             )
             return await send_telegram_message(help_text, chat_id=user_chat_id)
+        elif data.startswith("kc_bot_"):
+            target_id = data.replace("kc_bot_", "")
+            from app.services.returning_service import release
+            ok = await release(target_id, force=True)
+            return await send_telegram_message(
+                "🤖 Bot đang trả lời khách cũ này." if ok else "Khách này không còn tin nào chờ (anh đã nhắn khách, hoặc bot đã trả lời).",
+                chat_id=user_chat_id)
         elif data.startswith("pos_ok_") or data.startswith("pos_re_"):
             return await handle_pancake_callback(data, msg_id, user_chat_id)
         elif data.startswith("pause_user_"):

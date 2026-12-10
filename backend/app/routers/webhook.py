@@ -734,6 +734,20 @@ async def process_webhook_data(data: dict) -> None:
                             if paused:
                                 logger.info(f"[Handover] Bot is paused for customer {sender_id} ({remaining:.0f}s left). Skipping auto-reply.")
                                 continue
+                            # Khách cũ nhắn lại (kyle 10/12, khách Phú Gym): báo chủ shop, chờ chủ shop trả lời trước
+                            try:
+                                from app.services import returning_service as _rs
+                                _kc, _kc_new = await _rs.check(sender_id, bool(_conversation_history.get(sender_id)))
+                            except Exception as _e:
+                                logger.warning(f"[Khách cũ] Lỗi tra khách cũ {sender_id}: {type(_e).__name__}")
+                                _kc, _kc_new = "normal", False
+                            if _kc_new:
+                                asyncio.create_task(_rs.alert(sender_id, await get_customer_name(sender_id),
+                                                              user_text or "[ảnh]"))
+                            if _kc == "hold":
+                                _rs.add_pending(sender_id, user_text, image_urls)
+                                logger.info(f"[Khách cũ] {sender_id}: giữ tin, chờ chủ shop.")
+                                continue
                             if user_text and not has_image and is_duplicate_text(sender_id, user_text):
                                 logger.info(f"[Webhook] Same question again from {sender_id} within {DUPLICATE_TEXT_WINDOW:.0f}s. Skipping.")
                                 continue
