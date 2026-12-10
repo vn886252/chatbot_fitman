@@ -34,7 +34,10 @@ BASE_URL = "https://pos.pages.fm/api/v1"
 _transport: Optional[httpx.AsyncBaseTransport] = None  # test gắn MockTransport vào đây
 
 # Mã bot -> mã sản phẩm trên POS (trường "Mẫu" của biến thể là số đi sau chữ)
-PREFIX_TO_PRODUCT = {"": "AG", "YL": "AYL", "R": "AR", "W": "AW", "Q": "QCB", "B": "ABR"}
+PREFIX_TO_PRODUCT = {"": "AG", "YL": "AYL", "R": "AR", "W": "AW", "Q": "QCB"}
+# Mã bot không theo quy tắc trên -> (mã sản phẩm POS, số mẫu), đúng như kyle lên đơn tay.
+# Đơn #7925 kyle lên 10/12: áo bóng rổ trắng B2 = Áo Gym Oversize C.Bum mẫu 49 (AGXL49).
+DEFAULT_CODE_MAP: Dict[str, Tuple[str, int]] = {"B2": ("AG", 49)}
 PRODUCT_LABEL = {"AG": "Áo Gym Oversize C.Bum", "AYL": "Áo Gym YoungLA", "AR": "Áo Oversize RAW",
                  "AW": "Áo Oversize WOLF", "QCB": "Quần CBum", "ABR": "Áo bóng rổ"}
 
@@ -239,16 +242,17 @@ def parse_items(danh_sach_mon: Any) -> List[Dict[str, Any]]:
 
 
 def code_target(code: str, kind: str = "ao") -> Optional[Tuple[str, int]]:
-    """'48' -> ('AG', 48), 'YL10' -> ('AYL', 10), 'Q4' -> ('QCB', 4), 'B1' -> ('ABR', 1)."""
+    """'48' -> ('AG', 48), 'YL10' -> ('AYL', 10), 'Q4' -> ('QCB', 4), 'B2' -> ('AG', 49). Không biết -> None."""
     c = str(code or "").upper()
-    custom = _custom_code_map().get(c)
+    custom = _custom_code_map().get(c) or DEFAULT_CODE_MAP.get(c)
     if custom:
         return custom
     m = re.fullmatch(r"(YL|R|W|B|Q)?(\d{1,2})", c)
     if not m:
         return None
     pre = m.group(1) or ("Q" if kind == "quan" else "")
-    return PREFIX_TO_PRODUCT[pre], int(m.group(2))
+    product = PREFIX_TO_PRODUCT.get(pre)
+    return (product, int(m.group(2))) if product else None
 
 
 def _fields(v: Dict[str, Any]) -> Dict[str, str]:
@@ -289,7 +293,9 @@ async def match_items(danh_sach_mon: Any) -> List[Dict[str, Any]]:
             continue
         tgt = code_target(it["code"], it["kind"])
         if not tgt:
-            it["problem"] = it["problem"] or f"mã {it['code']} chưa biết ứng với sản phẩm nào trên POS"
+            it["problem"] = it["problem"] or (
+                f"chưa biết áo bóng rổ {it['code']} anh ghi là mẫu nào trên POS" if str(it["code"]).startswith("B")
+                else f"mã {it['code']} chưa biết ứng với sản phẩm nào trên POS")
             continue
         it["product_code"], it["mau"] = tgt
         if not it["size"]:
@@ -330,6 +336,23 @@ PROVINCE_ALIASES = {
     "hai phong": ["haiphong"],
     "can tho": ["cantho"],
 }
+
+
+# Khách hay bỏ tỉnh: "180/14 Nguyễn Tri Phương p9/q5" (khách thật 10/12, kyle chọn P9 Q5 HCM).
+# Quận số 1-12 hoặc tên quận chỉ HCM / Hà Nội mới có -> suy ra tỉnh, nhưng phải khớp được quận trong tỉnh đó.
+_CITY_HINTS = [
+    ("ho chi minh", re.compile(r"(?<![a-z0-9])(?:quan|q)\s*0*(?:1[0-2]|[1-9])(?![0-9])|(?<![a-z0-9])(?:go vap|binh thanh|"
+                               r"phu nhuan|tan binh|thu duc|hoc mon|cu chi|binh chanh|nha be|can gio)(?![a-z0-9])")),
+    ("ha noi", re.compile(r"(?<![a-z0-9])(?:cau giay|dong da|hai ba trung|hoan kiem|ba dinh|thanh xuan|hoang mai|"
+                          r"long bien|tay ho|nam tu liem|bac tu liem|ha dong)(?![a-z0-9])")),
+]
+
+
+def _guess_city(t: str) -> Optional[str]:
+    for core, pat in _CITY_HINTS:
+        if pat.search(t):
+            return core
+    return None
 
 
 def _core(name: str) -> str:
@@ -393,13 +416,19 @@ async def resolve_address(text: str) -> Dict[str, Any]:
     if not hit:
         new_provs = await _geo("/geo/provinces", {"country_code": 84, "is_new": "true"})
         nh = _best(t, new_provs, _P_PREFIX, taken, PROVINCE_ALIASES, rightmost=True)
-        if not nh:
+        guess = _guess_city(t) if not nh else None
+        g = next((p for p in old_provs if _core(str(p.get("name") or "")) == guess), None) if guess else None
+        if nh:
+            new_prov, pa, pb, _ = nh
+            prov = None
+        elif g is not None:
+            prov, pa, pb = g, len(t), len(t)
+            res["guessed_province"] = True
+        else:
             res["missing"] = ["tỉnh/thành", "quận/huyện", "phường/xã"]
             res["address"] = original
             res["full_address"] = original
             return res
-        new_prov, pa, pb, _ = nh
-        prov = None
     else:
         prov, pa, pb, _ = hit
     taken.append((pa, pb))
@@ -414,6 +443,13 @@ async def resolve_address(text: str) -> Dict[str, Any]:
             communes = await _geo("/geo/communes", {"province_id": prov.get("id"), "district_id": dist.get("id")})
             ch = _best(t, communes, _C_PREFIX, taken + [(da, db)], before=da)
             old_ok = (dist, da, db, ch)
+    if res.get("guessed_province") and not old_ok:
+        # đoán tỉnh mà không khớp quận nào trong tỉnh đó: không đoán nữa
+        res.pop("guessed_province")
+        res["missing"] = ["tỉnh/thành", "quận/huyện", "phường/xã"]
+        res["address"] = original
+        res["full_address"] = original
+        return res
 
     if old_ok and old_ok[3]:
         dist, da, db, (comm, ca, cb, _) = old_ok
@@ -575,7 +611,8 @@ def format_preview(order: Dict[str, Any], pv: Dict[str, Any], header: Optional[s
     if a.get("error"):
         lines.append(f"📍 Chưa dò được địa chỉ: {html.escape(a['error'])}")
     elif where and not a.get("missing"):
-        lines.append(f"📍 {html.escape(where)} ✅")
+        guessed = " (khách không ghi tỉnh, em suy ra từ quận)" if a.get("guessed_province") else ""
+        lines.append(f"📍 {html.escape(where)} ✅{guessed}")
     else:
         miss = ", ".join(a.get("missing") or [])
         lines.append(f"📍 {html.escape(where or a.get('input', ''))} ⚠️ chưa khớp {html.escape(miss)}, anh sửa trên POS giúp em")

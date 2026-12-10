@@ -24,7 +24,7 @@ def _var(vid, prod, mau, size, field="Mẫu", price=199000, hidden=False):
 
 VARIATIONS = [
     _var("v-ag-l48", "AG", 48, "L"), _var("v-ag-l49", "AG", 49, "L"), _var("v-ag-m46", "AG", 46, "M"),
-    _var("v-ag-xl45", "AG", 45, "XL"), _var("v-ag-xl46", "AG", 46, "XL"),
+    _var("v-ag-xl45", "AG", 45, "XL"), _var("v-ag-xl46", "AG", 46, "XL"), _var("v-ag-xl49", "AG", 49, "XL"),
     {**_var("v-ayl-xl10", "AYL", "10", "XL", field="Mẫu Mã"), "display_id": "AYLXL10"},
     _var("v-qcb-l4", "QCB", 4, "L", price=150000), _var("v-ar-m3", "AR", 3, "M"),
 ]
@@ -35,7 +35,7 @@ PROV_OLD = [{"id": "701", "name": "Hồ Chí Minh", "new_id": "84_VN179"},
 PROV_NEW = [{"id": "84_VN179", "name": "Hồ Chí Minh"}, {"id": "84_VN175", "name": "Đồng Nai"},
             {"id": "84_VN102", "name": "Bắc Ninh"}, {"id": "84_VN101", "name": "Hà Nội"}]
 DISTRICTS = {
-    "701": [{"id": "70101", "name": "Quận 1"}, {"id": "70115", "name": "Quận Gò Vấp"},
+    "701": [{"id": "70101", "name": "Quận 1"}, {"id": "70109", "name": "Quận 5"}, {"id": "70115", "name": "Quận Gò Vấp"},
             {"id": "70120", "name": "Thành phố Thủ Đức"}],
     "713": [{"id": "71301", "name": "Thành phố Biên Hòa"}, {"id": "71305", "name": "Huyện Trảng Bom"}],
     "223": [{"id": "22301", "name": "Thành phố Bắc Ninh"}],
@@ -43,6 +43,7 @@ DISTRICTS = {
 }
 COMMUNES = {
     ("701", "70101"): [{"id": "7010101", "name": "Phường Bến Nghé"}, {"id": "7010102", "name": "Phường Bến Thành"}],
+    ("701", "70109"): [{"id": "7010910", "name": "Phường 10"}, {"id": "7010917", "name": "Phường 9"}],
     ("701", "70115"): [{"id": "7011505", "name": "Phường 05"}, {"id": "7011510", "name": "Phường 10"}],
     ("713", "71301"): [{"id": "7130101", "name": "Phường Tân Mai"}, {"id": "7130102", "name": "Phường Tân Hiệp"}],
     ("223", "22301"): [{"id": "2230101", "name": "Phường Vũ Ninh"}],
@@ -129,7 +130,8 @@ def test_code_target_and_custom_map(monkeypatch):
     assert pos.code_target("YL10") == ("AYL", 10)
     assert pos.code_target("Q4", "quan") == ("QCB", 4)
     assert pos.code_target("R3") == ("AR", 3)
-    assert pos.code_target("B2") == ("ABR", 2)
+    assert pos.code_target("B2") == ("AG", 49)  # kyle lên đơn tay #7925: áo bóng rổ trắng = AG mẫu 49
+    assert pos.code_target("B1") is None
     monkeypatch.setattr(settings, "PANCAKE_CODE_MAP", "B1=BR:1, B2=BR:2")
     assert pos.code_target("b2") == ("BR", 2)
 
@@ -162,7 +164,9 @@ def test_resolve_address_partial(fake):
     r = asyncio.run(pos.resolve_address("99 Ấp 3, Trảng Bom, Đồng Nai"))
     assert (r["province_id"], r["district_id"], r["commune_id"]) == ("713", "71305", "")
     assert r["missing"] == ["phường/xã"]
-    r = asyncio.run(pos.resolve_address("5 lê lợi q1"))  # không có tỉnh: để chủ shop sửa trên POS
+    r = asyncio.run(pos.resolve_address("5 lê lợi q1"))  # không ghi tỉnh nhưng có quận 1: HCM (đơn thật 10/12)
+    assert r["province_id"] == "701" and r["district_id"] == "70101" and r["missing"] == ["phường/xã"]
+    r = asyncio.run(pos.resolve_address("5 lê lợi"))  # không có tỉnh, không có quận: để chủ shop sửa trên POS
     assert r["province_id"] == "" and "tỉnh/thành" in r["missing"]
 
 
@@ -202,7 +206,7 @@ def test_basketball_shirt_missing_on_pos_blocks_order(fake):
     o = _save(["áo B1 size L", "áo 48 size L"], phone="0911111111")
     pv = asyncio.run(pos.build_preview(o))
     assert not pv["ok"]
-    assert "Áo bóng rổ" in pv["problems"][0] and "ABR" in pv["problems"][0]
+    assert "áo bóng rổ B1" in pv["problems"][0]
     assert pos.preview_keyboard(o["id"], pv["ok"])["inline_keyboard"][0][0]["callback_data"] == f"pos_re_{o['id']}"
     res = asyncio.run(pos.create_order(o["id"]))
     assert not res["ok"] and fake.posts == []
@@ -212,6 +216,34 @@ def test_size_missing_on_pos(fake):
     o = _save(["áo 48 size S"], phone="0922222222")
     pv = asyncio.run(pos.build_preview(o))
     assert not pv["ok"] and "AG mẫu 48 size S" in pv["problems"][0]
+
+
+# ------------------------------------------------------------------ đơn khách thật 10/12 (đã đổi số nhà, SĐT)
+def test_real_order_1012_white_basketball_p9_q5(fake):
+    """Khách QC 10/12: áo trắng B2 XL, địa chỉ "…Nguyễn Tri Phương p9/q5" không ghi tỉnh. Kyle lên tay #7925:
+    AG mẫu 49 size XL, HCM / Quận 5 / Phường 9, thu hộ 180k."""
+    o = _save(["1 áo B2 size XL"], phone="0907070707", addr="12/3 Nguyễn Tri Phương p9/q5")
+    pv = asyncio.run(pos.build_preview(o))
+    assert pv["ok"], pv["problems"]
+    assert [(i["variation_id"], i["quantity"]) for i in pv["payload"]["items"]] == [("v-ag-xl49", 1)]
+    sa = pv["payload"]["shipping_address"]
+    assert (sa["province_id"], sa["district_id"], sa["commune_id"]) == ("701", "70109", "7010917")
+    assert sa["address"] == "12/3 Nguyễn Tri Phương"
+    assert pv["cod"] == 180000 and pv["payload"]["shipping_fee"] == 30000
+    txt = pos.format_preview(o, pv)
+    assert "Phường 9, Quận 5, Hồ Chí Minh ✅" in txt and "suy ra từ quận" in txt and "mẫu 49 size XL" in txt
+
+
+@pytest.mark.parametrize("addr,ids", [
+    ("5 lê lợi q1", ("701", "70101", "")),
+    ("45 Quang Trung p10 Gò Vấp", ("701", "70115", "7011510")),
+    ("12 Trần Phú p9", ("", "", "")),            # không có quận: không đoán tỉnh
+    ("12 Trần Phú q 13", ("", "", "")),          # không có quận 13
+])
+def test_guess_city_only_with_district(fake, addr, ids):
+    r = asyncio.run(pos.resolve_address(addr))
+    assert (r["province_id"], r["district_id"], r["commune_id"]) == ids
+    assert bool(r.get("guessed_province")) == bool(ids[0])
 
 
 # ------------------------------------------------------------------ tạo đơn
@@ -332,7 +364,7 @@ def test_auto_mode_creates_without_tap(fake, tg, monkeypatch):
     asyncio.run(pos.on_new_order(o))
     assert len(fake.posts) == 1 and "Đã lên đơn Pancake" in tg[-1]["text"]
     # đơn có món chưa khớp: auto vẫn chỉ xem trước, không tạo
-    o2 = _save(["áo B2 size L"], phone="0988888899")
+    o2 = _save(["áo B1 size L"], phone="0988888899")
     asyncio.run(pos.on_new_order(o2))
     assert len(fake.posts) == 1 and "chưa lên được Pancake" in tg[-1]["text"]
 
