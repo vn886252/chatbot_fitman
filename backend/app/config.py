@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     # Nhắc khách 1 lần khi khách im sau câu hỏi của bot (kyle 09/12), trong 24 giờ Meta cho phép, 8h-21h VN
     NUDGE_ENABLED: bool = Field(default=True)
     NUDGE_AFTER_MINUTES: float = Field(default=90.0)
+    # Lên đơn Pancake POS (kyle 10/12). Thiếu key/shop thì tắt. Mode: button (chủ shop bấm nút trên Telegram mới tạo),
+    # auto (đơn khớp đủ món thì tự tạo), off. PANCAKE_CODE_MAP="B1=ABR:1,B2=ABR:2" nếu mã bot khác mã POS.
+    PANCAKE_API_KEY: str = Field(default="")
+    PANCAKE_SHOP_ID: str = Field(default="")
+    PANCAKE_POS_MODE: str = Field(default="button")
+    PANCAKE_CODE_MAP: str = Field(default="")
+    PANCAKE_WAREHOUSE_ID: str = Field(default="")
+    PANCAKE_WAREHOUSE_NAME: str = Field(default="kho st p4")
+    PANCAKE_PAGE_ID: str = Field(default="")
     # Thư mục lưu dữ liệu bền (đơn, khách, lịch sử chat, ảnh upload). Để trống = backend/app/data
     DATA_DIR: str = Field(default="")
     # Phiên bản Graph API của Facebook (bản cũ v19.0 đã hết hạn hỗ trợ)

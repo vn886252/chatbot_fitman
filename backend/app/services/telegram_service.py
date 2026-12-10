@@ -257,7 +257,13 @@ async def send_new_order_notification(order: Dict[str, Any]) -> bool:
         ]
     } if order_sid else None
 
-    return await send_telegram_message(msg, reply_markup=order_keyboard)
+    sent = await send_telegram_message(msg, reply_markup=order_keyboard)
+    try:
+        from app.services.pancake_pos_service import schedule_new_order
+        schedule_new_order(order)
+    except Exception as e:
+        logger.warning(f"[Pancake] Không xếp lịch xem trước đơn: {type(e).__name__}")
+    return sent
 
 
 def _vnd(n: int) -> str:
@@ -1040,7 +1046,87 @@ async def handle_manual_order_command(text: str, user_chat_id: str) -> bool:
 💰 <b>Tổng tiền:</b> <b>{money_fmt}đ</b>{ad_line}
 
 📊 <i>Doanh thu hôm nay đã được cập nhật thành công! 💪</i>"""
-    return await send_telegram_message(resp_msg, chat_id=user_chat_id)
+    sent = await send_telegram_message(resp_msg, chat_id=user_chat_id)
+    try:
+        from app.services.pancake_pos_service import schedule_new_order
+        schedule_new_order(saved)
+    except Exception:
+        pass
+    return sent
+
+
+async def handle_pancake_callback(data: str, msg_id: Optional[int], user_chat_id: str) -> bool:
+    """Nút dưới tin xem trước đơn Pancake: pos_ok_<mã đơn> tạo đơn, pos_re_<mã đơn> xem lại."""
+    from app.services import pancake_pos_service as pos
+    from app.services.order_service import get_order_by_id
+    order_id = data[len("pos_ok_"):]
+    if not pos.enabled():
+        return await send_telegram_message("⚠️ Chưa bật Pancake: thiếu PANCAKE_API_KEY / PANCAKE_SHOP_ID trên Render.",
+                                           chat_id=user_chat_id)
+    if data.startswith("pos_re_"):
+        order = get_order_by_id(order_id)
+        if not order:
+            return await send_telegram_message(f"Không tìm thấy đơn bot {html.escape(order_id)}.", chat_id=user_chat_id)
+        try:
+            pv = await pos.build_preview(order)
+        except pos.PancakeError as e:
+            return await send_telegram_message(f"⚠️ Chưa đọc được Pancake: {html.escape(e.vi())}", chat_id=user_chat_id)
+        text = pos.format_preview(order, pv)
+        kb = pos.preview_keyboard(order_id, pv["ok"])
+        if msg_id:
+            return await edit_telegram_message(msg_id, text, reply_markup=kb, chat_id=user_chat_id)
+        return await send_telegram_message(text, reply_markup=kb, chat_id=user_chat_id)
+    res = await pos.create_order(order_id)
+    order = get_order_by_id(order_id) or {"id": order_id}
+    pv = res.get("preview")
+    head = pos.format_preview(order, pv) if pv else f"📦 <b>ĐƠN PANCAKE</b> (đơn bot <code>{html.escape(order_id)}</code>)"
+    text = f"{head}\n\n{res['text']}"
+    kb = None if res.get("ok") else pos.preview_keyboard(order_id, bool(pv and pv.get("ok")))
+    if msg_id:
+        ok = await edit_telegram_message(msg_id, text, reply_markup=kb, chat_id=user_chat_id)
+        if ok:
+            return True
+    return await send_telegram_message(text, reply_markup=kb, chat_id=user_chat_id)
+
+
+async def handle_pancake_command(text: str, user_chat_id: str) -> bool:
+    """/pos: liệt kê đơn bot hôm nay và đơn nào đã lên Pancake. /pos ORD-...: xem trước đơn đó kèm nút lên đơn."""
+    from app.services import pancake_pos_service as pos
+    from app.services.order_service import get_order_by_id, get_daily_summary
+    if not pos.enabled():
+        return await send_telegram_message(
+            "⚠️ Chưa bật lên đơn Pancake. Anh thêm 2 biến <code>PANCAKE_API_KEY</code> và <code>PANCAKE_SHOP_ID</code> "
+            "trên Render (Environment) rồi thử lại nha.", chat_id=user_chat_id)
+    m = re.search(r"\b(ORD-\d{6}-\d{3})\b", text, re.I)
+    if m:
+        order = get_order_by_id(m.group(1).upper())
+        if not order:
+            return await send_telegram_message(f"Không tìm thấy đơn {html.escape(m.group(1))}.", chat_id=user_chat_id)
+        try:
+            pv = await pos.build_preview(order)
+        except pos.PancakeError as e:
+            return await send_telegram_message(f"⚠️ Chưa đọc được Pancake: {html.escape(e.vi())}", chat_id=user_chat_id)
+        if order.get("pancake_order_id"):
+            return await send_telegram_message(pos.format_preview(order, pv) +
+                                               f"\n\nĐã lên Pancake: #{html.escape(str(order['pancake_order_id']))}",
+                                               chat_id=user_chat_id)
+        return await send_telegram_message(pos.format_preview(order, pv),
+                                           reply_markup=pos.preview_keyboard(order["id"], pv["ok"]),
+                                           chat_id=user_chat_id)
+    orders = (get_daily_summary() or {}).get("orders") or []
+    if not orders:
+        return await send_telegram_message("Hôm nay bot chưa có đơn nào. Gõ <code>/pos ORD-...</code> để xem 1 đơn.",
+                                           chat_id=user_chat_id)
+    lines = ["📦 <b>ĐƠN BOT HÔM NAY</b>"]
+    rows = []
+    for o in orders[-10:]:
+        oid = str(o.get("id", ""))
+        st = f"đã lên POS #{o['pancake_order_id']}" if o.get("pancake_order_id") else "chưa lên POS"
+        lines.append(f"• <code>{html.escape(oid)}</code> {html.escape(str(o.get('ten_khach_hang', '')))}: {html.escape(st)}")
+        if not o.get("pancake_order_id"):
+            rows.append([{"text": f"Xem trước {oid}", "callback_data": f"pos_re_{oid}"}])
+    return await send_telegram_message("\n".join(lines), reply_markup={"inline_keyboard": rows} if rows else None,
+                                       chat_id=user_chat_id)
 
 
 _processed_updates: Dict[str, float] = {}
@@ -1104,6 +1190,8 @@ async def handle_telegram_update(update: dict) -> bool:
                 f"<code>/don 0901234567 300k 2 áo size L 123 Lê Lợi, Q1, HCM</code>"
             )
             return await send_telegram_message(help_text, chat_id=user_chat_id)
+        elif data.startswith("pos_ok_") or data.startswith("pos_re_"):
+            return await handle_pancake_callback(data, msg_id, user_chat_id)
         elif data.startswith("pause_user_"):
             target_id = data.replace("pause_user_", "")
             from app.services.handover_service import pause_bot
@@ -1200,6 +1288,10 @@ async def handle_telegram_update(update: dict) -> bool:
                     return await send_telegram_message("❌ Tải ảnh từ Telegram thất bại. Vui lòng thử lại!", chat_id=user_chat_id)
 
         text_lower = text.lower()
+
+        # Lên đơn Pancake POS: /pos (đơn bot hôm nay), /pos ORD-... (xem trước 1 đơn)
+        if re.match(r"^/(?:pos|pancake)\b", text_lower):
+            return await handle_pancake_command(text, user_chat_id)
 
         # Nhận diện lệnh xem Hôm nay
         if any(k in text_lower for k in ["hôm nay", "hom nay", "today", "/today"]):
