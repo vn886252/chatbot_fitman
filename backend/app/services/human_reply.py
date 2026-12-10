@@ -397,8 +397,9 @@ def size_reply(w: float, h: Optional[float], ao: str, quan: Optional[str], show_
     who = f"{fmt_h(h)} {fmt_w(w)}" if h else fmt_w(w)
     if asked and asked != ao:
         to_hon = _SIZE_ORDER.index(asked) > _SIZE_ORDER.index(ao) if asked in _SIZE_ORDER and ao in _SIZE_ORDER else True
-        first = (f"Dạ {who} mặc size {ao} là vừa đẹp nha anh, "
-                 f"size {asked} sẽ {'rộng' if to_hon else 'chật'} hơn ạ.")
+        # khách muốn size to hơn: chiều theo, nói form rộng hơn (chat QC 10/12: không cãi "XL sẽ chật" với khách 80kg)
+        first = (f"Dạ {who} mặc size {asked} được nha anh, form rộng thoải mái hơn, còn size {ao} là vừa đẹp ạ."
+                 if to_hon else f"Dạ {who} mặc size {ao} là vừa đẹp nha anh, size {asked} sẽ chật hơn ạ.")
     elif asked:
         first = f"Dạ {who} mặc size {ao} là vừa đẹp luôn nha anh."
     else:
@@ -1268,6 +1269,41 @@ _SIZE_PICK_RE = re.compile(
 )
 
 
+# "Bt a hay maecj xl" = "bình thường anh hay mặc XL" (chat QC 10/12 K3): khách quen mặc size này -> lấy size đó
+_SIZE_HABIT_RE = re.compile(
+    r"(?<!\w)(?:hay|thường|thuong|quen|bt|bình thường|binh thuong|toàn|toan|vẫn|van|đều|deu)\s+"
+    r"(?:(?:anh|a|em|e|mình|minh|m|tôi|t|chị|c|hay|vẫn|toàn|thường)\s+)?(?:mặc|mac|mặt|bận|ban)\s+"
+    r"(?:size\s+|sz\s+|sai\s+|cỡ\s+|áo\s+)?(xxl|2xl|xl|[sml])\b(?![\w])")
+
+# Gõ sai hay gặp trong chat thật (10/12): "Láy mẩu trắng đó", "hay maecj xl". Chỉ dùng để đọc ý khách, không sửa địa chỉ.
+_TYPOS = [
+    (re.compile(r"(?<!\w)m[ẩã]u(?!\w)", re.I), "mẫu"),
+    (re.compile(r"(?<!\w)láy(?!\w)", re.I), "lấy"),
+    (re.compile(r"(?<!\w)(?:maecj|mawcj|mặcj|măc)(?!\w)", re.I), "mặc"),
+]
+
+
+def fix_typos(text: str) -> str:
+    t = text or ""
+    for pat, rep in _TYPOS:
+        t = pat.sub(rep, t)
+    return t
+
+
+def size_habit(text_lower: str) -> Optional[str]:
+    """Size khách nói mình hay mặc ("bt a hay mặc xl", "thường mặc L")."""
+    return _last_size(_SIZE_HABIT_RE, fix_typos(text_lower or "").lower())
+
+
+def size_habit_reply(size: str, rec: Optional[str] = None, goi: str = "anh") -> str:
+    """Khách muốn size khác size bot gợi ý: chiều theo khách. To hơn thì nói form rộng hơn, không bao giờ nói "chật"."""
+    if rec and rec != size and rec in _SIZE_ORDER and size in _SIZE_ORDER:
+        if _SIZE_ORDER.index(size) > _SIZE_ORDER.index(rec):
+            return f"Dạ {goi} quen mặc {size} thì em lấy size {size} cho {goi} nha, form rộng thoải mái hơn {rec} một chút ạ."
+        return f"Dạ {goi} quen mặc {size} thì em lấy size {size} cho {goi} nha, mặc sẽ ôm người hơn {rec} một chút ạ."
+    return f"Dạ em lấy size {size} cho {goi} nha."
+
+
 def _last_size(pattern: "re.Pattern", text: str) -> Optional[str]:
     found = [next(g for g in m.groups() if g) for m in pattern.finditer(text or "")]
     if not found:
@@ -1284,6 +1320,9 @@ def size_from_message(text_lower: str, is_question: bool, has_order_verb: bool) 
         picks.append((m.start(), m.group(1).upper()))
     for m in _SIZE_PICK_RE.finditer(text_lower or ""):
         g = next(x for x in m.groups() if x).upper()
+        picks.append((m.start(), "XXL" if g == "2XL" else g))
+    for m in _SIZE_HABIT_RE.finditer(text_lower or ""):
+        g = m.group(1).upper()
         picks.append((m.start(), "XXL" if g == "2XL" else g))
     if not is_question or has_order_verb:
         for m in _SIZE_STATED_RE.finditer(text_lower or ""):

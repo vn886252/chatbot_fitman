@@ -233,7 +233,9 @@ def test_short_acks_do_not_repeat_the_same_question(runs):
 
 def test_size_question_follows_size_chart(runs):
     reply = dict((t, r) for t, r, _ in _all(runs["Hỏi size L"]))
-    assert "size S" in reply["a 58kg mặc L đc ko"] and "L sẽ rộng" in reply["a 58kg mặc L đc ko"]
+    # khách hỏi size to hơn: chiều theo khách, nói form rộng hơn, vẫn báo size vừa (chat QC 10/12)
+    assert "size S" in reply["a 58kg mặc L đc ko"] and "size L được" in reply["a 58kg mặc L đc ko"]
+    assert "chật" not in reply["a 58kg mặc L đc ko"]
     assert "size L" in reply["size L còn ko"] and "còn" in reply["size L còn ko"]
 
 
