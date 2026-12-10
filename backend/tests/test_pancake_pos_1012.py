@@ -149,7 +149,13 @@ def test_resolve_address(fake, addr, fmt, ids, street):
     assert r["format"] == fmt, r
     assert (r["province_id"], r["district_id"], r["commune_id"]) == ids, r
     assert r["missing"] == []
-    assert r["address"] == (street or addr)
+    assert r["address"] == street
+
+
+def test_no_street_part_leaves_address_empty(fake):
+    r = asyncio.run(pos.resolve_address("phường Tân Mai, Biên Hoà, Đồng Nai"))
+    assert r["commune_id"] == "7130101" and r["address"] == ""
+    assert r["full_address"] == "Phường Tân Mai, Thành phố Biên Hòa, Đồng Nai"
 
 
 def test_resolve_address_partial(fake):

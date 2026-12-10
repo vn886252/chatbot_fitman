@@ -124,7 +124,8 @@ async def main(masked_path=None):
                 print(f"- #{o.get('id')} '{text}' LỖI {e}")
             # tiền: kiểm cách tính giảm giá
             items = o.get("items") or []
-            vi = [((it.get("variation_info") or {}).get("retail_price"), it.get("quantity"), it.get("discount_each_product"),
+            vi = [(it.get("retail_price") or (it.get("variation_info") or {}).get("retail_price"), it.get("quantity"),
+                   it.get("discount_each_product"),
                    {k: v for k, v in it.items() if "price" in k}) for it in items]
             print(f"    tiền: items={vi} total_price={o.get('total_price')} total_discount={o.get('total_discount')} "
                   f"after={o.get('total_price_after_sub_discount')} ship={o.get('shipping_fee')} cod={o.get('cod')}")

@@ -452,7 +452,8 @@ async def resolve_address(text: str) -> Dict[str, Any]:
             res["missing"] = ["quận/huyện", "phường/xã"] if prov is not None else ["phường/xã"]
 
     street = original[:min(spans)].strip(" ,.-;/") if spans else ""
-    res["address"] = street or original
+    # "xã Đại Tâm, Mỹ Xuyên, Sóc Trăng": không có số nhà / thôn ấp thì để trống, POS ghép từ mã phường/quận/tỉnh
+    res["address"] = street if (street or res["commune_id"] or res["district_id"]) else original
     parts = [street] if street else []
     parts += [x for x in (res["commune_name"], res["district_name"], res["province_name"]) if x]
     res["full_address"] = ", ".join(parts) or original
@@ -529,7 +530,7 @@ async def build_preview(order: Dict[str, Any]) -> Dict[str, Any]:
                    "discount_each_product": 0} for it in good],
         "shipping_address": {k: v for k, v in {
             "full_name": name, "phone_number": phone,
-            "address": addr.get("address") or addr_text,
+            "address": addr.get("address") if "address" in addr else addr_text,
             "full_address": addr.get("full_address") or addr_text,
             "province_id": addr.get("province_id"),
             "district_id": addr.get("district_id"),
