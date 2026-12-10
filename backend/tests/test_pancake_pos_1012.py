@@ -131,7 +131,8 @@ def test_code_target_and_custom_map(monkeypatch):
     assert pos.code_target("Q4", "quan") == ("QCB", 4)
     assert pos.code_target("R3") == ("AR", 3)
     assert pos.code_target("B2") == ("AG", 49)  # kyle lên đơn tay #7925: áo bóng rổ trắng = AG mẫu 49
-    assert pos.code_target("B1") is None
+    assert pos.code_target("B1") == ("AG", 48)  # #7908: kyle ghi B1 = AG mẫu 48
+    assert pos.code_target("B3") is None
     monkeypatch.setattr(settings, "PANCAKE_CODE_MAP", "B1=BR:1, B2=BR:2")
     assert pos.code_target("b2") == ("BR", 2)
 
@@ -203,10 +204,10 @@ def test_preview_one_item_has_ship_and_qty(fake):
 
 
 def test_basketball_shirt_missing_on_pos_blocks_order(fake):
-    o = _save(["áo B1 size L", "áo 48 size L"], phone="0911111111")
+    o = _save(["áo B3 size L", "áo 48 size L"], phone="0911111111")
     pv = asyncio.run(pos.build_preview(o))
     assert not pv["ok"]
-    assert "áo bóng rổ B1" in pv["problems"][0]
+    assert "áo bóng rổ B3" in pv["problems"][0]
     assert pos.preview_keyboard(o["id"], pv["ok"])["inline_keyboard"][0][0]["callback_data"] == f"pos_re_{o['id']}"
     res = asyncio.run(pos.create_order(o["id"]))
     assert not res["ok"] and fake.posts == []
@@ -232,6 +233,14 @@ def test_real_order_1012_white_basketball_p9_q5(fake):
     assert pv["cod"] == 180000 and pv["payload"]["shipping_fee"] == 30000
     txt = pos.format_preview(o, pv)
     assert "Phường 9, Quận 5, Hồ Chí Minh ✅" in txt and "suy ra từ quận" in txt and "mẫu 49 size XL" in txt
+
+
+def test_b1_b2_like_order_7908(fake):
+    """Đơn bot 05/12 "Áo B1, B2 (size L)" -> kyle lên #7908 = AGL48 + AGL49, 300k freeship."""
+    o = _save(["áo B1 size L", "áo B2 size L"], phone="0908080808")
+    pv = asyncio.run(pos.build_preview(o))
+    assert pv["ok"] and sorted(i["variation_id"] for i in pv["payload"]["items"]) == ["v-ag-l48", "v-ag-l49"]
+    assert pv["cod"] == 300000 and pv["payload"]["shipping_fee"] == 0
 
 
 @pytest.mark.parametrize("addr,ids", [
@@ -364,7 +373,7 @@ def test_auto_mode_creates_without_tap(fake, tg, monkeypatch):
     asyncio.run(pos.on_new_order(o))
     assert len(fake.posts) == 1 and "Đã lên đơn Pancake" in tg[-1]["text"]
     # đơn có món chưa khớp: auto vẫn chỉ xem trước, không tạo
-    o2 = _save(["áo B1 size L"], phone="0988888899")
+    o2 = _save(["áo 47 size L"], phone="0988888899")
     asyncio.run(pos.on_new_order(o2))
     assert len(fake.posts) == 1 and "chưa lên được Pancake" in tg[-1]["text"]
 

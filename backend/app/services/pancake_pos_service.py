@@ -36,8 +36,9 @@ _transport: Optional[httpx.AsyncBaseTransport] = None  # test gắn MockTranspor
 # Mã bot -> mã sản phẩm trên POS (trường "Mẫu" của biến thể là số đi sau chữ)
 PREFIX_TO_PRODUCT = {"": "AG", "YL": "AYL", "R": "AR", "W": "AW", "Q": "QCB"}
 # Mã bot không theo quy tắc trên -> (mã sản phẩm POS, số mẫu), đúng như kyle lên đơn tay.
-# Đơn #7925 kyle lên 10/12: áo bóng rổ trắng B2 = Áo Gym Oversize C.Bum mẫu 49 (AGXL49).
-DEFAULT_CODE_MAP: Dict[str, Tuple[str, int]] = {"B2": ("AG", 49)}
+# Đơn kyle lên tay: #7925 (10/12) áo bóng rổ trắng B2 = Áo Gym Oversize C.Bum mẫu 49 (AGXL49);
+# #7908 (06/12, bot ghi "Áo B1, B2 size L") = AGL48 + AGL49 -> áo bóng rổ đen B1 = AG mẫu 48.
+DEFAULT_CODE_MAP: Dict[str, Tuple[str, int]] = {"B1": ("AG", 48), "B2": ("AG", 49)}
 PRODUCT_LABEL = {"AG": "Áo Gym Oversize C.Bum", "AYL": "Áo Gym YoungLA", "AR": "Áo Oversize RAW",
                  "AW": "Áo Oversize WOLF", "QCB": "Quần CBum", "ABR": "Áo bóng rổ"}
 

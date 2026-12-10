@@ -65,7 +65,11 @@ async def main(masked_path=None):
     for label, codes, sizes in groups:
         ok, miss, examples = 0, [], []
         for c in codes:
-            prod, n = pos.code_target(c, "quan" if c.startswith("Q") else "ao")
+            tgt = pos.code_target(c, "quan" if c.startswith("Q") else "ao")
+            if not tgt:
+                miss += [f"{c}{s}" for s in sizes]
+                continue
+            prod, n = tgt
             for s in sizes:
                 v = pos.find_variation(variations, prod, n, s)
                 if v:
