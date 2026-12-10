@@ -60,3 +60,28 @@ def test_bigger_size_question_goes_along():
     r = dict((u, b) for u, b, _ in turns)
     assert "XL được" in r["a mặc xl được ko"] and "chật" not in r["a mặc xl được ko"]
     assert "size XL" in r["lấy xl nha"]
+
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("gpt", [
+    # câu GPT thật gửi anh Phú 10/12 (80kg): kyle "khách nói có 80kg mà sao nó nói XL chỉ tới 105kg"
+    "Dạ size XL bên em chỉ vừa tới 105kg, anh mặc sẽ bị chật ạ. Anh vẫn muốn chọn size L không ạ?",
+    "Dạ size XL bên em mặc vừa tới 105kg nha anh. Anh lấy màu đen hay trắng ạ?",
+    "Dạ XL tối đa 105kg anh nha, anh ưng mẫu nào ạ?",
+])
+def test_gpt_105kg_limit_not_said_to_80kg_customer(monkeypatch, gpt):
+    import app.services.llm_service as llm
+
+    async def fake_llm(*a, **k):
+        return {"reply_text": gpt, "tool_calls_made": [], "order_ok": False, "order_args": None,
+                "suggested_images": [], "busy": False}
+
+    msgs = ["Nay có mẫu áo nào mới k e", "80 kg"]
+    sim.simulate(False, [(f"105kg {gpt[:25]} [10/12]", msgs)])
+    monkeypatch.setattr(llm, "_ask_llm", fake_llm)
+    out = sim.simulate(False, [(f"105kg {gpt[:25]} [10/12]", msgs + ["xl có ổn ko shop hay sao"])])
+    reply = "\n".join(out[0][1][-1][1])
+    assert "105" not in reply and "chật" not in reply, reply
+    assert reply.rstrip().endswith("?")

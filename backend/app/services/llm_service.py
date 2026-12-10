@@ -1889,6 +1889,20 @@ async def generate_response(
                             save_customer_profile(sender_id, size_ao=_want)
                         except Exception:
                             pass
+            # j. AI nhắc "vừa tới 105kg" với khách nhẹ hơn 105kg (kyle 10/12: "khách nói có 80kg mà sao nó nói XL chỉ tới
+            # 105kg", nghe như bot cho là khách nặng hơn 105kg): bỏ câu đó, trừ khi khách hỏi 2XL / size lớn nhất
+            _kw_j = None
+            try:
+                _kw_j = float(known_weight) if known_weight else None
+            except Exception:
+                _kw_j = None
+            if _kw_j and _kw_j <= MAX_CAN_NANG_KG and re.search(r"(?i)(?:tới|đến|den|max|tối đa)\s*\d{2,3}\s*(?:kg|ký|kí)", reply_text) \
+                    and not re.search(r"2xl|xxl|size (?:lớn|to) nhất|lớn nhất|to nhất|size max", _lower_msg):
+                _parts = [p for p in re.split(r"(?<=[.!?])\s+|\n", reply_text.strip()) if p.strip()]
+                _kept = [p for p in _parts if not re.search(r"(?i)(?:tới|đến|den|max|tối đa)\s*\d{2,3}\s*(?:kg|ký|kí)", p)]
+                reply_text = " ".join(_kept).strip() or (next_q() or hr.pick("colour" if bong_ro_focus else "model", recent_bot))
+                if not re.match(r"(?i)dạ|vâng", reply_text):
+                    reply_text = f"Dạ {hr.lower_first(reply_text)}"
             # g. Câu "hỏi lại chủ shop" -> dùng đúng 1 câu chuẩn
             if hr.needs_owner(reply_text):
                 reply_text = hr.OWNER_REPLY
