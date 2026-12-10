@@ -86,6 +86,7 @@ def save_customer_profile(sender_id: str, data_dict: Optional[Dict[str, Any]] = 
         "xung_ho",
         "ma_vua_xem",
         "last_msg_at",
+        "khach_cu",
         "last_msg_text",
         "cart_alert_sig",
         "nudged_at"

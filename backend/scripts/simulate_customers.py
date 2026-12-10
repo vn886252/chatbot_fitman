@@ -20,7 +20,8 @@ os.environ["MESSAGE_GATHER_SECONDS"] = "0"  # không chờ gom tin (test gom tin
 os.environ["MESSAGE_GATHER_ADDRESS_SECONDS"] = "0"
 os.environ["OUTGOING_DEDUPE_SECONDS"] = "0"  # các lượt giả lập chạy cùng 1 giây
 # Giả lập không được nhắn thật cho khách / chủ shop (chỉ giữ OPENAI_API_KEY để chạy --real)
-for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB_ADS_ACCESS_TOKEN", "FB_AD_ACCOUNT_ID"):
+for _k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "FB_PAGE_ACCESS_TOKEN", "FB_ADS_ACCESS_TOKEN", "FB_AD_ACCOUNT_ID",
+           "FB_CONVERSATIONS_TOKEN", "PANCAKE_API_KEY", "PANCAKE_SHOP_ID"):
     os.environ[_k] = ""
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
