@@ -43,11 +43,12 @@ class Settings(BaseSettings):
     PANCAKE_WAREHOUSE_ID: str = Field(default="")
     PANCAKE_WAREHOUSE_NAME: str = Field(default="kho st p4")
     PANCAKE_PAGE_ID: str = Field(default="")
-    # Khách cũ nhắn lại (kyle 10/12): wait = báo Telegram, chờ chủ shop RETURNING_WAIT_MINUTES phút rồi bot mới trả lời;
-    # notify = bot trả lời ngay + báo; silent = bot không trả lời khách cũ; off = không tra.
+    # Khách cũ nhắn lại (kyle 10/12 chọn "Bot trả lời ngay, báo anh" = notify): notify = bot trả lời ngay + báo Telegram;
+    # wait = báo Telegram, chờ chủ shop RETURNING_WAIT_MINUTES phút rồi bot mới trả lời; silent = bot không trả lời
+    # khách cũ; off = không tra.
     # Khách cũ = có tin nhắn với Trang cũ hơn RETURNING_MIN_DAYS ngày. FB_CONVERSATIONS_TOKEN: token Trang đọc được
     # tin nhắn (để trống = dùng FB_PAGE_ACCESS_TOKEN)
-    RETURNING_CUSTOMER_MODE: str = Field(default="wait")
+    RETURNING_CUSTOMER_MODE: str = Field(default="notify")
     RETURNING_WAIT_MINUTES: float = Field(default=15.0)
     RETURNING_MIN_DAYS: float = Field(default=7.0)
     FB_CONVERSATIONS_TOKEN: str = Field(default="")

@@ -1,4 +1,5 @@
-"""Khách cũ nhắn lại (kyle 10/12, khách Phú Gym): báo chủ shop, chờ 15 phút rồi bot mới trả lời. Facebook giả, không gọi mạng."""
+"""Khách cũ nhắn lại (kyle 10/12, khách Phú Gym). Kyle chọn: bot trả lời ngay + báo Telegram (notify, mặc định).
+Chế độ wait (chờ chủ shop 15 phút) vẫn giữ để bật bằng biến môi trường. Facebook giả, không gọi mạng."""
 import asyncio
 import importlib.util
 import time
@@ -126,3 +127,21 @@ def test_alert_text_and_buttons(fb, monkeypatch):
     assert "15 phút" in sent["text"]
     datas = [b.get("callback_data") for row in sent["kb"]["inline_keyboard"] for b in row]
     assert "kc_bot_p_alert" in datas and "pause_user_p_alert" in datas
+
+
+def test_default_mode_is_notify_bot_answers_and_alerts(fb):
+    """Kyle 10/12 chọn "Bot trả lời ngay, báo anh": khách cũ hỏi mẫu mới -> bot trả lời luôn, Telegram báo khách cũ 1 lần."""
+    fb.setattr(settings, "RETURNING_CUSTOMER_MODE", "notify")
+    fb.setattr(rs, "_transport", _fb(OLD))
+    with patch.object(rs, "alert", new_callable=AsyncMock) as alert:
+        out = sim.simulate(False, [("Khách cũ Phú Gym 10/12 bot trả lời ngay", ["Nay có mẫu áo nào mới k e", "80 kg",
+                                                                                "Bt a hay maecj xl"])])
+    r = dict((u, "\n".join(b)) for u, b, _ in out[0][1])
+    assert r["Nay có mẫu áo nào mới k e"].startswith("Dạ mẫu mới bên em")
+    assert "XL" in r["Bt a hay maecj xl"] and "chật" not in r["Bt a hay maecj xl"]
+    assert alert.await_count == 1
+
+
+def test_config_default_notify():
+    from app.config import Settings
+    assert Settings.model_fields["RETURNING_CUSTOMER_MODE"].default == "notify"

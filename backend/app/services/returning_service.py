@@ -4,11 +4,11 @@ Khách cũ nhắn lại (kyle 10/12: khách Phú Gym mua 4 lần, bot chào như
 Khách cũ = trong đoạn chat Facebook / Instagram với Trang có tin nhắn cũ hơn RETURNING_MIN_DAYS ngày.
 Tra 1 lần cho mỗi khách, lúc khách nhắn mà bot chưa có lịch sử chat với khách (khách mới, hoặc máy chủ vừa khởi động lại).
 
-RETURNING_CUSTOMER_MODE:
-- wait (mặc định): bot chưa trả lời, báo Telegram cho chủ shop kèm nút mở chat / "để bot trả lời luôn".
+RETURNING_CUSTOMER_MODE (kyle 10/12 chọn "Bot trả lời ngay, báo anh" = notify):
+- notify (mặc định): bot trả lời ngay như thường, Telegram báo "KHÁCH CŨ NHẮN LẠI" để chủ shop vào khi cần.
+- wait: bot chưa trả lời, báo Telegram cho chủ shop kèm nút mở chat / "để bot trả lời luôn".
   Chủ shop nhắn khách trong RETURNING_WAIT_MINUTES phút thì bot im như mọi khi có người thật chat.
   Hết giờ mà chưa ai nhắn thì bot trả lời tất cả tin khách đã gửi trong lúc chờ.
-- notify: bot trả lời ngay, chỉ báo Telegram là khách cũ.
 - silent: bot không trả lời khách cũ, chỉ báo Telegram.
 - off: không tra.
 Tra không được (token không đủ quyền, mạng lỗi) thì coi như khách thường, bot trả lời như cũ.
@@ -35,8 +35,8 @@ _warned_token = False
 
 
 def mode() -> str:
-    m = str(getattr(settings, "RETURNING_CUSTOMER_MODE", "wait") or "wait").strip().lower()
-    return m if m in ("wait", "notify", "silent", "off") else "wait"
+    m = str(getattr(settings, "RETURNING_CUSTOMER_MODE", "notify") or "notify").strip().lower()
+    return m if m in ("wait", "notify", "silent", "off") else "notify"
 
 
 def _token() -> str:
