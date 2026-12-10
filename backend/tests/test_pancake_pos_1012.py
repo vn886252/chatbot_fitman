@@ -84,9 +84,9 @@ class FakePancake:
             self.posts.append(body)
             price = {v["id"]: v["retail_price"] for v in VARIATIONS}
             total = sum(price[i["variation_id"]] * i["quantity"] for i in body["items"])
-            after = total - body["total_discount"]
-            return ok({"id": 7910 + len(self.posts), "total_price_after_sub_discount": after,
-                       "cod": after + body["shipping_fee"]})
+            # như POS thật (đơn test #7926): after_sub_discount đã gồm ship và bằng thu hộ
+            after = total - body["total_discount"] + body["shipping_fee"]
+            return ok({"id": 7910 + len(self.posts), "total_price_after_sub_discount": after, "cod": after})
         return httpx.Response(404, json={"success": False, "message": "not found"})
 
 
@@ -224,6 +224,29 @@ def test_create_order_once(fake):
     assert get_order_by_id(o["id"])["pancake_order_id"] == "7911"
     again = asyncio.run(pos.create_order(o["id"]))
     assert again["ok"] and again.get("already") and len(fake.posts) == 1
+
+
+def test_single_item_with_ship_no_false_warning(fake):
+    """Đơn test thật #7926 (10/12): 1 áo, POS trả after_sub_discount 180k = 150k + 30k ship. Không được báo lệch."""
+    o = _save(["áo 48 size L"], phone="0961616161")
+    res = asyncio.run(pos.create_order(o["id"]))
+    assert res["ok"] and "thu hộ 180k" in res["text"] and "⚠️" not in res["text"]
+    assert fake.posts[0]["shipping_fee"] == 30000 and fake.posts[0]["total_discount"] == 49000
+
+
+def test_real_mismatch_still_warns(fake, monkeypatch):
+    o = _save(["áo 48 size L"], phone="0962626262")
+    real = fake.handler
+
+    def wrong_total(req):
+        r = real(req)
+        if req.method == "POST":
+            return httpx.Response(200, json={"success": True, "data": {"id": 7999, "total_price_after_sub_discount": 229000,
+                                                                      "cod": 229000}})
+        return r
+    monkeypatch.setattr(pos, "_transport", httpx.MockTransport(wrong_total))
+    res = asyncio.run(pos.create_order(o["id"]))
+    assert res["ok"] and "⚠️ POS tính tổng 229k, bot tính 180k" in res["text"] and "thu hộ 229k" in res["text"]
 
 
 def test_double_tap_creates_one_order(fake):

@@ -641,8 +641,9 @@ async def create_order(order_id: str) -> Dict[str, Any]:
         _order_patch(order_id, pancake_order_id=pid, pancake_created_at=time.strftime("%Y-%m-%d %H:%M:%S"))
         warn = ""
         try:
-            if after is not None and int(after) != pv["goods"]:
-                warn += f"\n⚠️ POS tính tiền hàng {_k(int(after))}, khác giá combo {_k(pv['goods'])}: anh kiểm tra lại giúp em."
+            # POS thật (đơn test #7926 10/12): total_price_after_sub_discount = tiền hàng sau giảm + ship = thu hộ.
+            if after is not None and int(after) != pv["cod"]:
+                warn += f"\n⚠️ POS tính tổng {_k(int(after))}, bot tính {_k(pv['cod'])} (hàng {_k(pv['goods'])} + ship {_k(pv['ship'])}): anh kiểm tra lại giúp em."
             if cod is not None and int(cod) != pv["cod"]:
                 warn += f"\n⚠️ POS ghi thu hộ {_k(int(cod))}, bot tính {_k(pv['cod'])}."
         except Exception:
