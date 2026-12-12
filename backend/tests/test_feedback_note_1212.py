@@ -123,3 +123,11 @@ def test_gpt_promising_real_photos_without_images_asks_owner():
         assert ask.await_count, "câu này phải hỏi GPT"
         assert res["need_owner"] is True and "chủ shop" in res["reply_text"], res["reply_text"]
         assert not res.get("suggested_images"), res
+
+
+def test_styling_and_overseas_questions_go_to_owner():
+    # GPT thật 12/12 tự nói "áo 46 với quần Q4 phối với nhau rất đẹp", "bên em chỉ giao hàng trong nước"
+    for q in ("áo 46 với quần 4 phối với nhau đẹp ko", "hello, do you ship to Singapore?", "có ship nước ngoài không shop"):
+        assert hr.answer_policy_question(q.lower()) == hr.OWNER_REPLY, q
+    for q in ("giao toàn quốc không shop", "ship ra hà nội mất mấy ngày"):
+        assert hr.answer_policy_question(q.lower()) != hr.OWNER_REPLY, q

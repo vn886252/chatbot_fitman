@@ -1046,7 +1046,11 @@ POLICY_FAQ = [
      r"hỏa tốc|hoả tốc|trong ngày|\bgrab\b|giống hình|giống ảnh|ảnh thật|hình thật|có video|quay video|\bclip\b|"
      r"in hay thêu|thêu hay in|bị bong|bong tróc|bong (?:chữ|hình)|áo trơn|hoá đơn|hóa đơn|xuất xứ|made in|có túi|túi quần|"
      r"(?:chuyển khoản|\bck\b)(?! trước)|\bmomo\b|zalo|hotline|số (?:của )?shop|sđt (?:của )?shop|"
-     r"giờ hành chính|giờ giao|hẹn giờ|giao (?:vào )?(?:buổi |lúc )?(?:sáng|chiều|tối|trưa|thứ \d|chủ nhật|cuối tuần)|gói quà",
+     r"giờ hành chính|giờ giao|hẹn giờ|giao (?:vào )?(?:buổi |lúc )?(?:sáng|chiều|tối|trưa|thứ \d|chủ nhật|cuối tuần)|gói quà|"
+     # kyle 12/12 "khi ko hiểu vấn đề thì nhắn t qua telegram": GPT thật tự nói "chỉ giao trong nước",
+     # "áo 46 với quần 4 phối rất đẹp" -> hỏi chủ shop, không đoán
+     r"nước ngoài|quốc tế|\binternational\b|\bship to\b|\boverseas\b|singapore|malaysia|thái lan|thailand|campuchia|cambodia|"
+     r"phối (?:với nhau|chung|đồ|cùng|với)|\bmix (?:với|chung|đồ)",
      OWNER_REPLY,
      {"owner"}),
     ("hot",
