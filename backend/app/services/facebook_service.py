@@ -2,9 +2,10 @@ import os
 import json
 import logging
 import httpx
+import time
 from typing import Optional
 from app.config import settings, ROOT_DIR
-from app.services.handover_service import record_bot_sent, record_bot_outgoing
+from app.services.handover_service import record_bot_sent, record_bot_outgoing, mark_bot_attachment
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,32 @@ async def get_customer_name(recipient_id: str) -> str:
     return "Khách hàng"
 
 
+async def fetch_bot_app_id() -> str:
+    """Hỏi Facebook token Trang của bot thuộc ứng dụng nào (GET /app). Echo do bot gửi mang app_id này.
+    Không ghi token ra log. Thử lại tối đa 10 phút 1 lần."""
+    from app.services import handover_service as hs
+    if hs.bot_app_id():
+        return hs.bot_app_id()
+    token = settings.FB_PAGE_ACCESS_TOKEN
+    now = time.time()
+    if not token or now - hs._bot_app["checked_at"] < 600:
+        return ""
+    hs._bot_app["checked_at"] = now
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            r = await client.get(f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/app",
+                                 params={"access_token": token, "fields": "id,name"})
+        data = r.json() if r.status_code == 200 else {}
+        if data.get("id"):
+            hs._bot_app["id"] = str(data["id"])
+            logger.info(f"[Handover] Bot app_id = {data['id']} ({data.get('name', '')})")
+        else:
+            logger.warning(f"[Handover] Could not read bot app_id (HTTP {r.status_code})")
+    except Exception as e:
+        logger.warning(f"[Handover] Could not read bot app_id: {type(e).__name__}")
+    return hs.bot_app_id()
+
+
 async def send_sender_action(recipient_id: str, action: str = "typing_on") -> bool:
     """Hiện "đang soạn tin..." cho khách (typing_on / typing_off / mark_seen). Lỗi thì bỏ qua."""
     if not settings.FB_PAGE_ACCESS_TOKEN:
@@ -196,6 +223,14 @@ async def send_image_message(recipient_id: str, image_url: str, notification_typ
        -> Hoạt động 100% tin cậy trên cả Localhost, Render, Ngrok mà không phụ thuộc vào domain ngoài!
     2. Fallback: Nếu không tìm thấy file cục bộ hoặc là URL http/https, gửi qua URL payload.
     """
+    mark_bot_attachment(recipient_id)
+    try:
+        return await _send_image_message(recipient_id, image_url, notification_type)
+    finally:
+        mark_bot_attachment(recipient_id)  # echo tới muộn sau khi gửi xong vẫn nhận ra là ảnh của bot
+
+
+async def _send_image_message(recipient_id: str, image_url: str, notification_type: str = "REGULAR") -> bool:
     url = f"https://graph.facebook.com/{settings.FB_GRAPH_VERSION}/me/messages?access_token={settings.FB_PAGE_ACCESS_TOKEN}"
     record_bot_outgoing(recipient_id, image_url)
 
@@ -304,6 +339,14 @@ async def send_image_message(recipient_id: str, image_url: str, notification_typ
 
 
 async def send_image_grid(recipient_id: str, images: list[str]) -> bool:
+    mark_bot_attachment(recipient_id)
+    try:
+        return await _send_image_grid(recipient_id, images)
+    finally:
+        mark_bot_attachment(recipient_id)
+
+
+async def _send_image_grid(recipient_id: str, images: list[str]) -> bool:
     """
     Gửi cụm ảnh dạng Image Grid / Attachments Album của Facebook Messenger (2 đến 6 ảnh).
     Facebook tự động xếp các ảnh thành cụm lưới / album trong 1 tin nhắn duy nhất:
@@ -422,6 +465,14 @@ async def send_quick_replies(recipient_id: str, text: str, options: list[dict]) 
 
 
 async def send_image_carousel(recipient_id: str, images: list[str]) -> bool:
+    mark_bot_attachment(recipient_id)
+    try:
+        return await _send_image_carousel(recipient_id, images)
+    finally:
+        mark_bot_attachment(recipient_id)
+
+
+async def _send_image_carousel(recipient_id: str, images: list[str]) -> bool:
     """
     Gửi cụm ảnh dạng Generic Template (Carousel) của Facebook Messenger.
     Giúp gộp các ảnh vào 1 tin nhắn duy nhất trượt ngang, không spam nhiều thông báo cho khách.

@@ -156,6 +156,13 @@ async def lifespan(app: FastAPI):
     # Báo chủ shop khi khách chọn mẫu rồi im, chưa để lại SĐT / địa chỉ
     cart_task = asyncio.create_task(_stale_cart_loop())
 
+    # app_id của bot: tin echo mang app_id này là bot tự gửi, không phải nhân viên (kyle 12/12)
+    try:
+        from app.services.facebook_service import fetch_bot_app_id
+        asyncio.create_task(fetch_bot_app_id())
+    except Exception as e:
+        logger.warning(f"Could not start bot app_id lookup: {type(e).__name__}")
+
     yield
 
     scheduler_task.cancel()

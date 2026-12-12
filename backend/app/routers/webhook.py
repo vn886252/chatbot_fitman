@@ -2,18 +2,21 @@ import re
 import time
 import asyncio
 import logging
-from typing import Optional
+from typing import Any, Optional
 from collections import defaultdict, OrderedDict
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 from app.config import settings
 from app.storage import data_file, read_json, write_json
 from app.services.llm_service import generate_response
 from app.services.facebook_service import (mark_instagram, send_text_message, send_image_message, send_image_grid, get_customer_name,
-                                           send_sender_action)
+                                           send_sender_action, fetch_bot_app_id)
 from app.services import human_reply as hr
 from app.services.handover_service import (
     is_bot_sent,
     is_recent_bot_outgoing,
+    is_recent_bot_attachment,
+    bot_app_id,
+    learn_bot_app_id,
     record_human_message,
     is_bot_paused,
     pause_bot,
@@ -178,7 +181,12 @@ def _note_ad_reply(customer_id: str) -> None:
         logger.warning(f"[Ad Referral] Could not note ad reply for {customer_id}: {e}")
 
 
-async def _human_took_over(customer_id: str, human_text: str) -> None:
+def _attachment_note(app_id: Any) -> str:
+    return f"[Page vừa gửi ảnh/tệp, không phải bot gửi. Ứng dụng gửi: {app_id or 'không rõ'}]"
+
+
+async def _human_took_over(customer_id: str, human_text: str, only_attachment: bool = False,
+                           app_id: Any = None) -> None:
     """Người thật (chủ shop / nhân viên) nhắn khách qua Page Inbox: dừng bot với khách này, báo Telegram lần đầu."""
     record_last_customer(customer_id)
     is_first = record_human_message(customer_id)
@@ -192,21 +200,24 @@ async def _human_took_over(customer_id: str, human_text: str) -> None:
             customer_id=customer_id,
             customer_name=customer_name,
             event_type="human_chatting",
-            user_text=human_text or "[Hình ảnh/Tệp đính kèm]"
+            user_text=human_text or (_attachment_note(app_id) if only_attachment else "[Hình ảnh/Tệp đính kèm]")
         )
 
 
-async def _check_unknown_echo_later(customer_id: str, human_text: str, mid: str = "") -> None:
+async def _check_unknown_echo_later(customer_id: str, human_text: str, mid: str = "", only_attachment: bool = False,
+                                    app_id: Any = None) -> None:
     """Page nhắn cho khách bot chưa thấy bao giờ: chờ 20 giây. Khách nhắn tin đầu tiên ngay sau đó -> đó là lời chào
     của quảng cáo, bỏ qua. Không thấy khách nhắn -> người thật đang trả lời khách cũ (dữ liệu bot mất sau khi deploy).
     Tin bot tự gửi mà ghi nhận chậm hơn tin echo (vd nhắn riêng cho người bình luận) cũng bỏ qua."""
     await asyncio.sleep(GREETING_ECHO_WINDOW)
-    if (mid and is_bot_sent(mid)) or is_recent_bot_outgoing(customer_id, human_text):
+    if (mid and is_bot_sent(mid)) or (not only_attachment and is_recent_bot_outgoing(customer_id, human_text)):
+        return
+    if only_attachment and is_recent_bot_attachment(customer_id):
         return
     if customer_id in _first_contact_at:
         logger.info(f"[Handover] Echo to new customer {customer_id} was the ad greeting: '{human_text[:60]}'. Bot keeps replying.")
         return
-    await _human_took_over(customer_id, human_text)
+    await _human_took_over(customer_id, human_text, only_attachment, app_id)
 
 
 # 6. Không gửi lặp cho khách khi 2 lượt trả lời chạy chồng nhau (chat thật 05/12 khách Hùng Âu: 12 ảnh, hỏi cao nặng
@@ -544,21 +555,33 @@ async def process_webhook_data(data: dict) -> None:
                     app_id = message.get("app_id")
                     customer_id = event.get("recipient", {}).get("id")
                     human_text = message.get("text") or ""
+                    only_attachment = bool(message.get("attachments")) and not human_text.strip()
 
                     # Phân biệt tin nhắn do Bot gửi vs Người thật (Chủ shop/Admin) gửi:
-                    # 1. Message ID (mid) nằm trong danh sách bot vừa gửi qua Graph API
-                    # 2. Hoặc cặp (customer_id, text) trùng với tin nhắn bot vừa dispatch
-                    # 3. Hoặc app_id trùng với FB_APP_ID cấu hình riêng cho bot
+                    # 1. Message ID (mid) nằm trong danh sách bot vừa gửi qua Graph API (-> nhớ luôn app_id của bot)
+                    # 2. Hoặc app_id trùng app của bot (FB_APP_ID, hoặc hỏi Facebook / học từ echo của bot)
+                    # 3. Hoặc cặp (customer_id, text) trùng với tin nhắn bot vừa dispatch
+                    # 4. Hoặc echo chỉ có ảnh / tệp khi bot đang / vừa gửi ảnh cho khách này (kyle 12/12: echo ảnh
+                    #    tới trước khi Facebook trả mid cho bot -> bot tưởng nhân viên chat, tự dừng 2 giờ)
                     is_from_bot = False
                     if mid and is_bot_sent(mid):
                         is_from_bot = True
-                    elif customer_id and is_recent_bot_outgoing(customer_id, human_text):
-                        is_from_bot = True
-                    elif getattr(settings, "FB_APP_ID", None) and app_id and str(app_id) == str(settings.FB_APP_ID):
-                        is_from_bot = True
+                        learn_bot_app_id(app_id)
+                    else:
+                        if app_id and not bot_app_id():
+                            await fetch_bot_app_id()
+                        if app_id and bot_app_id() and str(app_id) == bot_app_id():
+                            is_from_bot = True
+                        elif customer_id and not only_attachment and is_recent_bot_outgoing(customer_id, human_text):
+                            is_from_bot = True
+                        elif customer_id and only_attachment and is_recent_bot_attachment(customer_id):
+                            is_from_bot = True
 
                     if is_from_bot:
                         continue
+                    if only_attachment:
+                        logger.info(f"[Handover] Attachment echo to {customer_id} not from bot (app_id={app_id}, "
+                                    f"bot app_id={bot_app_id() or '?'})")
 
                     # Bỏ qua các tin nhắn tự động từ hệ thống Facebook (Meta Automations, Ads Templates, Call Suggestion)
                     # TUYỆT ĐỐI KHÔNG coi đây là Người thật nhắn để tránh dừng bot oan!
@@ -601,13 +624,14 @@ async def process_webhook_data(data: dict) -> None:
                     if customer_id and first_at is None and not _has_messaged_us(customer_id):
                         # Khách bot chưa thấy nhắn bao giờ: có thể là lời chào quảng cáo tới trước tin đầu tiên của khách.
                         # Chờ xem (không chặn các tin khác trong cùng lần gọi webhook)
-                        asyncio.create_task(_check_unknown_echo_later(customer_id, human_text, mid or ""))
+                        asyncio.create_task(_check_unknown_echo_later(customer_id, human_text, mid or "",
+                                                                      only_attachment, app_id))
                         continue
 
                     # Nếu KHÔNG phải Bot gửi và không phải Meta auto -> Chắc chắn 100% là NGƯỜI THẬT (Admin/Chủ shop) nhắn qua Page Inbox!
                     # LẬP TỨC DỪNG BOT VỚI KHÁCH NÀY!
                     if customer_id:
-                        await _human_took_over(customer_id, human_text)
+                        await _human_took_over(customer_id, human_text, only_attachment, app_id)
                     continue
 
                 # -------------------------------------------------------------

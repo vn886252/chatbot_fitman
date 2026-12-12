@@ -84,6 +84,45 @@ def is_bot_sent(mid: str) -> bool:
     return mid in _bot_sent_mids
 
 
+# Ảnh / tệp bot đang hoặc vừa gửi cho khách (kyle 12/12: "NHÂN VIÊN ĐANG CHAT" với nội dung "[Hình ảnh/Tệp đính kèm]"
+# dù không ai nhắn). Tin echo của ảnh không có chữ để so, và có khi tới trước lúc Facebook trả message_id cho bot
+# (bot tải ảnh lên mất vài giây) hoặc lần tải bị quá giờ phía bot mà Facebook vẫn gửi: không có mid để so.
+_bot_attachment_at: Dict[str, float] = {}
+BOT_ATTACHMENT_WINDOW = 120.0
+
+
+def mark_bot_attachment(recipient_id: str) -> None:
+    """Gọi trước VÀ sau khi gửi ảnh / tệp cho khách."""
+    if not recipient_id:
+        return
+    now = time.time()
+    if len(_bot_attachment_at) > 2000:
+        for k in [k for k, t in _bot_attachment_at.items() if now - t > BOT_ATTACHMENT_WINDOW]:
+            _bot_attachment_at.pop(k, None)
+    _bot_attachment_at[str(recipient_id)] = now
+
+
+def is_recent_bot_attachment(recipient_id: str) -> bool:
+    t = _bot_attachment_at.get(str(recipient_id or ""))
+    return t is not None and time.time() - t <= BOT_ATTACHMENT_WINDOW
+
+
+# app_id của chính ứng dụng bot: tin echo do bot gửi luôn mang app_id này, kể cả khi bot không còn nhớ mid
+# (máy chủ khởi động lại, Facebook gửi lại echo muộn). Lấy từ FB_APP_ID, hoặc tự hỏi Facebook (GET /app bằng token
+# Trang), hoặc học từ echo có mid chắc chắn của bot.
+_bot_app: Dict[str, Any] = {"id": "", "checked_at": 0.0}
+
+
+def bot_app_id() -> str:
+    return str(getattr(settings, "FB_APP_ID", "") or _bot_app["id"] or "")
+
+
+def learn_bot_app_id(app_id: Any) -> None:
+    if app_id and not getattr(settings, "FB_APP_ID", "") and not _bot_app["id"]:
+        _bot_app["id"] = str(app_id)
+        logger.info(f"[Handover] Learned bot app_id {app_id} from a bot echo")
+
+
 # Lưu vết các tin nhắn bot vừa/đang gửi để phân biệt tuyệt đối với tin nhắn người thật nhắn từ Page Inbox
 _recent_bot_outbox: OrderedDict[Tuple[str, str], float] = OrderedDict()
 _MAX_OUTBOX = 500
