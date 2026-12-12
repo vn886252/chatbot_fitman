@@ -17,6 +17,7 @@ Cách kyle lên đơn tay (đọc 8 đơn Facebook gần nhất trên POS, 10/12
 from __future__ import annotations
 
 import asyncio
+import calendar
 import html
 import logging
 import re
@@ -628,6 +629,35 @@ def format_preview(order: Dict[str, Any], pv: Dict[str, Any], header: Optional[s
 
 # ------------------------------------------------------------------ tạo đơn
 _locks: Dict[str, asyncio.Lock] = {}
+DUPLICATE_DAYS = 2
+
+
+async def recent_pos_orders_by_phone(phone: str, days: int = DUPLICATE_DAYS) -> List[Dict[str, Any]]:
+    """Đơn trên POS cùng SĐT tạo trong `days` ngày gần đây, chưa hủy / xoá (kyle hay lên tay trước, hoặc đơn đã
+    tạo từ máy khác): bấm nút lên đơn lần nữa sẽ trùng."""
+    want = re.sub(r"\D", "", str(phone or ""))[-9:]
+    if len(want) < 9:
+        return []
+    data = await _request("GET", f"/shops/{settings.PANCAKE_SHOP_ID}/orders",
+                          params={"search": want, "page_size": 30, "page_number": 1})
+    rows = data.get("data") if isinstance(data.get("data"), list) else []
+    since = time.time() - days * 86400
+    out = []
+    for o in rows:
+        if not isinstance(o, dict) or _to_int(o.get("status")) in (6, 7):
+            continue
+        sa = o.get("shipping_address") or {}
+        phones = re.sub(r"\D", "", str(o.get("bill_phone_number") or "")) + " " + re.sub(r"\D", "", str(sa.get("phone_number") or ""))
+        if want not in phones:
+            continue
+        ins = str(o.get("inserted_at") or "")
+        try:
+            ts = calendar.timegm(time.strptime(ins[:19], "%Y-%m-%dT%H:%M:%S"))  # POS ghi giờ UTC
+        except Exception:
+            ts = time.time()
+        if ts >= since:
+            out.append(o)
+    return out
 
 
 def _order_patch(order_id: str, **fields) -> None:
@@ -666,6 +696,17 @@ async def create_order(order_id: str) -> Dict[str, Any]:
             return {"ok": False, "text": f"Chưa đọc được Pancake: {e.vi()}."}
         if not pv["ok"]:
             return {"ok": False, "preview": pv, "text": "Còn món chưa khớp POS: " + "; ".join(pv["problems"])}
+        try:
+            dups = await recent_pos_orders_by_phone(order.get("so_dien_thoai"))
+        except PancakeError as e:
+            dups = []
+            logger.warning(f"[Pancake] Không kiểm được đơn trùng SĐT: {e.vi()}")
+        if dups:
+            d0 = dups[0]
+            return {"ok": False, "duplicate": True, "preview": pv,
+                    "text": f"Trên POS đã có đơn #{html.escape(str(d0.get('id') or ''))} cùng SĐT "
+                            f"(tạo {html.escape(str(d0.get('inserted_at') or '')[:16].replace('T', ' '))} giờ UTC). "
+                            "Em không tạo thêm để tránh trùng, anh kiểm tra trên POS giúp em."}
         try:
             data = await _request("POST", f"/shops/{settings.PANCAKE_SHOP_ID}/orders", body=pv["payload"], timeout=30.0)
         except PancakeError as e:

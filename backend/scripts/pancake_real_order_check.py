@@ -3,6 +3,9 @@ So đơn bot dựng từ dữ liệu khách THẬT với đơn kyle đã lên ta
     set PANCAKE_API_KEY=... & set PANCAKE_SHOP_ID=...   (đọc từ marketing\\.env, không in ra)
     python scripts/pancake_real_order_check.py --order duong_dan_don.json
         -> CHỈ GET: xem trước đơn bot sẽ lên + tìm đơn cùng SĐT trên POS + so từng phần
+    python scripts/pancake_real_order_check.py --order duong_dan_don.json --create
+        -> như trên, rồi TẠO đơn (trạng thái Mới) chỉ khi: khớp đủ món, đủ tỉnh/quận/phường, POS chưa có đơn
+           cùng SĐT trong 2 ngày (chưa hủy). Mỗi SĐT tạo 1 lần (file pancake_created_<sđt>.done).
     python scripts/pancake_real_order_check.py --cancel-test 7926
         -> hủy 1 đơn TEST (chỉ khi tên bắt đầu "TEST CHATBOT" và đang ở trạng thái Mới)
 File đơn (json): {"ten_khach_hang": "...", "so_dien_thoai": "...", "dia_chi": "...", "danh_sach_mon": ["1 áo B2 size XL"]}
@@ -102,7 +105,7 @@ def summarize_pos_order(o, var_by_id):
             "page_id": o.get("page_id"), "order_sources_name": o.get("order_sources_name")}
 
 
-async def check(order_path):
+async def check(order_path, create=False):
     with open(order_path, encoding="utf-8") as f:
         order = json.load(f)
     order.setdefault("id", "ORD-KIEMTRA")
@@ -126,6 +129,8 @@ async def check(order_path):
     orders = await find_orders_by_phone(order.get("so_dien_thoai"))
     if not orders:
         print("Không thấy đơn nào cùng SĐT trong 300 đơn gần nhất.")
+        if create:
+            await do_create(order, pv)
         return
     for o in orders[:3]:
         print(json.dumps(summarize_pos_order(o, var_by_id), ensure_ascii=False, indent=1))
@@ -146,6 +151,39 @@ async def check(order_path):
               "| kyle", kv)
     print("thu hộ:", "KHỚP" if k["cod"] == pv["cod"] else "KHÁC", "| bot", pv["cod"], "| kyle", k["cod"])
     print("ship:", "bot", pv["ship"], "| kyle", k["shipping_fee"], "| giảm: bot", pv["discount"], "| kyle", k["total_discount"])
+    if create:
+        await do_create(order, pv)
+
+
+async def do_create(order, pv):
+    print("\n== 4. TẠO ĐƠN ==")
+    done = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"pancake_created_{digits(order.get('so_dien_thoai'))}.done")
+    if os.path.exists(done):
+        print("Đã tạo đơn cho SĐT này rồi:", open(done, encoding="utf-8").read().strip(), "-> không tạo lại.")
+        return
+    if not pv["ok"]:
+        print("Không tạo: còn món chưa khớp:", pv["problems"])
+        return
+    if pv["address"].get("missing"):
+        print("Không tạo: địa chỉ chưa khớp", pv["address"]["missing"])
+        return
+    from app.services import order_service
+    order_service.get_order_by_id = lambda oid: dict(order) if oid == order["id"] else None
+    patched = {}
+    pos._order_patch = lambda oid, **f: patched.update(f)
+    path = f"/shops/{SHOP}/orders"
+    _allowed_put.add(("POST", path))
+    try:
+        res = await pos.create_order(order["id"])
+    finally:
+        _allowed_put.discard(("POST", path))
+    print(plain(res["text"]))
+    pid = res.get("pancake_id") or patched.get("pancake_order_id")
+    if pid or patched.get("pancake_pending"):
+        with open(done, "w", encoding="utf-8") as f:
+            f.write(f"POS #{pid or '? (mất kết nối lúc gửi, xem trên POS)'}")
+    if pid:
+        print(json.dumps(summarize_pos_order(await get_order(pid), {}), ensure_ascii=False, indent=1))
 
 
 async def cancel_test(oid):
@@ -169,10 +207,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--order")
     ap.add_argument("--cancel-test")
+    ap.add_argument("--create", action="store_true")
     a = ap.parse_args()
     if a.cancel_test:
         asyncio.run(cancel_test(a.cancel_test))
     elif a.order:
-        asyncio.run(check(a.order))
+        asyncio.run(check(a.order, create=a.create))
     else:
         ap.print_help()

@@ -57,6 +57,7 @@ class FakePancake:
     def __init__(self):
         self.posts = []
         self.fail_post = None  # None | "timeout" | int error code
+        self.pos_orders = []  # đơn đã có trên POS (GET /orders)
         self.key_seen = set()
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -75,6 +76,8 @@ class FakePancake:
         if path == "/geo/communes":
             k = (q.get("province_id"), "new" if q.get("is_new") else q.get("district_id"))
             return ok(COMMUNES.get(k, []))
+        if path.endswith("/orders") and request.method == "GET":
+            return ok(self.pos_orders)
         if path.endswith("/orders") and request.method == "POST":
             if self.fail_post == "timeout":
                 raise httpx.ReadTimeout("timeout", request=request)
@@ -288,6 +291,25 @@ def test_real_mismatch_still_warns(fake, monkeypatch):
     monkeypatch.setattr(pos, "_transport", httpx.MockTransport(wrong_total))
     res = asyncio.run(pos.create_order(o["id"]))
     assert res["ok"] and "⚠️ POS tính tổng 229k, bot tính 180k" in res["text"] and "thu hộ 229k" in res["text"]
+
+
+def test_existing_pos_order_same_phone_blocks_duplicate(fake):
+    """kyle 12/12: đơn đã lên POS (tay hoặc từ máy khác) mà bấm nút lần nữa thì không tạo trùng. Đơn đã hủy thì được."""
+    import datetime as _dt
+    utc = _dt.datetime.now(_dt.timezone.utc)
+    now = utc.strftime("%Y-%m-%dT%H:%M:%S")
+    old = (utc - _dt.timedelta(days=5)).strftime("%Y-%m-%dT%H:%M:%S")
+    o = _save(["áo 48 size L"], phone="0977123456")
+    fake.pos_orders = [{"id": 8001, "status": 6, "inserted_at": now, "bill_phone_number": "0977123456"},
+                       {"id": 7001, "status": 3, "inserted_at": old, "bill_phone_number": "0977123456"},
+                       {"id": 8002, "status": 1, "inserted_at": now, "bill_phone_number": "0988000111"}]
+    res = asyncio.run(pos.create_order(o["id"]))
+    assert res["ok"] and len(fake.posts) == 1  # chỉ có đơn đã hủy / đơn cũ 5 ngày / SĐT khác: vẫn tạo
+    o2 = _save(["áo 49 size L"], phone="0977654321")
+    fake.pos_orders.append({"id": 8003, "status": 0, "inserted_at": now,
+                            "shipping_address": {"phone_number": "+84977654321"}})
+    res2 = asyncio.run(pos.create_order(o2["id"]))
+    assert not res2["ok"] and res2.get("duplicate") and "#8003" in res2["text"] and len(fake.posts) == 1
 
 
 def test_double_tap_creates_one_order(fake):
