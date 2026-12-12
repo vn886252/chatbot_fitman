@@ -110,6 +110,8 @@ def fb_env(monkeypatch):
         patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock, return_value=True),
         patch("app.services.telegram_service.send_ad_referral_alert", new_callable=AsyncMock),
         patch("app.services.telegram_service.send_telegram_message", new_callable=AsyncMock, return_value=True),
+        # không gọi mạng thật (GET /app hỏi app_id bot): mặc định Facebook giả không trả lời được
+        patch("httpx.AsyncClient.get", new_callable=AsyncMock, side_effect=FakeFacebook().get),
     ]
     for p in patches:
         p.start()
@@ -201,3 +203,30 @@ async def test_shop_owner_still_pauses_bot(fb_env):
     texts = [c.kwargs["user_text"] for c in fb_env.await_args_list]
     assert texts[0] == "Dạ còn anh nha, anh lấy mẫu nào ạ"
     assert "không phải bot gửi" in texts[1] and BUSINESS_SUITE_APP in texts[1]
+
+
+PANCAKE_APP = "1234567890123"
+
+
+@pytest.mark.asyncio
+async def test_pancake_order_status_card_does_not_pause(fb_env):
+    """Pancake tự gửi khách thẻ "Đơn hàng PKE... đã được chuyển tới bưu cục" + nút "Xem đơn hàng" khi đơn đổi trạng
+    thái (ảnh chat trong static/feedback). Echo chỉ có thẻ, không có chữ: trước đây báo "NHÂN VIÊN ĐANG CHAT" nội dung
+    "[Hình ảnh/Tệp đính kèm]" (khách Hành Giả Trần Lực 12/12 8h15, kyle không nhắn gì). Không phải người thật."""
+    psid = "khach_pancake_status_1212"
+    wh._conversation_history[psid] = [{"role": "user", "content": "lấy áo trắng size L nha"}]
+    card = {"type": "template", "payload": {
+        "template_type": "button",
+        "text": "Đơn hàng PKE187989783 đã được chuyển tới bưu cục đích và đang được chuẩn bị giao tới bạn. "
+                "Vui lòng lưu ý điện thoại để nhận liên hệ giao hàng từ bưu tá. Xin cảm ơn!",
+        "buttons": [{"type": "web_url", "title": "Xem đơn hàng", "url": "https://pos.pages.fm/x"}]}}
+    await wh.process_webhook_data(_echo(psid, "m_pancake_1", PANCAKE_APP, attachments=[card]))
+    # cùng tin đó mà Pancake gửi dạng chữ thường
+    await wh.process_webhook_data(_echo(psid, "m_pancake_2", PANCAKE_APP,
+                                        text="Đơn hàng PKE187350840 đã được giao thành công. Cảm ơn bạn đã mua sắm "
+                                             "cùng chúng tôi. Nếu bạn gặp sự cố hay cần hỗ trợ, vui lòng liên hệ ngay."))
+    fb_env.assert_not_called()
+    assert hs.is_bot_paused(psid)[0] is False
+    # chủ shop nhắn tay ngay sau đó thì vẫn dừng
+    await wh.process_webhook_data(_echo(psid, "m_kyle_1", BUSINESS_SUITE_APP, text="A thử size có vừa ý ko ạ"))
+    assert hs.is_bot_paused(psid)[0] is True

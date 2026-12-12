@@ -226,6 +226,7 @@ class StubbornGPT:
 
 # (khách, lượt) nào phải hỏi AI (còn lại là code tự trả lời)
 AI_TURNS = set()
+ALERTS = {}  # (khách thứ mấy, lượt thứ mấy) -> các tin Telegram báo chủ shop (event_type) lượt đó
 BUTTONS = {}  # (khách thứ mấy, lượt thứ mấy) -> chữ trên các nút bấm nhanh bot gửi kèm
 
 
@@ -294,6 +295,7 @@ def simulate(real: bool = False, scenarios=None):
                     p.stop()
             if ai_mock.await_count:
                 AI_TURNS.add((idx, n))
+            ALERTS[(idx, n)] = [c.kwargs.get("event_type") for c in mocks[6].await_args_list]
             t_mock, i_mock, g_mock = mocks[0], mocks[1], mocks[2]
             replies = [c.args[1] for c in t_mock.await_args_list]
             _qr = [q["title"] for c in t_mock.await_args_list for q in (c.kwargs.get("quick_replies") or [])]

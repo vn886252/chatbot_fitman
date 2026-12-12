@@ -853,11 +853,14 @@ async def generate_response(
     # ---------------------------------------------------------------- đọc mẫu / SĐT / địa chỉ bằng code
     # SĐT / địa chỉ khách gửi: tách ra trước để "12 lê lợi q1" không bị đọc thành quần Q1
     msg_phone = extract_phone(normalized_user_message)
-    msg_addr, _sel_text = extract_address(normalized_user_message, "địa chỉ" in last_bot_low or (
+    # "Sang tuần giao h hành chính giùm mình nha b" + "Tp hcm" (chat thật 12/12): câu dặn giờ giao là ghi chú,
+    # tách ra trước khi đọc địa chỉ (trước đây "h hành chính giùm mình nha b" nằm luôn trong địa chỉ đơn)
+    _addr_src, _time_note = hr.split_delivery_note(normalized_user_message)
+    msg_addr, _sel_text = extract_address(_addr_src, "địa chỉ" in last_bot_low or (
         "địa chỉ" in " ".join(recent_bot[-2:]).lower() and not cart_info(customer_profile)["dia_chi"]))
-    if msg_addr and "\n" in normalized_user_message:
+    if msg_addr and "\n" in _addr_src:
         # tin gom từ nhiều tin ("36 Nguyễn Văn Cừ" / "P Tân Mai" / "Biên Hoà Đồng Nai"): giữ dấu phẩy giữa các mảnh
-        _lines = [re.sub(r"\s+", " ", x).strip(" ,.;:-") for x in normalized_user_message.split("\n")]
+        _lines = [re.sub(r"\s+", " ", x).strip(" ,.;:-") for x in _addr_src.split("\n")]
         _in = [x for x in _lines if x and x in msg_addr]
         if _in and " ".join(_in) == re.sub(r"\s+", " ", msg_addr).strip():
             msg_addr = ", ".join(_in)
@@ -865,15 +868,15 @@ async def generate_response(
     # Khách gửi địa chỉ từng mảnh qua nhiều tin ("36 Nguyễn Văn Cừ" / "P Tân Mai" / "Biên Hoà Đồng Nai", chat thật 05/12):
     # ghép vào địa chỉ đã có, không đọc "Quận 7" thành quần Q7, không lên đơn khi còn thiếu phường / quận / tỉnh
     _prev_addr = cart_info(customer_profile)["dia_chi"]
-    _addr_edit = hr.addr_is_edit(normalized_user_message.lower())
+    _addr_edit = hr.addr_is_edit(_addr_src.lower())
     _asked_addr = bool(re.search(r"địa chỉ|phường|quận/huyện|tỉnh/thành", last_bot_low))
     if msg_addr and _prev_addr:
         msg_addr = hr.merge_address(_prev_addr, msg_addr, _addr_edit)
-    elif not msg_addr and hr.addr_fragment(_PHONE_RE.sub(" ", normalized_user_message)) and (
-            _prev_addr or any(v for k, v in hr.addr_parts(normalized_user_message).items() if k != "tinh")) and (
+    elif not msg_addr and hr.addr_fragment(_PHONE_RE.sub(" ", _addr_src)) and (
+            _prev_addr or any(v for k, v in hr.addr_parts(_addr_src).items() if k != "tinh")) and (
             _asked_addr or (_prev_addr and (not hr.addr_complete(_prev_addr)
-                                            or hr.addr_adds_part(_prev_addr, normalized_user_message)))):
-        _frag = re.sub(r"\s+", " ", _PHONE_RE.sub(" ", normalized_user_message)).strip(" ,.;:-")
+                                            or hr.addr_adds_part(_prev_addr, _addr_src)))):
+        _frag = re.sub(r"\s+", " ", _PHONE_RE.sub(" ", _addr_src)).strip(" ,.;:-")
         # "mình ở Biên Hoà", "giao về quận 7": chỉ giữ phần địa chỉ
         _frag = re.sub(r"(?i)^(?:dạ|ừ|à|ah|ok)?\s*(?:(?:anh|a|chị|c|em|e|mình|m|tôi|t|nhà)\s+)?(?:ở|o|giao|ship)?\s*(?:về|tới|đến|qua)?\s*",
                        "", _frag).strip(" ,.;:-") or _frag
@@ -895,12 +898,16 @@ async def generate_response(
     if not msg_phone and not _raw_addr and (hr.is_note_request(_lower_msg) or (
             _place_note and not is_q and (_prev_addr or msg_addr) and not hr.addr_fragment(normalized_user_message))):
         note_asked = True
-        note_new = hr.note_content(normalized_user_message)
+        note_new = _time_note or hr.note_content(normalized_user_message)
         if not note_new and hr.is_note_request(_lower_msg) and prev_users:
             note_new = hr.note_content(prev_users[-1])
-        if not hr.is_note_request(_lower_msg) and _place_note is not None:
+        if not hr.is_note_request(_lower_msg) and _place_note is not None and not _time_note:
             msg_addr = None if msg_addr and msg_addr != _raw_addr else msg_addr
         _sel_text = ""
+    elif _time_note:
+        # dặn giờ giao kèm địa chỉ / sđt / mảnh địa chỉ: ghi chú vào đơn, phần còn lại xử lý như thường
+        note_new = _time_note
+        note_asked = not msg_phone and not _raw_addr and not msg_addr
     if _h_now:
         _sel_text = re.sub(r"(?<![\w.])[mM][4-9]\d\b", " ", _sel_text)
     _sel_text = hr.fix_typos(_sel_text)
@@ -1299,6 +1306,32 @@ async def generate_response(
         det_images = [_B_IMG["B1"], _B_IMG["B2"]]
         det_follow = next_q() or hr.pick("colour", recent_bot)
         ma_vua_xem_new = ["B1", "B2"]
+
+    # 1d. Xin ảnh thực tế / feedback / review (chat thật 12/12: bot gửi lại cả album "hơn 50 mẫu", GPT bịa
+    # "em gửi anh ảnh thực tế đây ạ" mà không gửi). Áo bóng rổ: nói như kyle nhắn tay; mẫu khác / hỏi lần 2: báo chủ shop
+    if det_reply is None and not msg_phone and not msg_addr and not (_take_word and is_selection) \
+            and hr.is_real_photo_request(_lower_msg):
+        _cart_codes = {str(c).upper() for c in cart["ao"] + cart["quan"]}
+        _ask_codes = {str(c).upper() for c in codes_now}
+        _about_b = bool(_ask_codes) and _ask_codes <= {"B1", "B2"} or (
+            not _ask_codes and (bool(_cart_codes) and _cart_codes <= {"B1", "B2"} or (
+                not _cart_codes and (_bong_ro_ctx or bong_ro_focus))))
+        _said_real = any(re.search(r"chưa có feedback|ảnh khách mặc thật|ảnh thật mẫu", t.lower()) for t in recent_bot)
+        if _about_b and not _said_real:
+            _nq = next_q()
+            det_reply = hr.real_photo_reply(goi, order_done=placed_before) + (f"\n{_nq}" if _nq else "")
+        else:
+            det_reply = hr.REAL_PHOTO_AGAIN_REPLY if _said_real else hr.REAL_PHOTO_OWNER_REPLY
+            need_owner = True
+
+    # 1e. "Đây b", "Ảnh b gửi đó" ngay sau khi khách gửi ảnh (chat thật 12/12, khách gửi lại ảnh áo B2 của shop,
+    # GPT nói "bên em không có mẫu này"): bot không thấy ảnh, không đoán, báo chủ shop
+    _recent_img = any(u.startswith("[Khách gửi ảnh") for u in prev_users[-2:])
+    _recent_img_any = _recent_img or "[Khách gửi ảnh" in "\n".join(prev_users[-3:])
+    if det_reply is None and not msg_phone and not msg_addr and not codes_now and hr.is_photo_deictic(_lower_msg) and (
+            _recent_img or re.search(r"(?<!\w)(?:gửi|gởi|gui|đăng|dang)(?!\w)", _lower_msg)):
+        det_reply = hr.PHOTO_DEICTIC_WAIT_REPLY if "báo chủ shop xem mẫu này" in last_bot_low else hr.PHOTO_DEICTIC_OWNER_REPLY
+        need_owner = True
 
     # 2. Khách chọn mẫu: báo đúng giỏ + giá do code đếm
     if det_reply is None and is_selection:
@@ -1912,6 +1945,18 @@ async def generate_response(
         if suggested_images and not is_view_request(_lower_msg) and not promises_images(reply_text):
             if has_sent_product_photos or is_selection:
                 suggested_images = []
+        # AI hứa gửi ảnh thực tế / feedback mà không có ảnh nào (chat thật 12/12 "em gửi anh ảnh thực tế của áo B2
+        # màu trắng đây ạ"), hoặc đoán về ảnh khách gửi mà AI không thấy ("bên em không có mẫu này"): không bịa, báo chủ shop
+        _low_reply = reply_text.lower()
+        if not suggested_images and not order_ok and (
+                (promises_images(reply_text) or re.search(r"(?:ảnh|hình)[^.!?\n]{0,30}(?:đây|nè)", _low_reply))
+                and re.search(r"thực tế|thật|feedback|khách mặc|review", _low_reply)):
+            reply_text = hr.OWNER_REPLY
+            follow_up_text = ""
+        elif _recent_img_any and not order_ok and re.search(
+                r"(?:không|ko|chưa)\s+có\s+(?:mẫu|áo|hình|ảnh)\s+(?:này|đó|như)|mẫu (?:này|đó) (?:không|ko) (?:có|phải)", _low_reply):
+            reply_text = hr.PHOTO_DEICTIC_OWNER_REPLY
+            follow_up_text = ""
         if promises_images(reply_text) and not suggested_images and not follow_up_text:
             promise = re.search(r'(?i)[^.!?\n]*em gửi (?:lại )?(?:anh|chị|bạn)[^.!?\n]*[.!?]?', reply_text)
             if promise and promise.group(0).rstrip().endswith("?"):

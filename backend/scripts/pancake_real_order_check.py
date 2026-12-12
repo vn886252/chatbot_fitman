@@ -8,6 +8,9 @@ So đơn bot dựng từ dữ liệu khách THẬT với đơn kyle đã lên ta
            cùng SĐT trong 2 ngày (chưa hủy). Mỗi SĐT tạo 1 lần (file pancake_created_<sđt>.done).
     python scripts/pancake_real_order_check.py --cancel-test 7926
         -> hủy 1 đơn TEST (chỉ khi tên bắt đầu "TEST CHATBOT" và đang ở trạng thái Mới)
+    python scripts/pancake_real_order_check.py --add-note 7934 "1m80 82kg. Sang tuần giao giờ hành chính."
+        -> thêm chữ vào ghi chú 1 đơn bot tạo (ghi chú có "Chatbot ORD-"), chỉ khi đơn còn Mới / Đã xác nhận;
+           giữ nguyên ghi chú cũ, đọc lại sau khi sửa
 File đơn (json): {"ten_khach_hang": "...", "so_dien_thoai": "...", "dia_chi": "...", "danh_sach_mon": ["1 áo B2 size XL"]}
 Không tạo đơn, không đụng orders.json, không gửi Telegram/Facebook, không in khoá.
 """
@@ -203,13 +206,40 @@ async def cancel_test(oid):
     print(f"Đơn #{oid}: status {after.get('status')} {after.get('status_name')}")
 
 
+async def add_note(oid, extra):
+    o = await get_order(oid)
+    note = str(o.get("note") or "")
+    if "Chatbot ORD-" not in note:
+        sys.exit(f"Đơn #{oid} không phải đơn bot tạo (ghi chú không có 'Chatbot ORD-'), không sửa.")
+    if o.get("status") not in (0, 1):
+        sys.exit(f"Đơn #{oid} đang ở trạng thái {o.get('status')} {o.get('status_name')}, không sửa ghi chú.")
+    extra = (extra or "").strip()
+    if not extra or extra in note:
+        print(f"Đơn #{oid}: ghi chú đã có, không sửa: {note}")
+        return
+    path = f"/shops/{SHOP}/orders/{oid}"
+    _allowed_put.add(("PUT", path))
+    try:
+        await pos._request("PUT", path, body={"note": f"{extra} {note}".strip()})
+    except pos.PancakeError as e:
+        sys.exit(f"Pancake không cho sửa: {e.vi()} ({e})")
+    finally:
+        _allowed_put.discard(("PUT", path))
+    after = await get_order(oid)
+    print(f"Đơn #{oid}: status {after.get('status')} {after.get('status_name')}, ghi chú: {after.get('note')}")
+    print("thu hộ:", after.get("cod"), "| địa chỉ:", (after.get("shipping_address") or {}).get("full_address"))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--order")
     ap.add_argument("--cancel-test")
     ap.add_argument("--create", action="store_true")
+    ap.add_argument("--add-note", nargs=2, metavar=("ID", "TEXT"))
     a = ap.parse_args()
-    if a.cancel_test:
+    if a.add_note:
+        asyncio.run(add_note(*a.add_note))
+    elif a.cancel_test:
         asyncio.run(cancel_test(a.cancel_test))
     elif a.order:
         asyncio.run(check(a.order, create=a.create))

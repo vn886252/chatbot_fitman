@@ -471,9 +471,12 @@ def order_reply(cart: Dict[str, Any], tong_k: int, size_ao: Optional[str], size_
     sz_txt = f" ({', '.join(sz)})" if sz else ""
     gia = "180k (150k + 30k ship)" if n == 1 else f"{tong_k}k freeship"
     lam = "cập nhật đơn" if updated else "lên đơn"
+    note = re.sub(r"\s+", " ", str(info.get("ghi_chu") or "")).strip(" .;")
+    note_line = f"Ghi chú cho shipper: {upper_first(note)}.\n" if note and not note.startswith("[Chủ shop") else ""
     return (f"Dạ em {lam} rồi nha {goi}:\n"
             f"{upper_first(mo_ta_gio(cart))}{sz_txt}\n"
             f"Tổng {gia}, giao {info.get('dia_chi')}, sđt {info.get('sdt')}.\n"
+            f"{note_line}"
             f"Hàng tới trong 1-4 ngày, {goi} để ý điện thoại giúp em nha, em cảm ơn {goi} ạ ❤️")
 
 
@@ -925,13 +928,61 @@ def bot_question_reply() -> str:
 HANDOFF_REPLY = "Dạ anh đợi em chút xíu nha, em gọi nhân viên vào nhắn với anh liền ạ."
 
 
-def image_received_reply(known_size: Optional[str], has_measurements: bool) -> str:
+def image_received_reply(known_size: Optional[str], has_measurements: bool, order_done: bool = False) -> str:
     first = "Dạ em nhận được ảnh rồi nha anh, em kiểm tra mẫu này rồi báo anh liền ạ."
+    if order_done:
+        # đơn đã chốt: không hỏi thêm (kyle 04/12); ảnh đã gửi qua Telegram cho chủ shop xem
+        return "Dạ em nhận được ảnh rồi nha anh, em báo chủ shop xem mẫu này rồi trả lời anh liền ạ."
     if known_size:
         return f"{first}\nAnh vẫn lấy size {known_size} đúng không ạ?"
     if has_measurements:
         return first
     return f"{first}\nAnh cao nặng bao nhiêu để em chọn size luôn ạ?"
+
+
+# Khách xin ảnh thực tế / feedback / review (chat thật 12/12: bot gửi lại cả album mẫu "bên em có hơn 50 mẫu",
+# GPT nói "em gửi anh ảnh thực tế đây ạ" mà không gửi ảnh nào). Kyle trả lời tay khách đó (áo B2):
+# "mẫu này e mới lên hàng á chưa có feedback", "cho mình kiểm tra hàng trc khi nhận á a yên tâm nha",
+# "K giống hình chất lượng kém a cứ hoàn mà k tốn 1 đồng tiền ship"
+_REAL_PHOTO_RE = re.compile(
+    r"(?<!\w)(?:(?:ảnh|hình|hinh|pic|clip|video)\s+(?:chụp\s+)?(?:thực tế|thuc te|thực|thật|that|khách|khach|mặc thật|"
+    r"người mặc|nguoi mac|feedback|feed back|review|thật sự)|"
+    r"feedback|feed back|feedbak|feeback|phít bách|review|riviu|reviu|rì viu|đánh giá|danh gia|nhận xét|"
+    r"(?:có\s+)?(?:ai|khách|khach)\s+(?:đã\s+)?(?:mua|mặc|mac|dùng)\s*(?:thật|that|rồi|roi)?\s*"
+    r"(?:chưa|sao|thế nào|ntn|như nào|ra sao|có đẹp|có ok|khen|nói gì|thấy sao)|"
+    r"mặc (?:thật|thực tế)|(?:xin|gửi|gui|cho xem|có|co|xem)\s+(?:ít\s+|vài\s+)?(?:ảnh\s+|hình\s+)?thực tế)(?!\w)")
+
+
+def is_real_photo_request(text_lower: str) -> bool:
+    return bool(_REAL_PHOTO_RE.search(text_lower or ""))
+
+
+def real_photo_reply(goi: str = "anh", order_done: bool = False) -> str:
+    """Áo bóng rổ B1 / B2 (mẫu mới): nói như kyle nhắn tay 12/12, không hứa gửi ảnh."""
+    return (f"Dạ áo bóng rổ em mới lên hàng nên chưa có feedback khách mặc {goi} ạ. {upper_first(goi)} được kiểm tra hàng "
+            f"trước khi nhận, không giống hình, chất lượng kém {goi} cứ hoàn, không tốn 1 đồng tiền ship nha"
+            + (f", em cảm ơn {goi} ạ ❤️" if order_done else "."))
+
+
+REAL_PHOTO_OWNER_REPLY = "Dạ ảnh khách mặc thật em hỏi lại chủ shop rồi gửi anh ngay nha."
+REAL_PHOTO_AGAIN_REPLY = "Dạ em báo chủ shop gửi anh ảnh thật mẫu này liền nha, anh đợi em xíu ạ."
+
+# Khách gửi ảnh kèm "Đây b", "nè", "ảnh b gửi đó" (chat thật 12/12): nói về chính ảnh đó, bot không thấy ảnh
+# nên không được đoán "bên em không có mẫu này"
+_PHOTO_DEICTIC_RE = re.compile(
+    r"^\s*(?:dạ\s+|à\s+|thì\s+)?(?:đây|nè|này|đó|day|ne|nay|kìa)(?:\s+(?:nè|nha|ạ|a|b|bạn|ban|shop|s|e|em|anh|chị|c|nhé|nhe|"
+    r"á|ak|ah|à|luôn|nhá|đó|này))*\s*[.!?]*\s*$"
+    r"|(?:ảnh|hình|hinh|mẫu|áo|cái)\s+(?:mà\s+)?(?:b|bạn|ban|shop|s|e|em)\s+(?:gửi|gởi|gui|đăng|dang)"
+    r"|(?:ảnh|hình|mẫu|áo)\s+(?:trong|như)\s+(?:ảnh|hình)\s+(?:này|đó|nè)")
+
+
+def is_photo_deictic(text_lower: str) -> bool:
+    t = (text_lower or "").strip()
+    return bool(t) and all(_PHOTO_DEICTIC_RE.search(x) for x in t.split("\n") if x.strip())
+
+
+PHOTO_DEICTIC_OWNER_REPLY = "Dạ em thấy rồi nha anh, em báo chủ shop xem mẫu này rồi trả lời anh liền ạ."
+PHOTO_DEICTIC_WAIT_REPLY = "Dạ em báo chủ shop rồi nha anh, anh đợi em xíu, có câu trả lời em nhắn anh liền ạ."
 
 
 def picture_ref_reply(ad_codes: List[str], known_size: Optional[str], recent_bot: List[str], text_lower: str = "") -> str:
@@ -1519,8 +1570,8 @@ def addr_missing_question(addr: str) -> str:
         thieu.append("số nhà, đường")
     if not p["phuong"] and not p["quan"]:
         thieu.append("phường/xã")
-    if not p["quan"] and not p["tinh"]:
-        thieu.append("quận/huyện")
+    # Địa chỉ kiểu mới chỉ còn phường/xã + tỉnh/thành: không hỏi quận/huyện (chat thật 12/12 "phường đức nhuận"
+    # bị hỏi thêm "quận/huyện, tỉnh/thành phố")
     if not p["tinh"]:
         thieu.append("tỉnh/thành phố")
     return f"Anh gửi em thêm {', '.join(thieu) or 'địa chỉ cụ thể'} để shipper giao đúng nha?"
@@ -1544,6 +1595,68 @@ def note_content(text: str) -> str:
     out = _NOTE_FILLER_RE.sub(" ", text or "")
     out = re.sub(r"\s+", " ", out).strip(" ,.;:-!")
     return out if len(re.findall(r"[^\W\d_]{2,}", out)) >= 2 else ""
+
+
+# Khách dặn giờ / ngày giao ("Sang tuần giao h hành chính giùm mình nha b" gửi kèm "Tp hcm", chat thật 12/12): đó là
+# ghi chú cho shipper, không phải 1 phần địa chỉ (trước đây bot ghép "h hành chính giùm mình nha b" vào địa chỉ đơn)
+_DELIVERY_STRONG_RE = re.compile(
+    r"(?<!\w)(?:giờ hành chính|gio hanh chinh|h hành chính|h hanh chinh|giao hành chính|sang tuần|sang tuan|tuần sau|tuan sau|"
+    r"tuần tới|tuan toi|cuối tuần|cuoi tuan|đầu tuần|dau tuan|giờ nghỉ trưa|ngoài giờ (?:làm|hành chính)|gọi trước|goi truoc|"
+    r"(?:sau|trước|truoc|từ|tu|tầm|tam)\s+\d{1,2}\s*(?:h|g|giờ|gio)(?:\s*\d{0,2})?(?:\s*(?:sáng|chiều|tối|trưa))?|"
+    r"buổi (?:sáng|chiều|tối|trưa)|chủ nhật|thứ\s*(?:[2-7]|hai|ba|tư|năm|sáu|bảy))(?!\w)")
+_DELIVERY_WEAK_RE = re.compile(
+    r"(?<!\w)(?:giao|ship|nhận hàng|nhận)\s+(?:hàng\s+)?(?:vào\s+|lúc\s+)?(?:sáng|chiều|tối|trưa|ngày mai|mai)(?!\w)")
+_DELIVERY_VERB_RE = re.compile(r"(?<!\w)(?:giao|ship|nhận|gọi|goi|đi giao)(?!\w)")
+_NOTE_TAIL_RE = re.compile(
+    r"(?i)(?:\s+(?:giùm|giúp|dùm|hộ|gium|giup|dum)(?:\s+(?:mình|minh|m|em|e|anh|a|chị|c|tôi|t|tui))?)?"
+    r"(?:\s+(?:nha|nhé|nhe|nhá|ạ|với|nghen|nhen|nhaa))?(?:\s+(?:b|bạn|ban|shop|s|em|e|ạ|a|anh|chị))?\s*[.!]*\s*$")
+
+
+def _is_delivery_clause(cl: str) -> bool:
+    c = (cl or "").lower()
+    if "?" in c or re.search(r"(?<!\w)(?:được không|đc không|dc ko|được ko|đc ko|có được|không ạ|ko ạ)(?!\w)", c):
+        return False   # câu hỏi "giao giờ hành chính được không" để phần chính sách trả lời
+    if re.search(r"(?<!\w)(?:giờ hành chính|gio hanh chinh|h hành chính|h hanh chinh|gọi trước|goi truoc)(?!\w)", c):
+        return True
+    return bool(_DELIVERY_WEAK_RE.search(c) or (_DELIVERY_STRONG_RE.search(c) and _DELIVERY_VERB_RE.search(c)))
+
+
+def clean_note(note: str) -> str:
+    out = re.sub(r"\s+", " ", _NOTE_FILLER_RE.sub(" ", note or "")).strip(" ,.;:-!")
+    for _ in range(2):
+        out = _NOTE_TAIL_RE.sub("", out).strip(" ,.;:-!")
+    return re.sub(r"(?i)(?<!\w)h (hành chính|hanh chinh)", r"giờ \1", out)
+
+
+def split_delivery_note(text: str) -> Tuple[str, str]:
+    """Tách câu dặn giờ / ngày giao khỏi tin: ("12 lê lợi, tp hcm", "Sang tuần giao giờ hành chính").
+    Câu không có dặn giờ giao thì trả nguyên văn, ghi chú rỗng."""
+    raw = text or ""
+    if not (_DELIVERY_STRONG_RE.search(raw.lower()) or _DELIVERY_WEAK_RE.search(raw.lower())):
+        return raw, ""
+    lines_out, notes = [], []
+    for line in raw.split("\n"):
+        kept = []
+        for cl in re.split(r"\s*[,;!]\s*|\.\s+", line):
+            if not cl.strip():
+                continue
+            if not _is_delivery_clause(cl):
+                kept.append(cl)
+                continue
+            # "12 lê lợi giao giờ hành chính": giữ phần địa chỉ đứng trước chữ "giao"
+            low = cl.lower()
+            v = [m for m in _DELIVERY_VERB_RE.finditer(low)]
+            head = cl[:v[0].start()].strip() if v else ""
+            if head and re.search(r"\d", head) and len(re.findall(r"[^\W\d_]{2,}", head)) >= 2 \
+                    and not _DELIVERY_STRONG_RE.search(head.lower()):
+                kept.append(head)
+                cl = cl[v[0].start():]
+            n = clean_note(cl)
+            if n:
+                notes.append(n)
+        lines_out.append(", ".join(kept))
+    rest = "\n".join(x for x in lines_out if x.strip())
+    return rest, "; ".join(dict.fromkeys(notes))
 
 
 def note_reply(note: str, order_done: bool, goi: str = "anh") -> str:

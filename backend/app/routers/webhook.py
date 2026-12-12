@@ -181,6 +181,30 @@ def _note_ad_reply(customer_id: str) -> None:
         logger.warning(f"[Ad Referral] Could not note ad reply for {customer_id}: {e}")
 
 
+# Tin tự động báo trạng thái đơn (Pancake / hãng vận chuyển) gửi qua Page: không phải người thật chat
+_ORDER_NOTICE_RE = re.compile(
+    r"đơn hàng\s+[A-Z]{2,5}\d{6,}|đã được (?:giao thành công|chuyển tới bưu cục|chuẩn bị giao)|"
+    r"cảm ơn bạn đã mua sắm cùng chúng tôi|vui lòng lưu ý điện thoại", re.I)
+
+
+def _all_templates(attachments: Any) -> bool:
+    atts = [a for a in (attachments or []) if isinstance(a, dict)]
+    return bool(atts) and all(str(a.get("type") or "") in ("template", "fallback") for a in atts)
+
+
+def _template_text(attachments: Any) -> str:
+    bits = []
+    for a in attachments or []:
+        if not isinstance(a, dict) or a.get("type") not in ("template", "fallback"):
+            continue
+        p = a.get("payload") or {}
+        bits.append(str(p.get("text") or a.get("title") or ""))
+        for e in p.get("elements") or []:
+            if isinstance(e, dict):
+                bits += [str(e.get("title") or ""), str(e.get("subtitle") or "")]
+    return " ".join(b for b in bits if b).strip()
+
+
 def _attachment_note(app_id: Any) -> str:
     return f"[Page vừa gửi ảnh/tệp, không phải bot gửi. Ứng dụng gửi: {app_id or 'không rõ'}]"
 
@@ -556,6 +580,10 @@ async def process_webhook_data(data: dict) -> None:
                     customer_id = event.get("recipient", {}).get("id")
                     human_text = message.get("text") or ""
                     only_attachment = bool(message.get("attachments")) and not human_text.strip()
+                    # Thẻ có nút (template) chỉ phần mềm gửi được, người nhắn tay không gửi được: vd Pancake tự báo
+                    # "Đơn hàng PKE... đã được chuyển tới bưu cục" + nút "Xem đơn hàng" (ảnh chat trong static/feedback)
+                    template_text = _template_text(message.get("attachments"))
+                    only_template = only_attachment and _all_templates(message.get("attachments"))
 
                     # Phân biệt tin nhắn do Bot gửi vs Người thật (Chủ shop/Admin) gửi:
                     # 1. Message ID (mid) nằm trong danh sách bot vừa gửi qua Graph API (-> nhớ luôn app_id của bot)
@@ -585,7 +613,8 @@ async def process_webhook_data(data: dict) -> None:
 
                     # Bỏ qua các tin nhắn tự động từ hệ thống Facebook (Meta Automations, Ads Templates, Call Suggestion)
                     # TUYỆT ĐỐI KHÔNG coi đây là Người thật nhắn để tránh dừng bot oan!
-                    is_meta_automated = any(k in human_text.lower() for k in [
+                    is_meta_automated = only_template or _ORDER_NOTICE_RE.search(human_text or "") is not None or any(
+                        k in human_text.lower() for k in [
                         "hãy gọi ngay để được phục vụ nhanh hơn",
                         "hay goi ngay de duoc phuc vu nhanh hon",
                         "gọi cho fitman",
@@ -612,6 +641,10 @@ async def process_webhook_data(data: dict) -> None:
                         "có làm gì a giận",
                         "có làm gì anh giận",
                     ])
+                    if is_meta_automated and only_template:
+                        logger.info(f"[Handover] Ignored automated template echo to {customer_id} (app_id={app_id}): "
+                                    f"'{template_text[:80]}'. Bot will NOT pause.")
+                        continue
                     first_at = _first_contact_at.get(customer_id) if customer_id else None
                     if not is_meta_automated and first_at is not None and time.time() - first_at < GREETING_ECHO_WINDOW:
                         # Tới ngay sau tin đầu tiên của khách mới: lời chào tự động của mẫu quảng cáo, không phải người thật
@@ -791,12 +824,20 @@ async def process_webhook_data(data: dict) -> None:
                                 )
 
                                 # Câu hỏi về chính ảnh vừa gửi ("áo này còn size L không"): chủ shop xem ảnh rồi trả lời
-                                _about_photo = bool(user_text and _PHOTO_REF_RE.search(user_text.lower()))
+                                # "Đây b", "nè", "ảnh b gửi đó" kèm ảnh (chat thật 12/12) cũng là nói về chính ảnh đó
+                                _about_photo = bool(user_text and (_PHOTO_REF_RE.search(user_text.lower())
+                                                                   or hr.is_photo_deictic(user_text.lower())))
                                 if not user_text or _about_photo:
                                     # Phản hồi nhẹ nhàng giữ chân khách trên Facebook Messenger
                                     prof = _customer_profile(sender_id)
+                                    try:
+                                        from app.services.llm_service import cart_info as _cart_info
+                                        _order_done = bool(_cart_info(prof)["da_len_don"])
+                                    except Exception:
+                                        _order_done = False
                                     image_reply = hr.apply_xung_ho(
-                                        hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao"))),
+                                        hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao")),
+                                                                order_done=_order_done),
                                         prof.get("xung_ho"))
 
                                     _no_size = not (prof.get("size_ao") or prof.get("can_nang"))
