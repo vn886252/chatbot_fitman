@@ -210,20 +210,48 @@ class ChatRequest(BaseModel):
     message: str
     messages: Optional[List[Dict[str, Any]]] = []
 
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
+
+_PIXEL_PLACEHOLDER = "<!-- META_PIXEL -->"
+_NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
+
+
+def meta_pixel_snippet() -> str:
+    """Mã Meta Pixel chuẩn (PageView). Rỗng nếu chưa cài META_PIXEL_ID hoặc ID không hợp lệ."""
+    pixel_id = (settings.META_PIXEL_ID or "").strip()
+    if not pixel_id.isdigit():
+        return ""
+    return (
+        "<script>\n"
+        "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?"
+        "n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;"
+        "n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;"
+        "t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,"
+        "document,'script','https://connect.facebook.net/en_US/fbevents.js');\n"
+        f"fbq('init', '{pixel_id}');\n"
+        "fbq('track', 'PageView');\n"
+        "</script>\n"
+        f'<noscript><img height="1" width="1" style="display:none" alt="" '
+        f'src="https://www.facebook.com/tr?id={pixel_id}&ev=PageView&noscript=1"/></noscript>'
+    )
+
+
+def _html_page(filename: str):
+    """Trả trang HTML trong static/, chèn Meta Pixel vào chỗ <!-- META_PIXEL -->."""
+    page_path = os.path.join(static_dir, filename)
+    if not os.path.exists(page_path):
+        return None
+    with open(page_path, "r", encoding="utf-8") as f:
+        html = f.read()
+    html = html.replace(_PIXEL_PLACEHOLDER, meta_pixel_snippet(), 1)
+    return HTMLResponse(html, headers=_NO_CACHE)
+
 
 @app.get("/")
 async def root():
-    index_path = os.path.join(static_dir, "index.html")
-    if os.path.exists(index_path):
-        return FileResponse(
-            index_path,
-            headers={
-                "Cache-Control": "no-cache, no-store, must-revalidate",
-                "Pragma": "no-cache",
-                "Expires": "0",
-            },
-        )
+    page = _html_page("index.html")
+    if page is not None:
+        return page
     return {
         "brand": "FITMAN",
         "description": "Chatbot thời trang thể thao phong cách Gym CBUM",
@@ -237,9 +265,9 @@ async def root():
 @app.get("/thank-you")
 @app.get("/thank-you.html")
 async def thank_you():
-    page_path = os.path.join(static_dir, "thank-you.html")
-    if os.path.exists(page_path):
-        return FileResponse(page_path)
+    page = _html_page("thank-you.html")
+    if page is not None:
+        return page
     return {"status": "ok", "message": "Fitman Thank You Page"}
 
 @app.get("/api/info")

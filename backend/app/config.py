@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     NUDGE_AFTER_MINUTES: float = Field(default=90.0)
     # Lên đơn Pancake POS (kyle 10/12). Thiếu key/shop thì tắt. Mode: button (chủ shop bấm nút trên Telegram mới tạo),
     # auto (đơn khớp đủ món thì tự tạo), off. PANCAKE_CODE_MAP="B1=ABR:1,B2=ABR:2" nếu mã bot khác mã POS.
+    # Meta Pixel cho website (chỉ số, lấy ở Events Manager). Để trống thì web không gắn Pixel.
+    META_PIXEL_ID: str = Field(default="")
     PANCAKE_API_KEY: str = Field(default="")
     PANCAKE_SHOP_ID: str = Field(default="")
     PANCAKE_POS_MODE: str = Field(default="button")

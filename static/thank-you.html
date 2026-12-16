@@ -207,6 +207,7 @@
       }
     }
   </style>
+  <!-- META_PIXEL -->
 </head>
 <body class="tracking-page">
 
@@ -214,7 +215,7 @@
   <header style="max-width: 760px; margin: 0 auto 24px; display: flex; justify-content: space-between; align-items: center;">
     <a href="/" style="display: flex; align-items: center; gap: 8px; text-decoration: none;">
       <img src="/static/brand/logo_icon.png" alt="Fitman Logo" style="height: 38px;" />
-      <span style="font-family: var(--font-heading); font-size: 1.3rem; font-weight: 900; color: var(--dark); letter-spacing: 0.5px;">FITMAN<span style="color: var(--primary);">.VN</span></span>
+      <span style="font-family: var(--font-heading); font-size: 1.3rem; font-weight: 900; color: var(--dark); letter-spacing: 0.5px;">FITMAN</span>
     </a>
     <a href="tel:0794763225" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 700; color: var(--primary); text-decoration: none; background: #FFF; padding: 6px 14px; border-radius: 30px; border: 1px solid #E4E4E7;">
       📞 Hotline: 0794 763 225
@@ -544,6 +545,24 @@
           if (errorElem) errorElem.style.display = 'block';
           return;
         }
+
+        // Meta Pixel Purchase: chỉ trình duyệt vừa đặt đơn (có SĐT khớp) và chỉ 1 lần mỗi đơn,
+        // giá trị là tổng tiền server tính. eventID = mã đơn để sau này khử trùng với Conversions API.
+        try {
+          const o = data.order;
+          const sentKey = 'fm_pixel_purchase_' + o.id;
+          if (data.verified && typeof window.fbq === 'function' && !localStorage.getItem(sentKey)) {
+            const ids = (o.items_detail || []).map(i => i.id).filter(Boolean);
+            window.fbq('track', 'Purchase', {
+              value: Number(o.tong_tien) || 0,
+              currency: 'VND',
+              content_ids: [...new Set(ids)],
+              content_type: 'product',
+              num_items: Number(o.so_luong) || ids.length
+            }, { eventID: o.id });
+            localStorage.setItem(sentKey, '1');
+          }
+        } catch (e) {}
 
         const o = data.order;
 

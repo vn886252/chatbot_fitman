@@ -11,6 +11,24 @@
 const AD_SOURCE_KEY = 'fitman_ad_source';
 const AD_SOURCE_DAYS = 30;
 
+/* Meta Pixel: gửi sự kiện nếu server đã gắn Pixel (META_PIXEL_ID), không thì bỏ qua. */
+function fmTrack(eventName, params) {
+  try {
+    if (typeof window.fbq === 'function') window.fbq('track', eventName, params || {});
+  } catch (e) {}
+}
+
+function pixelCartParams() {
+  const { totalQty, grandTotal } = calculateOrderTotals();
+  return {
+    content_ids: [...new Set(cartItems.map(i => i.id))],
+    content_type: 'product',
+    num_items: totalQty,
+    value: grandTotal,
+    currency: 'VND'
+  };
+}
+
 function captureAdSource() {
   try {
     const q = new URLSearchParams(window.location.search);
@@ -171,7 +189,7 @@ function initCatalog() {
 
     grid.innerHTML = visibleProducts.map(p => `
       <article class="product-card" data-id="${p.id}" data-category="${p.category}">
-        <div class="product-media" onclick="openLightbox('${p.image}', '${p.name.replace(/'/g, "\'")}')">
+        <div class="product-media" onclick="openLightbox('${p.image}', '${p.name.replace(/'/g, "\'")}', '${p.id}')">
           <img src="${p.image}" alt="${p.name} - Fitman Sportswear" loading="lazy" width="300" height="330" />
           <div class="product-badges">
             <span class="badge badge-${p.badgeColor || 'orange'}">${p.badge}</span>
@@ -195,7 +213,7 @@ function initCatalog() {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path><line x1="3" y1="6" x2="21" y2="6"></line><path d="M16 10a4 4 0 0 1-8 0"></path></svg>
               <span>Chọn Mua</span>
             </button>
-            <button class="btn-zoom" title="Xem ảnh to" onclick="openLightbox('${p.image}', '${p.name.replace(/'/g, "\'")}')">
+            <button class="btn-zoom" title="Xem ảnh to" onclick="openLightbox('${p.image}', '${p.name.replace(/'/g, "\'")}', '${p.id}')">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
             </button>
           </div>
@@ -449,7 +467,17 @@ function initLightbox() {
   });
 }
 
-function openLightbox(src, alt) {
+function openLightbox(src, alt, productId) {
+  if (productId) {
+    const prod = PRODUCTS.find(p => p.id === productId);
+    fmTrack('ViewContent', {
+      content_ids: [productId],
+      content_name: prod ? prod.name : (alt || ''),
+      content_type: 'product',
+      value: prod ? prod.price : 150000,
+      currency: 'VND'
+    });
+  }
   const modal = document.getElementById('lightboxModal');
   const img = document.getElementById('lightboxImg');
   if (modal && img) {
@@ -508,6 +536,14 @@ function addToCart(productId) {
   } else {
     cartItems.push({ ...prod, qty: 1, size: chosenSize });
   }
+
+  fmTrack('AddToCart', {
+    content_ids: [prod.id],
+    content_name: prod.name,
+    content_type: 'product',
+    value: prod.price || 150000,
+    currency: 'VND'
+  });
 
   updateCartBadge();
   openCart();
@@ -772,6 +808,7 @@ function openQuickOrderModal() {
     alert("Giỏ hàng của bạn đang trống! Vui lòng chọn ít nhất 1 sản phẩm để đặt hàng.");
     return;
   }
+  fmTrack('InitiateCheckout', pixelCartParams());
   closeCart();
 
   const { totalQty, subtotal, shippingFee, grandTotal } = calculateOrderTotals();
