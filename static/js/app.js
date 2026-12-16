@@ -1334,10 +1334,11 @@ async function initFeedbackStream() {
     const items = await res.json();
     if (!items || !items.length) return;
 
-    // Split 80 items into 3 tracks
-    const slice1 = items.slice(0, 27);
-    const slice2 = items.slice(27, 54);
-    const slice3 = items.slice(54, 80);
+    // Chia đều ảnh thành 3 dải (thứ tự trong feedbacks.json đã xáo để ảnh giống nhau không đứng gần)
+    const per = Math.ceil(items.length / 3);
+    const slice1 = items.slice(0, per);
+    const slice2 = items.slice(per, per * 2);
+    const slice3 = items.slice(per * 2);
 
     function renderTrack(trackElem, list) {
       // Duplicate list for smooth seamless infinite loop
