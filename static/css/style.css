@@ -2743,3 +2743,15 @@ button {
   }
 }
 
+
+/* Sửa 16/12: cột hero không được rộng hơn màn hình điện thoại (chữ bị cắt bên phải) */
+.hero-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+.hero-content, .hero-visual { min-width: 0; }
+.hero-title { overflow-wrap: break-word; }
+@media (max-width: 992px) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .hero-title { font-size: 1.85rem; }
+  .quick-order-name-phone { grid-template-columns: 1fr !important; }
+}

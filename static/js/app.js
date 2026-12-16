@@ -328,6 +328,7 @@ function selectBellyOption(hasBelly) {
 }
 
 function applyRecommendedSizeToShop() {
+  if (!['S', 'M', 'L', 'XL'].includes(currentRecommendedSize)) return;
   const btn = document.getElementById('applySizeBtn');
   if (btn) {
     const originalText = btn.innerHTML;
@@ -366,58 +367,45 @@ function initSizeFinder() {
     if (heightVal) heightVal.textContent = `${h} cm`;
     if (weightVal) weightVal.textContent = `${w} kg`;
 
-    let baseSize = 'M';
-    let baseAdvice = '';
 
-    // Phân loại size chuẩn theo cân nặng & chiều cao (chuẩn form CBUM Oversize: S, M, L, XL)
-    if (w < 62) {
-      baseSize = 'S';
-      baseAdvice = `Với cân nặng ${w}kg, Size S là kích thước chuẩn tôn vai xô mà vẫn rộng rãi thoải mái.`;
-    } else if (w <= 72) {
-      baseSize = 'M';
-      baseAdvice = `Với chiều cao ${h}cm và ${w}kg, Size M là form chuẩn đẹp nhất tôn cơ bắp ngực và lưng.`;
-    } else if (w <= 83) {
-      baseSize = 'L';
-      baseAdvice = `Thể hình vạm vỡ (${w}kg), Size L chuẩn form CBUM phủ mông, tay áo che bắp tay cực đẹp.`;
-    } else {
-      baseSize = 'XL';
-      baseAdvice = `Cân nặng ${w}kg mặc Size XL cực kỳ phong cách, form Oversize rộng rãi đúng chuẩn streetwear thể thao.`;
-    }
+    // Cùng mốc với chatbot (business_rules.tinh_size): S < 60kg, M 60-72kg, L 73-81kg, XL 82-105kg.
+    // Cao dưới 1m65 hoặc có bụng thì lên 1 size (tối đa XL). Trên 105kg shop chưa có size.
+    const sizeUpMap = { 'S': 'M', 'M': 'L', 'L': 'XL', 'XL': 'XL' };
+    let baseSize;
+    if (w < 60) baseSize = 'S';
+    else if (w <= 72) baseSize = 'M';
+    else if (w <= 81) baseSize = 'L';
+    else baseSize = 'XL';
 
     let recommendedSize = baseSize;
-    let adviceText = baseAdvice;
-
-    // Nếu chọn có bụng / bụng bia: TỰ ĐỘNG UP 1 SIZE (tối đa XL)
+    const reasons = [];
+    if (h < 165) {
+      recommendedSize = sizeUpMap[recommendedSize];
+      reasons.push('cao dưới 1m65');
+    }
     if (hasBellySelected) {
-      const sizeUpMap = {
-        'S': 'M',
-        'M': 'L',
-        'L': 'XL',
-        'XL': 'XL'
-      };
-      recommendedSize = sizeUpMap[baseSize] || 'XL';
+      recommendedSize = sizeUpMap[recommendedSize];
+      reasons.push('có bụng');
+    }
 
-      if (baseSize === 'XL') {
-        adviceText = `⚡ Dáng người có bụng (${w}kg): Fitman khuyên mặc Size XL - form Oversize CBUM rộng nhất với vạt áo suông rủ tự nhiên, hoàn toàn che khuyết điểm bụng!`;
-      } else {
-        adviceText = `⚡ Bạn chọn "Có bụng": Fitman đã tự động UP 1 SIZE (từ Size ${baseSize} lên Size ${recommendedSize}) giúp form áo suông rủ, thoải mái cử động và che bụng bia hoàn hảo!`;
-      }
-
-      if (sizeBellyNote) {
-        if (baseSize === 'XL') {
-          sizeBellyNote.textContent = 'Size XL form CBUM rộng nhất che bụng hoàn hảo';
-        } else {
-          sizeBellyNote.textContent = `✓ Đã tự động tăng 1 size che bụng (${baseSize} ➜ ${recommendedSize})`;
-        }
-        sizeBellyNote.style.color = '#FF7A1A';
-        sizeBellyNote.style.fontWeight = '700';
-      }
+    let adviceText;
+    let noteText = 'Form Oversize phủ mông nhẹ, che khuyết điểm bụng và lưng';
+    if (w > 105) {
+      recommendedSize = '—';
+      adviceText = `Size lớn nhất XL mặc vừa tới 105kg, nên với ${w}kg shop chưa có size vừa. Anh nhắn Messenger để shop tư vấn thêm nhé.`;
+      noteText = 'Shop chưa có size cho trên 105kg';
+    } else if (reasons.length && recommendedSize !== baseSize) {
+      adviceText = `Với ${h}cm và ${w}kg, size theo cân nặng là ${baseSize}; vì ${reasons.join(' và ')} nên lên Size ${recommendedSize} cho thoải mái.`;
+      noteText = `✓ Đã tăng size (${baseSize} ➜ ${recommendedSize})`;
     } else {
-      if (sizeBellyNote) {
-        sizeBellyNote.textContent = 'Form Oversize phủ mông nhẹ, che khuyết điểm bụng và lưng';
-        sizeBellyNote.style.color = 'var(--text-sub)';
-        sizeBellyNote.style.fontWeight = 'normal';
-      }
+      adviceText = `Với chiều cao ${h}cm và ${w}kg, Size ${recommendedSize} là form chuẩn đẹp nhất, tôn ngực và lưng.`;
+    }
+
+    if (sizeBellyNote) {
+      const highlighted = noteText.startsWith('✓') || w > 105;
+      sizeBellyNote.textContent = noteText;
+      sizeBellyNote.style.color = highlighted ? '#FF7A1A' : 'var(--text-sub)';
+      sizeBellyNote.style.fontWeight = highlighted ? '700' : 'normal';
     }
 
     currentRecommendedSize = recommendedSize;
@@ -513,7 +501,7 @@ function addToCart(productId) {
   const prod = PRODUCTS.find(p => p.id === productId);
   if (!prod) return;
 
-  const chosenSize = currentRecommendedSize || 'L';
+  const chosenSize = ['S', 'M', 'L', 'XL'].includes(currentRecommendedSize) ? currentRecommendedSize : 'XL';
   const existing = cartItems.find(item => item.id === productId && item.size === chosenSize);
   if (existing) {
     existing.qty += 1;
@@ -644,10 +632,10 @@ function renderCart() {
     <div class="cart-global-size-bar">
       <span class="cart-global-size-label">📐 Đổi size cả giỏ hàng:</span>
       <div class="cart-size-pills">
-        <button type="button" class="cart-size-pill ${allSameSize === 'S' ? 'active' : ''}" onclick="applySizeToAllItems('S')" title="Đổi tất cả sang Size S (<62kg)">S</button>
-        <button type="button" class="cart-size-pill ${allSameSize === 'M' ? 'active' : ''}" onclick="applySizeToAllItems('M')" title="Đổi tất cả sang Size M (62-72kg)">M</button>
-        <button type="button" class="cart-size-pill ${allSameSize === 'L' ? 'active' : ''}" onclick="applySizeToAllItems('L')" title="Đổi tất cả sang Size L (73-83kg)">L</button>
-        <button type="button" class="cart-size-pill ${allSameSize === 'XL' ? 'active' : ''}" onclick="applySizeToAllItems('XL')" title="Đổi tất cả sang Size XL (>83kg / Có bụng)">XL</button>
+        <button type="button" class="cart-size-pill ${allSameSize === 'S' ? 'active' : ''}" onclick="applySizeToAllItems('S')" title="Đổi tất cả sang Size S (<60kg)">S</button>
+        <button type="button" class="cart-size-pill ${allSameSize === 'M' ? 'active' : ''}" onclick="applySizeToAllItems('M')" title="Đổi tất cả sang Size M (60-72kg)">M</button>
+        <button type="button" class="cart-size-pill ${allSameSize === 'L' ? 'active' : ''}" onclick="applySizeToAllItems('L')" title="Đổi tất cả sang Size L (73-81kg)">L</button>
+        <button type="button" class="cart-size-pill ${allSameSize === 'XL' ? 'active' : ''}" onclick="applySizeToAllItems('XL')" title="Đổi tất cả sang Size XL (82-105kg)">XL</button>
       </div>
     </div>
 
@@ -666,10 +654,10 @@ function renderCart() {
             <div class="cart-item-size-wrap">
               <span class="cart-size-label">Size:</span>
               <div class="cart-size-pills">
-                <button type="button" class="cart-size-pill ${item.size === 'S' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'S')" title="Size S (<62kg)">S</button>
-                <button type="button" class="cart-size-pill ${item.size === 'M' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'M')" title="Size M (62-72kg)">M</button>
-                <button type="button" class="cart-size-pill ${item.size === 'L' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'L')" title="Size L (73-83kg)">L</button>
-                <button type="button" class="cart-size-pill ${item.size === 'XL' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'XL')" title="Size XL (>83kg / Có bụng)">XL</button>
+                <button type="button" class="cart-size-pill ${item.size === 'S' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'S')" title="Size S (<60kg)">S</button>
+                <button type="button" class="cart-size-pill ${item.size === 'M' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'M')" title="Size M (60-72kg)">M</button>
+                <button type="button" class="cart-size-pill ${item.size === 'L' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'L')" title="Size L (73-81kg)">L</button>
+                <button type="button" class="cart-size-pill ${item.size === 'XL' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'XL')" title="Size XL (82-105kg)">XL</button>
               </div>
             </div>
 
@@ -694,10 +682,10 @@ function renderCart() {
         <span>Gợi ý chọn Size chuẩn Form CBUM:</span>
       </div>
       <div class="cart-size-guide-grid">
-        <div class="size-hint-item"><strong>Size S:</strong> &lt; 62kg (1m55 - 1m68)</div>
-        <div class="size-hint-item"><strong>Size M:</strong> 62 - 72kg (1m68 - 1m75)</div>
-        <div class="size-hint-item"><strong>Size L:</strong> 73 - 83kg (1m73 - 1m82)</div>
-        <div class="size-hint-item"><strong>Size XL:</strong> &gt; 83kg (hoặc có bụng)</div>
+        <div class="size-hint-item"><strong>Size S:</strong> &lt; 60kg</div>
+        <div class="size-hint-item"><strong>Size M:</strong> 60 - 72kg</div>
+        <div class="size-hint-item"><strong>Size L:</strong> 73 - 81kg</div>
+        <div class="size-hint-item"><strong>Size XL:</strong> 82 - 105kg (cao dưới 1m65 hoặc có bụng thì lên 1 size)</div>
       </div>
       <div class="cart-belly-hint">
         💡 <em>Nếu anh em có bụng bia / bụng tròn, hãy chọn tăng lên 1 size (tối đa XL) để áo đứng form vai ngực và che bụng tốt nhất!</em>
@@ -737,16 +725,15 @@ function populateQuickOrderItems() {
             <div style="display: flex; align-items: center; gap: 4px;">
               <span style="font-size: 0.72rem; color: #71717A; font-weight: 700;">Size:</span>
               <div class="cart-size-pills">
-                <button type="button" class="cart-size-pill ${item.size === 'S' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'S')" title="Size S (<62kg)">S</button>
-                <button type="button" class="cart-size-pill ${item.size === 'M' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'M')" title="Size M (62-72kg)">M</button>
-                <button type="button" class="cart-size-pill ${item.size === 'L' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'L')" title="Size L (73-83kg)">L</button>
-                <button type="button" class="cart-size-pill ${item.size === 'XL' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'XL')" title="Size XL (>83kg / Có bụng)">XL</button>
+                <button type="button" class="cart-size-pill ${item.size === 'S' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'S')" title="Size S (<60kg)">S</button>
+                <button type="button" class="cart-size-pill ${item.size === 'M' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'M')" title="Size M (60-72kg)">M</button>
+                <button type="button" class="cart-size-pill ${item.size === 'L' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'L')" title="Size L (73-81kg)">L</button>
+                <button type="button" class="cart-size-pill ${item.size === 'XL' ? 'active' : ''}" onclick="updateCartItemSize(${idx}, 'XL')" title="Size XL (82-105kg)">XL</button>
               </div>
             </div>
             <span style="font-size: 0.75rem; color: #71717A; font-weight: 600;">SL: <strong>x${item.qty}</strong></span>
           </div>
         </div>
-        <strong style="font-size: 0.88rem; color: #18181B; flex-shrink: 0;">${formatMoney(150000 * item.qty)}</strong>
       </div>
     `).join('');
   }
@@ -915,6 +902,7 @@ async function submitQuickOrder(event) {
       closeQuickOrderModal();
 
       // Redirect immediately to Thank You & Tracking page
+      try { sessionStorage.setItem('fm_order_phone_' + data.order_id, customerPhone); } catch (e) {}
       window.location.href = `/thank-you.html?order_id=${encodeURIComponent(data.order_id)}`;
     } else {
       if (statusMsg) {

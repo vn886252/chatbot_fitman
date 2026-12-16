@@ -171,13 +171,13 @@ def test_quick_order_from_web_ad_is_attributed_per_campaign_and_ad(admin, tmp_pa
         r = client.post("/api/quick-order", json={
             "customer_name": "Trần Hoàng Phúc", "customer_phone": "0901234567",
             "shipping_address": "12 Lê Lợi, Quận 1, TP.HCM", "total_amount": 400000,
-            "items": [{"name": "Áo 46", "qty": 3}], "ad_source": web_src})
+            "items": [{"id": "B1", "name": "Áo 46", "qty": 3}], "ad_source": web_src})
         assert r.json()["success"] is True
         # Đơn không đến từ ads
         client.post("/api/quick-order", json={
             "customer_name": "Chị Lan", "customer_phone": "0912345678",
             "shipping_address": "34 Hai Bà Trưng, Quận 3", "total_amount": 180000,
-            "items": [{"name": "Áo 30", "qty": 1}], "ad_source": {"utm_source": ""}})
+            "items": [{"id": "R7", "name": "Áo 30", "qty": 1}], "ad_source": {"utm_source": ""}})
 
     saved = json.loads(orders_file.read_text(encoding="utf-8"))
     assert saved[0]["ad_source"]["channel"] == "website"

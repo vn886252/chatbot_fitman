@@ -34,7 +34,7 @@
   <meta name="twitter:image" content="https://chatbot-fitman.onrender.com/static/brand/logo_horizontal_light.png" />
 
   <!-- Stylesheet (Cache-busting version) -->
-  <link rel="stylesheet" href="/static/css/style.css?v=3.2" />
+  <link rel="stylesheet" href="/static/css/style.css?v=3.3" />
 
   <!-- ===================================================================
        SCHEMA.ORG JSON-LD (AEO & AI SEARCH OPTIMIZATION)
@@ -459,7 +459,7 @@
               <span>Cân nặng của bạn:</span>
               <strong id="weightVal" class="text-orange" style="font-size: 1.1rem;">68 kg</strong>
             </div>
-            <input type="range" min="50" max="110" value="68" class="range-slider" id="weightSlider" />
+            <input type="range" min="45" max="115" value="68" class="range-slider" id="weightSlider" />
             <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: #A1A1AA; margin-top: 4px;">
               <span>50 kg</span>
               <span>75 kg</span>
@@ -648,23 +648,19 @@
               <div class="size-swatches-grid">
                 <div class="size-btn" data-size="S" onclick="selectStudioSize('S', this)">
                   <span class="size-name">S</span>
-                  <span class="size-weight">&lt; 62kg</span>
+                  <span class="size-weight">&lt; 60kg</span>
                 </div>
                 <div class="size-btn active" data-size="M" onclick="selectStudioSize('M', this)">
                   <span class="size-name">M</span>
-                  <span class="size-weight">62 - 72kg</span>
+                  <span class="size-weight">60 - 72kg</span>
                 </div>
                 <div class="size-btn" data-size="L" onclick="selectStudioSize('L', this)">
                   <span class="size-name">L</span>
-                  <span class="size-weight">72 - 82kg</span>
+                  <span class="size-weight">73 - 81kg</span>
                 </div>
                 <div class="size-btn" data-size="XL" onclick="selectStudioSize('XL', this)">
                   <span class="size-name">XL</span>
-                  <span class="size-weight">82 - 95kg</span>
-                </div>
-                <div class="size-btn" data-size="2XL" onclick="selectStudioSize('2XL', this)">
-                  <span class="size-name">2XL</span>
-                  <span class="size-weight">&gt; 95kg</span>
+                  <span class="size-weight">82 - 105kg</span>
                 </div>
               </div>
             </div>
@@ -886,7 +882,7 @@
         </div>
         <div class="footer-col">
           <h4>Hỗ Trợ & Kết Nối</h4>
-          <p style="font-size: 0.9rem; margin-bottom: 12px; color: #A1A1AA;">Đội ngũ Fitman tư vấn 24/7 trực tiếp qua Messenger & Fanpage chính thức.</p>
+          <p style="font-size: 0.9rem; margin-bottom: 12px; color: #A1A1AA;">Fitman tư vấn trực tiếp qua Messenger & Fanpage chính thức.</p>
           <div style="display: flex; flex-direction: column; gap: 8px;">
             <a href="https://m.me/fitmanvnn" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="padding: 8px 16px; font-size: 0.85rem; justify-content: center; gap: 6px;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 4.974 0 11.111c0 3.498 1.744 6.614 4.469 8.654V24l4.088-2.242c1.093.303 2.246.464 3.443.464 6.627 0 12-4.974 12-11.111C24 4.974 18.627 0 12 0zm1.191 14.963l-3.055-3.26-5.963 3.26 6.559-6.963 3.13 3.26 5.888-3.26-6.559 6.963z"/></svg>
@@ -900,7 +896,7 @@
         </div>
       </div>
       <div class="footer-bottom">
-        <p>&copy; 2026 FITMAN SPORTSWEAR. Bản quyền thuộc về Fitman. Tối ưu chuẩn SEO & AEO.</p>
+        <p>&copy; 2026 FITMAN SPORTSWEAR. Bản quyền thuộc về Fitman.</p>
       </div>
     </div>
   </footer>
@@ -911,7 +907,7 @@
   <div id="lightboxModal" class="lightbox-modal" role="dialog" aria-modal="true" aria-label="Phóng to ảnh">
     <div class="lightbox-content">
       <button id="lightboxClose" class="lightbox-close" aria-label="Đóng">&times;</button>
-      <img id="lightboxImg" src="" alt="Ảnh sản phẩm phóng to" />
+      <img id="lightboxImg" alt="Ảnh sản phẩm phóng to" />
     </div>
   </div>
 
@@ -959,7 +955,7 @@
           <strong style="font-size: 0.9rem; color: var(--dark);">Sản phẩm đã chọn (<span id="quickOrderQty">0</span> món):</strong>
           <a href="javascript:void(0)" onclick="closeQuickOrderModal(); openCart();" style="font-size: 0.8rem; color: var(--primary); font-weight: 600;">+ Thêm món khác</a>
         </div>
-        <p style="font-size: 0.73rem; color: #71717A; margin-bottom: 8px;">💡 Bấm chọn Size trực tiếp từng áo ngay bên dưới (S: &lt;62kg • M: 62-72kg • L: 73-83kg • XL: &gt;83kg/Có bụng):</p>
+        <p style="font-size: 0.73rem; color: #71717A; margin-bottom: 8px;">💡 Bấm chọn Size trực tiếp từng áo ngay bên dưới (S: &lt;60kg • M: 60-72kg • L: 73-81kg • XL: 82-105kg):</p>
         <div id="quickOrderItemsList" style="display: flex; flex-direction: column; gap: 10px; max-height: 200px; overflow-y: auto;">
           <!-- Injected by app.js -->
         </div>
@@ -969,7 +965,7 @@
         <!-- 3 thông tin cơ bản: Tên, SĐT, Địa chỉ -->
         <div style="margin-bottom: 16px;">
           <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--dark); margin-bottom: 10px;">1. Thông Tin Nhận Hàng (3 trường nhanh):</h4>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+          <div class="quick-order-name-phone" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
             <div>
               <label style="display: block; font-size: 0.8rem; font-weight: 600; color: var(--dark); margin-bottom: 4px;">Họ và tên người nhận *</label>
               <input type="text" id="quickOrderName" class="form-input" placeholder="Ví dụ: Nguyễn Văn Tuấn" required />
@@ -1176,6 +1172,6 @@
   </div>
 
   <!-- Script (Cache-busting version) -->
-  <script src="/static/js/app.js?v=3.4"></script>
+  <script src="/static/js/app.js?v=3.5"></script>
 </body>
 </html>

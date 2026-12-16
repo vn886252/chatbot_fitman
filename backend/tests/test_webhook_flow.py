@@ -272,7 +272,7 @@ class TestWebhookAndRoutes:
                 "payment_method": "TECHCOMBANK",
                 "items": [
                     {
-                        "id": "cbum-01",
+                        "id": "B1",
                         "name": "Áo Thun CBUM 01 Form Oversize",
                         "size": "XL",
                         "qty": 2,
@@ -291,17 +291,40 @@ class TestWebhookAndRoutes:
             assert mock_tg.await_count == 1
             order_id = data["order_id"]
 
-            # Test tracking endpoint
-            res_tracking = client.get(f"/api/order/{order_id}")
+            # Xem đơn không kèm SĐT: che tên, SĐT, địa chỉ (mã đơn dễ đoán)
+            public = client.get(f"/api/order/{order_id}").json()
+            assert public["success"] is True and public["verified"] is False
+            assert public["order"]["so_dien_thoai"] == "*******678"
+            assert "CMT8" not in public["order"]["dia_chi"]
+            assert public["order"]["ten_khach_hang"] == "Toản"
+
+            # Trang Cảm ơn gửi kèm SĐT khách vừa nhập thì thấy đủ thông tin
+            res_tracking = client.get(f"/api/order/{order_id}", params={"phone": "0912 345 678"})
             assert res_tracking.status_code == 200
             track_data = res_tracking.json()
-            assert track_data["success"] is True
+            assert track_data["success"] is True and track_data["verified"] is True
             order = track_data["order"]
             assert order["id"] == order_id
             assert order["ten_khach_hang"] == "Trần Quốc Toản"
-            assert order["tong_tien"] == 299000
+            # Trình duyệt gửi 299000 nhưng server tính lại theo bảng giá: 2 món = 300k
+            assert order["tong_tien"] == 300000
+            assert order["items_detail"][0]["name"].endswith("Basketball Championship Đen")
             assert order["phuong_thuc_thanh_toan"] == "TECHCOMBANK"
             assert any("XL" in m for m in order["danh_sach_mon"])
+
+    def test_quick_order_rejects_unknown_item_and_reprices(self):
+        with patch("app.services.telegram_service.send_new_order_notification", new_callable=AsyncMock):
+            base = {"customer_name": "Lê Văn A", "customer_phone": "0987654321",
+                    "shipping_address": "1 Trần Hưng Đạo, Quận 5, TP.HCM"}
+            bad = client.post("/api/quick-order", json={**base, "items": [{"id": "R5", "name": "x", "qty": 1}]}).json()
+            assert bad["success"] is False
+            ok = client.post("/api/quick-order", json={**base, "total_amount": 1000, "items": [
+                {"id": "R7", "name": "x", "qty": 2, "size": "XXXL", "price": 1},
+                {"id": "R9", "name": "x", "qty": 3, "size": "s"}]}).json()
+            assert ok["success"] is True
+            assert ok["order"]["tong_tien"] == 400000 + 2 * 130000
+            sizes = [i["size"] for i in ok["order"]["items_detail"]]
+            assert sizes == ["L", "S"]
 
     def test_webhook_follow_up_text_sequence(self):
         payload = {

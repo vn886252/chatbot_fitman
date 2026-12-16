@@ -312,6 +312,25 @@ class CustomOrderRequest(BaseModel):
     tong_tien: int = 190000
     ghi_chu: Optional[str] = ""
 
+CUSTOM_ORDER_PRICE = 190000
+WEB_SIZES = {"S", "M", "L", "XL"}
+MAX_WEB_ORDER_QTY = 30
+
+
+def _load_catalog_by_id() -> Dict[str, Dict[str, Any]]:
+    path = os.path.join(os.path.dirname(__file__), "data", "catalog_individual.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return {str(p.get("id")): p for p in json.load(f) if p.get("id")}
+    except Exception as e:
+        logger.error(f"Error reading catalog: {e}")
+        return {}
+
+
+def _digits(value: str) -> str:
+    return "".join(ch for ch in str(value or "") if ch.isdigit())
+
+
 _ALLOWED_ART_TYPES = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp"}
 _MAX_ART_BYTES = 10 * 1024 * 1024
 
@@ -369,7 +388,8 @@ async def create_custom_order(order_req: CustomOrderRequest):
         "so_dien_thoai": order_req.so_dien_thoai,
         "dia_chi": order_req.dia_chi,
         "so_luong": 1,
-        "tong_tien": order_req.tong_tien,
+        # Giá áo in theo yêu cầu do server quyết định, không tin số trình duyệt gửi lên
+        "tong_tien": CUSTOM_ORDER_PRICE,
         "danh_sach_mon": [chi_tiet_mon],
         "loai_don": "custom_design",
         "ad_source": order_req.ad_source,
@@ -432,27 +452,39 @@ async def create_quick_order(order_req: QuickOrderRequest):
     from app.services.order_service import save_order
     from app.services.telegram_service import send_new_order_notification
 
-    # Chuẩn hoá danh sách món & chi tiết size
+    from app.tools.business_rules import tinh_gia
+
+    # Chuẩn hoá danh sách món & chi tiết size. Tên, ảnh, giá lấy từ catalog trên server,
+    # tổng tiền tính lại bằng đúng bảng giá của chatbot (không tin số trình duyệt gửi lên).
+    catalog = _load_catalog_by_id()
     danh_sach_mon = []
     items_detail = []
     so_luong = 0
     for it in order_req.items:
-        qty = max(1, int(it.qty))
-        size_str = (it.size or "L").upper()
-        danh_sach_mon.append(f"{it.name} (Size {size_str}) x{qty}")
+        prod = catalog.get(str(it.id or "").strip())
+        if not prod:
+            return {"success": False, "error": "Có mẫu trong giỏ không còn bán. Anh/chị xoá mẫu đó rồi đặt lại giúp shop nhé."}
+        qty = min(MAX_WEB_ORDER_QTY, max(1, int(it.qty)))
+        size_str = (it.size or "L").strip().upper()
+        if size_str not in WEB_SIZES:
+            size_str = "L"
+        danh_sach_mon.append(f"[{prod['id']}] {prod.get('name', '')} (Size {size_str}) x{qty}")
         items_detail.append({
-            "id": it.id,
-            "name": it.name,
+            "id": prod["id"],
+            "name": prod.get("name", ""),
             "size": size_str,
             "qty": qty,
-            "price": it.price,
-            "image": it.image
+            "price": int(prod.get("price") or 150000),
+            "image": prod.get("image", "")
         })
         so_luong += qty
 
-    if not danh_sach_mon:
-        danh_sach_mon = ["Combo Áo Thun Fitman Oversize"]
-        so_luong = 1
+    if not items_detail:
+        return {"success": False, "error": "Giỏ hàng đang trống."}
+    if so_luong > MAX_WEB_ORDER_QTY:
+        return {"success": False, "error": f"Đơn trên {MAX_WEB_ORDER_QTY} món anh/chị nhắn Messenger để shop báo giá sỉ nhé."}
+
+    tong_tien = tinh_gia(so_luong)["tong_tien"]
 
     payment_method_display = {
         "COD": "💵 COD (Thanh toán khi nhận)",
@@ -469,7 +501,7 @@ async def create_quick_order(order_req: QuickOrderRequest):
         "so_dien_thoai": order_req.customer_phone,
         "dia_chi": order_req.shipping_address,
         "so_luong": so_luong,
-        "tong_tien": order_req.total_amount,
+        "tong_tien": tong_tien,
         "danh_sach_mon": danh_sach_mon,
         "items_detail": items_detail,
         "phuong_thuc_thanh_toan": order_req.payment_method.upper(),
@@ -500,13 +532,29 @@ async def create_quick_order(order_req: QuickOrderRequest):
         }
 
 @app.get("/api/order/{order_id}")
-async def get_order_tracking(order_id: str):
-    """Lấy thông tin chi tiết đơn hàng để hiển thị tracking trên trang Cảm ơn."""
+async def get_order_tracking(order_id: str, phone: Optional[str] = None):
+    """Lấy thông tin đơn hàng để hiển thị trên trang Cảm ơn.
+
+    Mã đơn dễ đoán (ORD-ngày-số thứ tự), nên chỉ trả SĐT, địa chỉ, tên đầy đủ khi
+    người xem gửi đúng SĐT của đơn. Không có SĐT thì che thông tin cá nhân.
+    """
     from app.services.order_service import get_order_by_id
     order = get_order_by_id(order_id)
     if not order:
         return {"success": False, "error": "Không tìm thấy đơn hàng với mã này."}
-    return {"success": True, "order": order}
+    order_phone = _digits(order.get("so_dien_thoai", ""))
+    if phone and order_phone and _digits(phone)[-9:] == order_phone[-9:]:
+        return {"success": True, "order": order, "verified": True}
+
+    public_keys = ("id", "created_at", "date", "so_luong", "tong_tien", "danh_sach_mon",
+                   "items_detail", "phuong_thuc_thanh_toan", "trang_thai", "loai_don", "order_number_today")
+    masked = {k: order.get(k) for k in public_keys if k in order}
+    name = str(order.get("ten_khach_hang") or "").strip()
+    masked["ten_khach_hang"] = (name.split()[-1] if name else "Khách hàng")
+    masked["so_dien_thoai"] = ("*******" + order_phone[-3:]) if order_phone else "--"
+    masked["dia_chi"] = "(đã ẩn để bảo mật)"
+    masked["ghi_chu"] = ""
+    return {"success": True, "order": masked, "verified": False}
 
 
 @app.get("/api/payment/vietqr")
