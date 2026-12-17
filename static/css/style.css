@@ -2,7 +2,7 @@
    FITMAN SPORTSWEAR — MODERN MINIMALIST DESIGN SYSTEM (TRẮNG - CAM)
    =================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+/* Font Google nạp bằng <link> trong HTML (nhanh hơn @import) */
 
 :root {
   /* Brand Palette */
@@ -2754,4 +2754,42 @@ button {
 @media (max-width: 480px) {
   .hero-title { font-size: 1.85rem; }
   .quick-order-name-phone { grid-template-columns: 1fr !important; }
+}
+
+/* ===== Trang riêng từng mẫu (/san-pham/...) và danh sách link SEO ===== */
+.seo-product-links { grid-column: 1 / -1; columns: 2 260px; padding-left: 18px; font-size: 0.9rem; line-height: 1.8; }
+.seo-product-links a { color: var(--text-sub); }
+.product-name a:hover { color: var(--primary) !important; }
+.product-page { background: #FAFAFA; }
+.pp-header { background: #fff; border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+.pp-header-inner { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+.pp-logo { display: flex; align-items: center; gap: 8px; font-family: var(--font-heading); font-weight: 800; font-size: 1.2rem; color: var(--dark); text-decoration: none; }
+.pp-back { font-weight: 600; color: var(--primary); text-decoration: none; font-size: 0.9rem; }
+.pp-main { padding: 20px 16px 56px; }
+.pp-crumbs { font-size: 0.82rem; color: var(--text-sub); margin-bottom: 16px; }
+.pp-crumbs a { color: var(--text-sub); }
+.pp-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px; align-items: start; }
+.pp-media img { width: 100%; height: auto; border-radius: 16px; background: #fff; border: 1px solid var(--border); }
+.pp-code { display: inline-block; font-size: 0.8rem; font-weight: 700; color: var(--primary); background: #FFF4EC; padding: 4px 12px; border-radius: 20px; }
+.pp-info h1 { font-family: var(--font-heading); font-size: 1.9rem; line-height: 1.2; margin: 12px 0; color: var(--dark); overflow-wrap: break-word; }
+.pp-price strong { font-size: 1.6rem; color: var(--primary); }
+.pp-price span { color: var(--text-sub); font-size: 0.9rem; }
+.pp-desc { color: var(--text-sub); margin: 12px 0 16px; }
+.pp-facts { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 8px; font-size: 0.92rem; }
+.pp-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
+.pp-prices { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: 12px; font-size: 0.9rem; }
+.pp-prices caption { text-align: left; font-weight: 700; padding: 0 0 8px; }
+.pp-prices td { padding: 10px 14px; border-top: 1px solid var(--border); }
+.pp-related { margin-top: 48px; }
+.pp-related h2 { font-family: var(--font-heading); font-size: 1.4rem; margin-bottom: 16px; }
+.pp-rel-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.pp-rel { display: flex; flex-direction: column; gap: 4px; text-decoration: none; color: var(--dark); font-size: 0.85rem; font-weight: 600; }
+.pp-rel img { width: 100%; height: auto; aspect-ratio: 300 / 330; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+.pp-rel small { color: var(--text-sub); font-weight: 500; }
+.pp-footer { text-align: center; padding: 24px 16px; font-size: 0.85rem; color: var(--text-sub); border-top: 1px solid var(--border); }
+@media (max-width: 768px) {
+  .pp-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .pp-info h1 { font-size: 1.45rem; }
+  .pp-rel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pp-actions .btn { flex: 1 1 100%; justify-content: center; }
 }

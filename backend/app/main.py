@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from typing import List, Dict, Any, Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from app.config import settings
@@ -184,6 +185,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Nén HTML/JS/CSS/JSON để trang tải nhanh hơn trên điện thoại (tốt cho SEO)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
+
 # Mount thư mục ảnh tĩnh static
 root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 static_dir = os.path.join(root_dir, "static")
@@ -210,7 +214,8 @@ class ChatRequest(BaseModel):
     message: str
     messages: Optional[List[Dict[str, Any]]] = []
 
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from app import seo
 
 _PIXEL_PLACEHOLDER = "<!-- META_PIXEL -->"
 _NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
@@ -244,6 +249,8 @@ def _html_page(filename: str):
     with open(page_path, "r", encoding="utf-8") as f:
         html = f.read()
     html = html.replace(_PIXEL_PLACEHOLDER, meta_pixel_snippet(), 1)
+    if filename == "index.html":
+        html = seo.fill_home(html)
     return HTMLResponse(html, headers=_NO_CACHE)
 
 
@@ -261,6 +268,30 @@ async def root():
         "chat_test_url": "/api/chat",
         "daily_report_url": "/api/report/today"
     }
+
+@app.get("/san-pham/{slug}")
+async def product_detail_page(slug: str):
+    """Trang riêng cho từng mẫu (Google index được, có schema Product)."""
+    product = seo.find_product_by_slug(slug)
+    if not product:
+        return HTMLResponse(
+            '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><meta name="robots" content="noindex">'
+            '<title>Không tìm thấy mẫu | FITMAN</title></head><body style="font-family:sans-serif;padding:40px">'
+            '<p>Mẫu này không còn bán. <a href="/#catalog">Xem các mẫu khác</a></p></body></html>',
+            status_code=404,
+        )
+    return HTMLResponse(seo.product_page(product, meta_pixel_snippet()), headers={"Cache-Control": "public, max-age=600"})
+
+
+@app.get("/sitemap.xml")
+async def sitemap():
+    return Response(seo.sitemap_xml(), media_type="application/xml")
+
+
+@app.get("/robots.txt")
+async def robots():
+    return PlainTextResponse(seo.robots_txt())
+
 
 @app.get("/thank-you")
 @app.get("/thank-you.html")
@@ -319,6 +350,7 @@ async def get_products(category: Optional[str] = None):
                 products = json.load(f)
                 if category and category != "all":
                     products = [p for p in products if p.get("category") == category]
+                products = [{**p, "url": seo.product_path(p)} for p in products]
                 return {"success": True, "total": len(products), "products": products}
         except Exception as e:
             logger.error(f"Error reading products: {e}")

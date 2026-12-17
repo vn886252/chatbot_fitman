@@ -71,7 +71,14 @@ function getAdSource() {
 captureAdSource();
 
 document.addEventListener('DOMContentLoaded', () => {
-  loadProducts().then(initCatalog);
+  loadProducts().then(() => {
+    initCatalog();
+    // Từ trang riêng của mẫu: /?add=R7 thì bỏ mẫu đó vào giỏ luôn
+    try {
+      const addId = new URLSearchParams(window.location.search).get('add');
+      if (addId && PRODUCTS.some(p => p.id === addId)) addToCart(addId);
+    } catch (e) {}
+  });
   initPricingCalculator();
   initSizeFinder();
   initFaqAccordion();
@@ -98,6 +105,7 @@ async function loadProducts() {
       category: p.category,
       categoryName: p.category_name,
       price: p.price,
+      url: p.url || '',
       fabric: p.fabric,
       color: p.color,
       image: p.image,
@@ -201,7 +209,7 @@ function initCatalog() {
             <span class="product-category">${p.categoryName}</span>
             <span class="product-code-badge" style="font-size: 0.75rem; font-weight: 700; color: #A1A1AA;">MÃ: ${p.id}</span>
           </div>
-          <h3 class="product-name">${p.name}</h3>
+          <h3 class="product-name">${p.url ? `<a href="${p.url}" style="color: inherit; text-decoration: none;">${p.name}</a>` : p.name}</h3>
           <p class="product-meta"><strong>Vải:</strong> ${p.fabric}</p>
           <p class="product-desc" style="font-size: 0.8rem; color: #71717A; line-height: 1.4; margin-bottom: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${p.desc || ''}</p>
           <div class="product-pricing">
