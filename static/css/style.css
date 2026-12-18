@@ -2793,3 +2793,6 @@ button {
   .pp-rel-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .pp-actions .btn { flex: 1 1 100%; justify-content: center; }
 }
+.pp-guide { margin-top: 40px; max-width: 820px; }
+.pp-guide h2 { font-family: var(--font-heading); font-size: 1.3rem; margin-bottom: 12px; }
+.pp-guide p { color: var(--text-sub); margin-bottom: 12px; line-height: 1.7; }

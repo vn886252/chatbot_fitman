@@ -35,3 +35,7 @@ _backup_truoc_sua_*/
 marketing/fanpage_state.json
 marketing/ads_state.json
 backend/scripts/pancake_test_order.done
+
+# Kết quả chạy SEO tự động (chạy tay trên máy)
+seo_state/
+seo_report/

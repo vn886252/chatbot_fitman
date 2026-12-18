@@ -1,0 +1,63 @@
+name: SEO tự động
+
+# Chạy mỗi sáng 8h giờ Việt Nam (1h UTC), hoặc bấm "Run workflow" để chạy ngay.
+# Chỉ đọc web và báo cáo, KHÔNG commit gì vào main (commit vào main = Render deploy lại).
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seo-auto
+  cancel-in-progress: false
+
+jobs:
+  seo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tải bộ Claude SEO (bản v3.0.0)
+        run: git clone --depth 1 --branch v3.0.0 https://github.com/AgriciDaniel/claude-seo.git claude-seo
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cài thư viện
+        run: pip install requests beautifulsoup4 lxml lxml_html_clean idna urllib3
+
+      # Lưu kết quả lần trước để so sánh (lỗi mới, lỗi đã hết, trang mới)
+      - name: Lấy kết quả lần trước
+        uses: actions/cache/restore@v4
+        with:
+          path: seo_state
+          key: seo-state-${{ github.run_id }}
+          restore-keys: seo-state-
+
+      - name: Chạy SEO
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}
+        run: python seo_auto/run_seo.py --tools claude-seo/scripts --state seo_state/state.json --out seo_report
+
+      - name: Lưu kết quả lần này
+        if: always() && hashFiles('seo_state/state.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: seo_state
+          key: seo-state-${{ github.run_id }}
+
+      - name: Đính kèm báo cáo
+        if: always() && hashFiles('seo_report/report.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: bao-cao-seo
+          path: seo_report
+          retention-days: 30

@@ -283,6 +283,11 @@ async def product_detail_page(slug: str):
     return HTMLResponse(seo.product_page(product, meta_pixel_snippet()), headers={"Cache-Control": "public, max-age=600"})
 
 
+@app.get(f"/{seo.INDEXNOW_KEY}.txt")
+async def indexnow_key_file():
+    return PlainTextResponse(seo.INDEXNOW_KEY)
+
+
 @app.get("/sitemap.xml")
 async def sitemap():
     return Response(seo.sitemap_xml(), media_type="application/xml")

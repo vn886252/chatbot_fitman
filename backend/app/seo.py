@@ -8,6 +8,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 from app.config import settings
@@ -17,6 +18,9 @@ MESSENGER_URL = "https://m.me/fitmanvnn"
 FANPAGE_URL = "https://facebook.com/fitmanvnn"
 BRAND = "FITMAN"
 DEFAULT_OG_IMAGE = "/static/products/mau_moi_1.png"
+# Khoá IndexNow (Bing, Yandex, Cốc Cốc... dùng để xác nhận web của shop). Không phải mật khẩu:
+# web phải công khai file /<khoá>.txt. Phải giống INDEXNOW_KEY trong seo_auto/run_seo.py.
+INDEXNOW_KEY = "b7cb2db1f631814d71bf18de15a4c690"
 
 FAQ = [
     ("Chính sách đổi size tại Fitman như thế nào?",
@@ -246,6 +250,20 @@ def _price_table() -> str:
     return "".join(f"<tr><td>{a}</td><td><strong>{b}</strong></td></tr>" for a, b in rows)
 
 
+def product_title(p: Dict[str, Any]) -> str:
+    """Tiêu đề trang mẫu, gọn dưới 60 ký tự để Google không cắt."""
+    name = str(p.get("name", ""))
+    code = str(p.get("id", ""))
+    short = re.sub(r"^(Áo Thun Gym Oversize Fitman|Quần Đùi Tập Gym Fitman)\s*", "", name).strip()
+    short = re.sub(r"\s*\(Mã [^)]*\)\s*$", "", short)
+    kind = "Quần Short Gym" if p.get("category") == "quan" else "Áo Gym"
+    tail = f" {code} | FITMAN"
+    head = short if short.lower().startswith("quần") else f"{kind} {short}"
+    if len(head) + len(tail) > 60:
+        head = head[: 60 - len(tail) - 1].rstrip(" -,") + "…"
+    return head + tail
+
+
 def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
     e = html.escape
     name = p.get("name", "")
@@ -254,10 +272,15 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
     img = abs_url(p.get("image", DEFAULT_OG_IMAGE))
     is_pants = p.get("category") == "quan"
     kind = "Quần short gym" if is_pants else "Áo thun gym oversize"
-    title = f"{name} | Mã {code} | FITMAN"
-    desc = (f"{kind} {name.replace('Áo Thun Gym Oversize ', '')}, mã {code}, "
-            f"{p.get('fabric', 'cotton 100% 260GSM')}. 150k, 2 món 300k freeship, ship COD toàn quốc, đổi size 7 ngày.")
-    desc = desc[:300]
+    title = product_title(p)
+    short_name = title.rsplit(" | ", 1)[0]
+    fabric = str(p.get("fabric") or "").strip()
+    material = (f"quần short gym vải {fabric.lower()}" if fabric else "quần short tập gym") if is_pants \
+        else "cotton 100% 260GSM form oversize"
+    desc = (f"{short_name}, {material}. 150k, 2 món 300k freeship, "
+            f"ship COD toàn quốc, đổi size 7 ngày.")
+    if len(desc) > 158:
+        desc = desc[:157].rstrip(" ,.") + "…"
 
     related = [x for x in load_products() if x.get("category") == p.get("category") and x.get("id") != code][:8]
     related_html = "".join(
@@ -285,6 +308,10 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
     size_note = ("Size quần M, L, XL." if is_pants else
                  "Size áo: S dưới 60kg, M 60-72kg, L 73-81kg, XL 82-105kg. Cao dưới 1m65 hoặc có bụng thì lên 1 size.")
     msg_url = f"{MESSENGER_URL}?ref=web_{code}"
+    fit_note = ((f"Vải {e(fabric.lower())}, " if fabric else "") + "thoải mái khi squat, chạy bộ hay tập chân."
+                if is_pants else
+                "Form áo Fitman là form oversize: vai rộng, nách thoải mái, thân suông che bụng, nên thích mặc ôm "
+                "thì giữ đúng size theo cân nặng, thích rộng hơn thì lên 1 size.")
 
     return f"""<!DOCTYPE html>
 <html lang="vi">
@@ -310,7 +337,7 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-  <link rel="stylesheet" href="/static/css/style.css?v=3.4" />
+  <link rel="stylesheet" href="/static/css/style.css?v=3.5" />
   <link rel="preload" as="image" href="{e(p.get('image', ''))}" />
 {jsonld}
 {pixel_snippet}
@@ -345,6 +372,12 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
         <table class="pp-prices"><caption>Bảng giá combo (áo và quần tính chung)</caption><tbody>{_price_table()}</tbody></table>
       </div>
     </article>
+    <section class="pp-guide">
+      <h2>Chọn size và mua {e(kind.lower())} {e(code)} thế nào?</h2>
+      <p>{e(size_note)} {fit_note} Chưa chắc size thì nhắn chiều cao, cân nặng qua Messenger, shop tư vấn ngay.</p>
+      <p>Giá lẻ 150.000đ, cộng 30.000đ phí ship khi mua 1 món. Mua 2 món bất kỳ (áo và quần tính chung) là 300.000đ freeship, 3 món 400.000đ, từ món thứ 4 chỉ thêm 130.000đ mỗi món. Shop giao toàn quốc trong 1-4 ngày, nhận hàng được kiểm tra rồi mới trả tiền (COD), mặc không vừa được đổi size miễn phí trong 7 ngày.</p>
+      <p>Để {"quần" if is_pants else "áo"} giữ form và hình in lâu: lộn trái khi giặt, giặt nước thường hoặc nước lạnh, không ngâm thuốc tẩy, phơi trong bóng râm và không ủi trực tiếp lên hình in.</p>
+    </section>
     {('<section class="pp-related"><h2>Mẫu cùng dòng</h2><div class="pp-rel-grid">' + related_html + '</div></section>') if related_html else ''}
   </main>
   <footer class="pp-footer"><div class="container">© 2026 FITMAN Sportswear • <a href="{FANPAGE_URL}" rel="noopener" target="_blank">Fanpage Facebook</a> • Hotline/Zalo 0794 763 225</div></footer>

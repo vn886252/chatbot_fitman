@@ -76,3 +76,20 @@ def test_robots_points_to_sitemap_and_hides_private_pages():
 def test_products_api_includes_product_url():
     data = client.get("/api/products").json()
     assert all(p["url"].startswith("/san-pham/") for p in data["products"])
+
+
+def test_product_title_and_description_fit_google_limits():
+    import html as _html
+    for p in seo.load_products():
+        page = client.get(seo.product_path(p)).text
+        title = _html.unescape(re.search(r"<title>(.*?)</title>", page).group(1))
+        desc = _html.unescape(re.search(r'<meta name="description" content="([^"]*)"', page).group(1))
+        assert len(title) <= 60, title
+        assert len(desc) <= 160, desc
+        assert str(p.get("id")) in title
+
+
+def test_indexnow_key_file_served():
+    r = client.get(f"/{seo.INDEXNOW_KEY}.txt")
+    assert r.status_code == 200
+    assert r.text.strip() == seo.INDEXNOW_KEY
