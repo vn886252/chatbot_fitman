@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Viết 1 bài blog SEO cho web FITMAN bằng AI (OpenAI), theo cách lên dàn ý của claude-seo.
+
+Mỗi lần chạy:
+  1. Lấy chủ đề kế tiếp trong seo_auto/blog_topics.json chưa có bài (bỏ qua chủ đề đang chờ duyệt).
+  2. Gửi AI dàn ý kiểu content brief: từ khoá chính, ý định người tìm, cấu trúc H2, FAQ,
+     link nội bộ tới trang sản phẩm, và BẢNG SỰ THẬT của shop (giá, size, chính sách).
+  3. Kiểm tra bài: độ dài, tiêu đề, mô tả, giá/size không lệch bảng giá, không nhắc Shopee/TikTok,
+     link sản phẩm có thật. Sai thì bắt AI viết lại (tối đa 3 lần).
+  4. Chấm bài bằng page_checks.py của claude-seo (nếu có --tools).
+  5. Lưu backend/app/content/blog/<slug>.md và in kết quả (JSON) cho GitHub Actions.
+
+Cần biến môi trường OPENAI_API_KEY. Đổi model bằng OPENAI_MODEL (mặc định gpt-4o-mini, giống bot).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import requests
+
+ROOT = Path(__file__).resolve().parent.parent
+BACKEND = ROOT / "backend"
+sys.path.insert(0, str(BACKEND))
+
+from app import blog, seo  # noqa: E402
+
+TOPICS = Path(__file__).resolve().parent / "blog_topics.json"
+VN_TZ = timezone(timedelta(hours=7))
+BANNED = ["shopee", "tiktok", "tik tok", "lazada", "tiki"]
+# Các con số tiền được phép xuất hiện (nghìn đồng): giá lẻ, ship, combo
+ALLOWED_PRICES_K = {150, 30, 300, 400, 130, 180}
+
+SHOP_FACTS = """BẢNG SỰ THẬT CỦA SHOP (chỉ được dùng đúng các thông tin này, không tự thêm):
+- Shop: FITMAN Sportswear, bán online đồ tập gym nam form oversize phong cách thể hình (CBUM, RAW, YoungLA, Wolves, áo bóng rổ).
+- Giá: 1 món 150.000đ + 30.000đ ship. 2 món 300.000đ freeship. 3 món 400.000đ freeship. Từ món thứ 4 thêm 130.000đ mỗi món. Áo và quần tính chung.
+- Áo: cotton 100% 260GSM, form oversize: vai rộng, nách rộng, tay dài ngang khuỷu, thân suông che bụng.
+- Size áo theo cân nặng: S dưới 60kg, M 60-72kg, L 73-81kg, XL 82-105kg. Cao dưới 1m65 hoặc có bụng thì lên 1 size. Trên 105kg shop chưa có size. Không có size 2XL.
+- Quần short: size M, L, XL. Vải tuỳ mẫu: dù co giãn 4 chiều, lưới mesh 2 lớp thoáng khí, thun nỉ da cá co giãn.
+- Giao hàng toàn quốc 1-4 ngày, ship COD, được kiểm tra hàng trước khi trả tiền.
+- Đổi size miễn phí trong 7 ngày (hàng còn tem mác, chưa giặt).
+- Tư vấn size qua Messenger: nhắn chiều cao, cân nặng.
+- Trang có công cụ tư vấn size: /#size-finder. Danh sách mẫu: /#catalog."""
+
+RULES = """LUẬT VIẾT:
+- Tiếng Việt tự nhiên, xưng "anh em" với người đọc, giọng người tập gym lâu năm, thẳng thắn, không sến.
+- Viết cho NGƯỜI ĐỌC trước: trả lời đúng câu hỏi họ tìm ngay đoạn đầu, có mẹo cụ thể, ví dụ số đo thật.
+- Từ khoá chính xuất hiện tự nhiên trong tiêu đề, câu đầu tiên và 1-2 tiêu đề H2. Không nhồi từ khoá.
+- Dài 900-1400 chữ. 4-6 mục "## " (H2), có thể có "### ". Cuối bài có mục "## Câu hỏi thường gặp" 3 câu hỏi dạng "### Câu hỏi?" kèm trả lời ngắn.
+- Chỉ dùng Markdown: "## ", "### ", đoạn văn, "- " gạch đầu dòng, "1. " danh sách số, **đậm**, [chữ](/đường-dẫn). Không bảng, không ảnh, không HTML, không "# " (H1).
+- Chèn 2-4 link nội bộ: tới trang sản phẩm trong danh sách được cho (đúng đường dẫn /san-pham/...), /#size-finder hoặc /#catalog. Không link web khác.
+- Chỉ nói về giá, size, vải, giao hàng, đổi trả đúng BẢNG SỰ THẬT. Không bịa số liệu, không bịa đánh giá khách, không hứa giảm giá/khuyến mãi.
+- TUYỆT ĐỐI không nhắc Shopee, TikTok, Lazada, Tiki hay sàn thương mại điện tử nào.
+- Không lời khuyên y tế, thuốc, thực phẩm chức năng. Bài về tập luyện thì khuyên hỏi huấn luyện viên khi cần.
+- Nhắc sản phẩm của shop tối đa 2-3 lần, tự nhiên, không biến bài thành quảng cáo.
+TRẢ VỀ JSON: {"title": "...", "description": "...", "body": "...markdown..."}
+- title: 40-60 ký tự, có từ khoá chính, không có chữ FITMAN.
+- description: 120-155 ký tự, có từ khoá, nói rõ người đọc được gì."""
+
+
+def slugify(text: str) -> str:
+    t = text.lower().replace("đ", "d")
+    t = unicodedata.normalize("NFD", t)
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = re.sub(r"[^a-z0-9]+", "-", t).strip("-")
+    return t[:70].rstrip("-")
+
+
+def pick_topic(skip: List[str], slug_arg: Optional[str]) -> Optional[Dict[str, Any]]:
+    topics = json.loads(TOPICS.read_text(encoding="utf-8"))
+    existing = {p["slug"] for p in blog.load_posts(include_future=True)}
+    for t in topics:
+        t["slug"] = slugify(t["keyword"])
+        if slug_arg:
+            if t["slug"] == slug_arg:
+                return t
+            continue
+        if t["slug"] not in existing and t["slug"] not in skip:
+            return t
+    return None
+
+
+def product_lines(ids: str) -> List[Dict[str, str]]:
+    want = [x.strip().upper() for x in ids.split(",") if x.strip()]
+    by_id = {str(p.get("id", "")).upper(): p for p in seo.load_products()}
+    out = []
+    for i in want:
+        p = by_id.get(i)
+        if p:
+            out.append({"id": str(p["id"]), "name": p.get("name", ""), "url": seo.product_path(p),
+                        "fabric": p.get("fabric", ""), "desc": p.get("desc", "")})
+    return out
+
+
+def brief(topic: Dict[str, Any], prods: List[Dict[str, str]]) -> str:
+    plist = "\n".join(f"- {p['name']} (mã {p['id']}, {p['fabric']}): {p['desc']} -> link {p['url']}" for p in prods)
+    others = [p["title"] for p in blog.load_posts()][:10]
+    return f"""CONTENT BRIEF
+Từ khoá chính: {topic['keyword']}
+Ý định người tìm: muốn được hướng dẫn/giải thích rõ ràng, áp dụng được ngay.
+Hướng bài: {topic['angle']}
+Sản phẩm có thể nhắc (dùng đúng link):
+{plist or '- (không có)'}
+Bài đã có trên blog (đừng viết trùng ý): {', '.join(others) or 'chưa có'}
+
+{SHOP_FACTS}
+
+{RULES}"""
+
+
+def call_ai(messages: List[Dict[str, str]]) -> Dict[str, Any]:
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not key:
+        raise SystemExit("Thiếu OPENAI_API_KEY")
+    model = os.environ.get("OPENAI_MODEL", "").strip() or "gpt-4o-mini"
+    base = (os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/")
+    r = requests.post(f"{base}/chat/completions", timeout=180,
+                      headers={"Authorization": f"Bearer {key}"},
+                      json={"model": model, "messages": messages, "temperature": 0.7,
+                            "response_format": {"type": "json_object"}})
+    if r.status_code >= 400:
+        raise SystemExit(f"OpenAI lỗi {r.status_code}: {r.text[:300]}")
+    return json.loads(r.json()["choices"][0]["message"]["content"])
+
+
+def check_post(data: Dict[str, Any], topic: Dict[str, Any]) -> List[str]:
+    errs: List[str] = []
+    title = str(data.get("title", "")).strip()
+    desc = str(data.get("description", "")).strip()
+    body = str(data.get("body", "")).strip()
+    if not 30 <= len(title) <= 62:
+        errs.append(f"title dài {len(title)} ký tự, cần 40-60")
+    if not 110 <= len(desc) <= 160:
+        errs.append(f"description dài {len(desc)} ký tự, cần 120-155")
+    words = blog.word_count(body)
+    if words < 800:
+        errs.append(f"bài chỉ có {words} chữ, cần 900-1400")
+    low = (title + " " + desc + " " + body).lower()
+    for b in BANNED:
+        if b in low:
+            errs.append(f'bài có chữ "{b}": không được nhắc sàn TMĐT')
+    for m in re.finditer(r"2xl|xxl|3xl", low):
+        if "không" not in low[max(0, m.start() - 40):m.start()]:
+            errs.append("shop không có size 2XL/XXL, chỉ được nói là không có")
+            break
+    if body.count("\n## ") + body.startswith("## ") < 4:
+        errs.append("cần ít nhất 4 mục ## (H2)")
+    if re.search(r"^# ", body, re.M):
+        errs.append('không dùng "# " (H1) trong thân bài')
+    kw_words = topic["keyword"].lower().split()
+    if sum(w in title.lower() for w in kw_words) < max(2, (len(kw_words) + 1) // 2 + 1):
+        errs.append(f'tiêu đề phải có từ khoá chính "{topic["keyword"]}"')
+    # Giá: mọi số tiền phải nằm trong bảng giá
+    for m in re.finditer(r"(\d{1,3}(?:[.,]\d{3})+|\d{2,3})\s*(k\b|đ(?![a-zà-ỹ])|nghìn|ngàn|vnđ|vnd)", low):
+        num = int(re.sub(r"[.,]", "", m.group(1)))
+        k = num // 1000 if num >= 1000 else num
+        if k not in ALLOWED_PRICES_K:
+            errs.append(f'số tiền "{m.group(0)}" không có trong bảng giá shop')
+    # Link nội bộ phải có thật
+    valid = {seo.product_path(p) for p in seo.load_products()} | {"/", "/#size-finder", "/#catalog", "/blog"}
+    valid |= {blog.post_path(p) for p in blog.load_posts()}
+    links = re.findall(r"\]\(([^)\s]+)\)", body)
+    for href in links:
+        if href not in valid:
+            errs.append(f"link {href} không có trên web (chỉ dùng link được cho)")
+    if len([h for h in links if h in valid]) < 2:
+        errs.append("cần ít nhất 2 link nội bộ")
+    return errs
+
+
+def page_check(tools: Optional[Path], post: Dict[str, Any]) -> List[str]:
+    if not tools:
+        return []
+    page = blog.post_page(post)
+    with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as f:
+        f.write(page)
+        path = f.name
+    try:
+        p = subprocess.run([sys.executable, str(tools / "page_checks.py"), "--file", path,
+                            "--base-url", seo.abs_url(blog.post_path(post)), "--json"],
+                           capture_output=True, text=True, timeout=120)
+        res = json.loads(p.stdout or "{}")
+        return [f"{x.get('id')}: {x.get('message', '')[:100]}" for x in res.get("findings", [])
+                if x.get("severity") not in ("Info", "Low")]
+    except Exception as e:  # noqa: BLE001
+        return [f"không chạy được page_checks: {e}"]
+    finally:
+        os.unlink(path)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tools", help="Thư mục scripts của claude-seo (để chấm bài)")
+    ap.add_argument("--skip", default="", help="Các slug đang chờ duyệt, cách nhau dấu phẩy")
+    ap.add_argument("--slug", help="Viết đúng chủ đề này")
+    ap.add_argument("--date", help="Ngày đăng YYYY-MM-DD (mặc định hôm nay giờ VN)")
+    ap.add_argument("--out", default="", help="Ghi kết quả JSON ra file này")
+    args = ap.parse_args()
+
+    topic = pick_topic([s.strip() for s in args.skip.split(",") if s.strip()], args.slug)
+    def emit(result: Dict[str, Any]) -> None:
+        print(json.dumps(result, ensure_ascii=False))
+        if args.out:
+            Path(args.out).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+
+    if not topic:
+        emit({"ok": False, "reason": "hết chủ đề trong blog_topics.json, cần thêm chủ đề mới"})
+        return 2
+    prods = product_lines(topic.get("products", ""))
+    messages = [{"role": "system", "content": "Bạn là người viết nội dung SEO tiếng Việt cho shop đồ tập gym. Chỉ trả về JSON."},
+                {"role": "user", "content": brief(topic, prods)}]
+    data: Dict[str, Any] = {}
+    errs: List[str] = ["chưa viết"]
+    for attempt in range(3):
+        data = call_ai(messages)
+        errs = check_post(data, topic)
+        print(f"Lần {attempt + 1}: {len(errs)} lỗi {errs}", file=sys.stderr)
+        if not errs:
+            break
+        messages += [{"role": "assistant", "content": json.dumps(data, ensure_ascii=False)},
+                     {"role": "user", "content": "Sửa các lỗi sau rồi trả lại TOÀN BỘ bài dạng JSON như cũ:\n- " + "\n- ".join(errs)}]
+    if errs:
+        emit({"ok": False, "slug": topic["slug"], "errors": errs})
+        return 1
+
+    day = args.date or datetime.now(VN_TZ).date().isoformat()
+    title = str(data["title"]).strip().replace("\n", " ")
+    desc = str(data["description"]).strip().replace("\n", " ")
+    body = str(data["body"]).strip()
+    post = {"slug": topic["slug"], "title": title, "description": desc, "date": day,
+            "keyword": topic["keyword"], "products": topic.get("products", ""), "body": body}
+    findings = page_check(Path(args.tools).resolve() if args.tools else None, post)
+    blog_dir = Path(blog.POSTS_DIR)
+    blog_dir.mkdir(parents=True, exist_ok=True)
+    md = (f"---\ntitle: {title}\ndescription: {desc}\ndate: {day}\nkeyword: {topic['keyword']}\n"
+          f"products: {topic.get('products', '')}\n---\n\n{body}\n")
+    (blog_dir / f"{topic['slug']}.md").write_text(md, encoding="utf-8")
+    result = {"ok": True, "slug": topic["slug"], "title": title, "description": desc,
+              "words": blog.word_count(body), "path": blog.post_path(post), "seo_findings": findings}
+    emit(result)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -215,7 +215,7 @@ class ChatRequest(BaseModel):
     messages: Optional[List[Dict[str, Any]]] = []
 
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
-from app import seo
+from app import blog, seo
 
 _PIXEL_PLACEHOLDER = "<!-- META_PIXEL -->"
 _NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
@@ -281,6 +281,24 @@ async def product_detail_page(slug: str):
             status_code=404,
         )
     return HTMLResponse(seo.product_page(product, meta_pixel_snippet()), headers={"Cache-Control": "public, max-age=600"})
+
+
+@app.get("/blog")
+async def blog_index():
+    return HTMLResponse(blog.index_page(meta_pixel_snippet()), headers={"Cache-Control": "public, max-age=600"})
+
+
+@app.get("/blog/{slug}")
+async def blog_post(slug: str):
+    post = blog.find_post(slug)
+    if not post:
+        return HTMLResponse(
+            '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><meta name="robots" content="noindex">'
+            '<title>Không tìm thấy bài viết | FITMAN</title></head><body style="font-family:sans-serif;padding:40px">'
+            '<p>Bài viết không còn. <a href="/blog">Xem các bài khác</a></p></body></html>',
+            status_code=404,
+        )
+    return HTMLResponse(blog.post_page(post, meta_pixel_snippet()), headers={"Cache-Control": "public, max-age=600"})
 
 
 @app.get(f"/{seo.INDEXNOW_KEY}.txt")

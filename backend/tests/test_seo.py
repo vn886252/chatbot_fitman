@@ -61,7 +61,8 @@ def test_sitemap_lists_home_and_all_products():
     assert r.status_code == 200 and "xml" in r.headers["content-type"]
     root = ET.fromstring(r.content)
     locs = [e.text for e in root.iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-    assert len(locs) == len(seo.load_products()) + 1
+    from app import blog
+    assert len(locs) == len(seo.load_products()) + 1 + len(blog.sitemap_rows())
     assert len(set(locs)) == len(locs)
 
 

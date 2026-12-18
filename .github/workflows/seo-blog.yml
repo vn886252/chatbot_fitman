@@ -1,0 +1,174 @@
+name: Blog SEO tự động
+
+# viet-bai: thứ 2 và thứ 5, 9h sáng giờ VN, AI viết 1 bài nháp (seo_auto/write_post.py).
+#   - Mặc định: bài nằm ở nhánh blog/<tên-bài> + pull request vào nhánh blog-cho-dang,
+#     Telegram báo link đọc bài. Anh bấm Merge là duyệt.
+#   - Nếu đặt biến BLOG_AUTO_PUBLISH = true: bỏ bước duyệt, bài vào thẳng blog-cho-dang.
+# dang-bai: 2h sáng giờ VN mỗi ngày, chép bài đã duyệt từ blog-cho-dang sang main.
+#   Đăng lúc 2h vì mỗi lần main đổi, Render chạy lại và mất lịch sử chat.
+on:
+  schedule:
+    - cron: "0 2 * * 1,4"
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+    inputs:
+      viec:
+        description: "viet-bai hoặc dang-bai"
+        default: viet-bai
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: seo-blog
+  cancel-in-progress: false
+
+env:
+  QUEUE: blog-cho-dang
+  POSTS: backend/app/content/blog
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+jobs:
+  viet-bai:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 2 * * 1,4') || (github.event_name == 'workflow_dispatch' && inputs.viec == 'viet-bai')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      AUTO_PUBLISH: ${{ vars.BLOG_AUTO_PUBLISH || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cài thư viện + tải bộ Claude SEO
+        run: |
+          pip install -r requirements.txt requests beautifulsoup4 lxml lxml_html_clean
+          git clone --depth 1 --branch v3.0.0 https://github.com/AgriciDaniel/claude-seo.git ../claude-seo
+
+      - name: Lấy bài đang chờ duyệt / chờ đăng
+        id: queue
+        run: |
+          git config user.name "fitman-seo-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$QUEUE" >/dev/null; then
+            git fetch origin "$QUEUE"
+            # bài đã duyệt nhưng chưa tới 2h đăng cũng tính là đã có
+            git checkout "origin/$QUEUE" -- "$POSTS" 2>/dev/null || true
+          else
+            git push origin "HEAD:refs/heads/$QUEUE"
+            git fetch origin "$QUEUE"
+          fi
+          pending=$(git ls-remote --heads origin 'blog/*' | sed 's#.*refs/heads/blog/##' | paste -sd, -)
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
+
+      - name: AI viết bài
+        id: write
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: |
+          python seo_auto/write_post.py --tools ../claude-seo/scripts --skip "${{ steps.queue.outputs.pending }}" --out /tmp/post.json
+          echo "slug=$(python -c 'import json;print(json.load(open("/tmp/post.json"))["slug"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Đưa bài vào hàng chờ
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.write.outputs.slug }}
+        run: |
+          file="$POSTS/$SLUG.md"
+          cp "$file" /tmp/post.md
+          git stash --include-untracked
+          if [ "$AUTO_PUBLISH" = "true" ]; then
+            git checkout -B "$QUEUE" "origin/$QUEUE"
+            mkdir -p "$POSTS" && cp /tmp/post.md "$file"
+            git add "$file" && git commit -m "Bài blog mới (tự đăng 2h sáng): $SLUG"
+            git push origin "$QUEUE"
+            echo "link=https://github.com/${{ github.repository }}/blob/$QUEUE/$file" >> "$GITHUB_OUTPUT"
+          else
+            git checkout -B "blog/$SLUG" "origin/$QUEUE"
+            mkdir -p "$POSTS" && cp /tmp/post.md "$file"
+            git add "$file" && git commit -m "Bài blog nháp: $SLUG"
+            git push origin "blog/$SLUG"
+            title=$(python -c 'import json;print(json.load(open("/tmp/post.json"))["title"])')
+            body="Bài AI viết, chờ anh duyệt. Đọc bài: tab Files changed hoặc https://github.com/${{ github.repository }}/blob/blog/$SLUG/$file
+          Đồng ý thì bấm Merge pull request, bài lên web lúc 2h sáng. Không đăng thì bấm Close."
+            pr=$(gh api "repos/${{ github.repository }}/pulls" -f title="Bài blog: $title" -f head="blog/$SLUG" -f base="$QUEUE" -f body="$body" --jq .html_url) \
+              || pr="https://github.com/${{ github.repository }}/compare/$QUEUE...blog/$SLUG?expand=1"
+            echo "link=$pr" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Báo Telegram
+        if: always() && env.TELEGRAM_BOT_TOKEN != ''
+        env:
+          LINK: ${{ steps.push.outputs.link }}
+          OUTCOME: ${{ steps.write.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'EOF'
+          import json, os, requests
+          auto = os.environ.get("AUTO_PUBLISH") == "true"
+          try:
+              p = json.load(open("/tmp/post.json"))
+          except Exception:
+              p = {}
+          link = os.environ.get("LINK", "")
+          if p.get("ok") and link:
+              act = ("Bài sẽ tự lên web lúc 2h sáng. Xem bài: " if auto else
+                     "Anh đọc bài rồi bấm Merge pull request để duyệt (lên web lúc 2h sáng), không đăng thì bấm Close:\n")
+              txt = (f"📝 BÀI BLOG MỚI\n{p['title']}\n{p.get('description', '')}\n"
+                     f"{p.get('words')} chữ. {act}{link}")
+              if p.get("seo_findings"):
+                  txt += "\nLưu ý SEO: " + "; ".join(p["seo_findings"])[:500]
+          else:
+              err = "; ".join(p.get("errors", [])) or p.get("reason", "")
+              txt = f"⚠️ Blog SEO: AI chưa viết được bài ({err[:300] or os.environ.get('OUTCOME')}). Chi tiết: {os.environ['RUN_URL']}"
+          requests.post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage",
+                        data={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": txt}, timeout=30)
+          EOF
+
+  dang-bai:
+    if: (github.event_name == 'schedule' && github.event.schedule == '0 19 * * *') || (github.event_name == 'workflow_dispatch' && inputs.viec == 'dang-bai')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Chép bài đã duyệt sang main
+        id: publish
+        run: |
+          git config user.name "fitman-seo-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git ls-remote --exit-code --heads origin "$QUEUE" >/dev/null; then
+            echo "Chưa có nhánh $QUEUE"; exit 0
+          fi
+          git fetch origin "$QUEUE"
+          # chỉ lấy thư mục bài viết, không đụng code khác
+          git checkout "origin/$QUEUE" -- "$POSTS" 2>/dev/null || { echo "Chưa có bài"; exit 0; }
+          if git diff --cached --quiet; then
+            echo "Không có bài mới"; exit 0
+          fi
+          new=$(git diff --cached --name-only --diff-filter=A -- "$POSTS" | xargs -r -n1 basename | sed 's/\.md$//' | paste -sd, -)
+          git commit -m "Đăng bài blog: ${new:-cập nhật bài}"
+          git push origin HEAD:main
+          echo "new=$new" >> "$GITHUB_OUTPUT"
+
+      - name: Báo Telegram
+        if: steps.publish.outputs.new != '' && env.TELEGRAM_BOT_TOKEN != ''
+        env:
+          NEW: ${{ steps.publish.outputs.new }}
+          SITE: ${{ vars.SITE_URL || 'https://chatbot-fitman.onrender.com' }}
+        run: |
+          links=$(echo "$NEW" | tr ',' '\n' | sed "s#^#$SITE/blog/#")
+          curl -s -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=✅ Đã đăng bài blog lên web (Render đang chạy lại vài phút):
+          $links" > /dev/null

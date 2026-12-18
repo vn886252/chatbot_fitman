@@ -208,6 +208,8 @@ def fill_home(page: str) -> str:
     page = page.replace("<!-- SEO_FAQ -->", home_faq_html(), 1)
     page = page.replace("<!-- SEO_JSONLD -->", home_jsonld(), 1)
     page = page.replace("<!-- SEO_PRODUCT_LINKS -->", home_product_links(), 1)
+    from app import blog  # import muộn: blog.py dùng lại hàm của file này
+    page = page.replace("<!-- SEO_BLOG_LINK -->", blog.home_links_html(), 1)
     return page
 
 
@@ -222,6 +224,8 @@ def sitemap_xml() -> str:
             f"  <url>\n    <loc>{html.escape(abs_url(product_path(p)))}</loc>\n"
             f"    <image:image><image:loc>{html.escape(img)}</image:loc></image:image>\n  </url>"
         )
+    from app import blog
+    rows += blog.sitemap_rows()
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
@@ -337,7 +341,7 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-  <link rel="stylesheet" href="/static/css/style.css?v=3.5" />
+  <link rel="stylesheet" href="/static/css/style.css?v=3.6" />
   <link rel="preload" as="image" href="{e(p.get('image', ''))}" />
 {jsonld}
 {pixel_snippet}

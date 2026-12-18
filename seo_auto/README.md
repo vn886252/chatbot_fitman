@@ -45,3 +45,25 @@ python seo_auto/run_seo.py --tools claude-seo/scripts
 ```
 
 Thêm `--no-telegram`, `--no-indexnow`, `--no-pagespeed` để bỏ từng phần.
+
+---
+
+# Blog SEO tự động (AI viết bài)
+
+File `.github/workflows/seo-blog.yml` + `seo_auto/write_post.py`.
+
+- **Thứ 2 và thứ 5, 9h sáng:** AI (OpenAI) viết 1 bài theo chủ đề kế tiếp trong
+  `seo_auto/blog_topics.json`. Cách lên dàn ý theo claude-seo (content brief: từ khoá chính,
+  ý định người tìm, H2, FAQ, link nội bộ) + bảng sự thật của shop (giá, size, chính sách).
+  Bài bị kiểm tra trước khi gửi: độ dài, tiêu đề/mô tả, giá và size đúng bảng giá, không nhắc
+  sàn TMĐT, link sản phẩm có thật, rồi chấm bằng page_checks.py. Sai thì AI viết lại.
+- **Duyệt:** bài nằm ở nhánh `blog/<tên-bài>`, có pull request vào nhánh `blog-cho-dang`.
+  Telegram báo link. Bấm **Merge pull request** là duyệt, **Close** là bỏ.
+  Muốn bỏ bước duyệt: thêm Variable `BLOG_AUTO_PUBLISH` = `true`.
+- **2h sáng mỗi ngày:** bài đã duyệt được chép sang `main` (Render chạy lại lúc vắng khách).
+- Bài nằm trong `backend/app/content/blog/*.md`, hiện ở `/blog` và `/blog/<tên-bài>`, tự vào
+  sitemap. Sửa tay bài thì sửa file `.md` đó.
+- Hết chủ đề thì Telegram báo: thêm dòng mới vào `blog_topics.json`.
+
+Cần thêm Secret `OPENAI_API_KEY` (chép từ Render). Đổi model AI bằng Variable `OPENAI_MODEL`
+(mặc định gpt-4o-mini như bot).
