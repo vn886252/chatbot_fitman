@@ -1,0 +1,33 @@
+{
+  "front": {
+    "path": "F:\\project fitman\\_blog_repo\\static\\products\\items\\ao-gym-mau-moi-r4-ftgu-kem-cat.jpg",
+    "box": [
+      0.691,
+      0.591,
+      1.0,
+      0.988
+    ]
+  },
+  "back": {
+    "path": "F:\\project fitman\\_blog_repo\\static\\products\\items\\ao-gym-mau-moi-r4-ftgu-kem-cat.jpg",
+    "box": [
+      0.215,
+      0.089,
+      1.0,
+      0.746
+    ]
+  },
+  "logo": null,
+  "inset": {
+    "path": "F:\\project fitman\\_blog_repo\\static\\products\\items\\ao-gym-mau-moi-r4-ftgu-kem-cat.jpg",
+    "box": [
+      0.506,
+      0.489,
+      1.0,
+      1.0
+    ]
+  },
+  "color": "off-white",
+  "front_design": "A small yellow outlined angular R with a tiny red accent on the left chest, and fine dark cursive lettering on the right chest.",
+  "back_design": "A large yellow outlined angular R with small red FTGU. lettering to its right and dark cursive lettering below."
+}
