@@ -11,7 +11,7 @@ Mỗi lần chạy:
   5. Lưu backend/app/content/blog/<slug>.md và in kết quả (JSON) cho GitHub Actions.
 
 Cần biến môi trường OPENAI_API_KEY. Mặc định dùng gpt-6.2-sol (lùi sang gpt-6.1-terra, gpt-4o-mini nếu lỗi);
-đổi bằng biến OPENAI_MODEL.
+đổi bằng biến BLOG_OPENAI_MODEL.
 """
 from __future__ import annotations
 
@@ -145,8 +145,9 @@ def _parse_json(text: str) -> Dict[str, Any]:
 def call_ai(messages: List[Dict[str, str]]) -> Dict[str, Any]:
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
-        raise SystemExit("Thiếu OPENAI_API_KEY")
-    chosen = os.environ.get("OPENAI_MODEL", "").strip()
+        raise RuntimeError("Thiếu OPENAI_API_KEY")
+    # Biến riêng cho blog: OPENAI_MODEL trong .env máy kyle là model của chatbot (gpt-4o-mini)
+    chosen = os.environ.get("BLOG_OPENAI_MODEL", "").strip()
     models = [chosen] if chosen else ([USED_MODEL["m"]] if "m" in USED_MODEL else DEFAULT_MODELS)
     base = (os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/")
     last = ""
@@ -166,10 +167,10 @@ def call_ai(messages: List[Dict[str, str]]) -> Dict[str, Any]:
             last = f"{model}: {r.status_code} {r.text[:300]}"
             print(f"OpenAI lỗi {last}", file=sys.stderr)
             if r.status_code in (401, 429) and "quota" in r.text.lower():
-                raise SystemExit(f"OpenAI lỗi (hết tiền hoặc key sai) {last}")
+                raise RuntimeError(f"OpenAI lỗi (hết tiền hoặc key sai) {last}")
             if r.status_code != 400 or "model" in r.text.lower() and "not" in r.text.lower() and "exist" in r.text.lower():
                 break  # lỗi không do tham số: thử model kế tiếp
-    raise SystemExit(f"OpenAI lỗi {last}")
+    raise RuntimeError(f"OpenAI lỗi {last}")
 
 
 def check_post(data: Dict[str, Any], topic: Dict[str, Any], with_images: bool = False) -> List[str]:

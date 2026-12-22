@@ -65,5 +65,5 @@ File `.github/workflows/seo-blog.yml` + `seo_auto/write_post.py`.
   sitemap. Sửa tay bài thì sửa file `.md` đó.
 - Hết chủ đề thì Telegram báo: thêm dòng mới vào `blog_topics.json`.
 
-Cần thêm Secret `OPENAI_API_KEY` (chép từ Render). Đổi model AI bằng Variable `OPENAI_MODEL`
+Cần thêm Secret `OPENAI_API_KEY` (chép từ Render). Đổi model AI bằng Variable `BLOG_OPENAI_MODEL`
 (mặc định gpt-6.2-sol, khoảng 0,02-0,03$ một bài; lỗi thì tự lùi sang gpt-6.1-terra).

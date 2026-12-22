@@ -411,7 +411,7 @@ async def _make_and_send(bot, chat_id: int, args: list[str]):
     try:
         d = await asyncio.to_thread(create_draft, args)
         await _send_draft(bot, chat_id, d)
-    except Exception as e:
+    except (Exception, SystemExit) as e:  # SystemExit: không để lỗi AI làm tắt cả bot
         logger.error("blog lỗi", exc_info=True)
         try:
             await _tg(bot.send_message, chat_id=chat_id, text=f"❌ Bài blog lỗi: {e}")
@@ -478,7 +478,7 @@ async def on_button(update, context):
                 drafts.pop(draft_id, None)
                 await _tg(q.edit_message_text, f"✅ ĐÃ DUYỆT: {d['article']['title']}\n2h sáng bài lên web: {url}",
                           disable_web_page_preview=True)
-            except Exception as e:
+            except (Exception, SystemExit) as e:
                 await _tg(q.edit_message_text, _summary(d) + f"\n\n❌ Chưa đăng được: {e}", reply_markup=_keyboard(draft_id))
         elif action == "bl_img":
             await _tg(q.edit_message_text, "🖼 Đang tạo 2 ảnh khác...")
@@ -492,7 +492,7 @@ async def on_button(update, context):
                 d["images"], d["image_note"] = render_images(d["topic"], d["article"])
             await asyncio.to_thread(redo)
             await _send_draft(context.bot, chat_id, d)
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         logger.error("Nút blog lỗi", exc_info=True)
         try:
             await context.bot.send_message(chat_id=chat_id, text=f"❌ {e}")
@@ -519,7 +519,7 @@ async def scheduler_loop(bot):
                 save_state(st)
                 await _tg(bot.send_message, chat_id=st["auto"]["chat_id"], text="⏰ Tới lịch viết bài blog, em đang viết + tạo ảnh...")
                 await _make_and_send(bot, st["auto"]["chat_id"], [])
-        except Exception:
+        except (Exception, SystemExit):
             logger.error("blog scheduler lỗi", exc_info=True)
         await asyncio.sleep(60)
 

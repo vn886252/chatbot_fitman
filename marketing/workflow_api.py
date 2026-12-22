@@ -233,7 +233,28 @@ def build_qwen_image_prompt(raw_ui: dict, product_image_name: str, prompt_text: 
             "inputs": inputs
         }
 
+    if is_new_qwen:
+        # 2 LoRA (226 Lenovo, 208 Fedor) để độ mạnh 0.0 ở bước này = không có tác dụng.
+        # Bỏ qua hẳn 2 node để máy chưa có file LoRA vẫn vẽ được (ComfyUI từ chối nếu thiếu file).
+        _bypass_lora_nodes(prompt_g1, ["226", "208"])
+
     return prompt_g1
+
+
+def _bypass_lora_nodes(prompt: dict, node_ids: list[str]) -> None:
+    """Nối thẳng đầu vào model/clip của LoraLoader sang các node đang dùng nó, rồi xoá node LoRA."""
+    for nid in node_ids:
+        node = prompt.get(nid)
+        if not node or node.get("class_type") != "LoraLoader":
+            continue
+        if node["inputs"].get("strength_model", 0) or node["inputs"].get("strength_clip", 0):
+            continue
+        src = {0: node["inputs"].get("model"), 1: node["inputs"].get("clip")}
+        for other in prompt.values():
+            for key, val in list(other["inputs"].items()):
+                if isinstance(val, list) and len(val) == 2 and str(val[0]) == nid and src.get(val[1]) is not None:
+                    other["inputs"][key] = src[val[1]]
+        del prompt[nid]
 
 # ==========================================
 # PHASE 2: CHI CHAY GROUP 2 (MINIMAX H3 VIDEO 9:16)

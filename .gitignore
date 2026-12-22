@@ -39,3 +39,9 @@ backend/scripts/pancake_test_order.done
 # Kết quả chạy SEO tự động (chạy tay trên máy)
 seo_state/
 seo_report/
+
+# Thư mục riêng của bot blog trên máy kyle
+_blog_repo/
+_blog_repo_queue/
+_blog_thu/
+marketing/blog_state.json

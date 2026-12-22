@@ -73,7 +73,7 @@ jobs:
         id: write
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          BLOG_OPENAI_MODEL: ${{ vars.BLOG_OPENAI_MODEL }}
         run: |
           python seo_auto/write_post.py --tools ../claude-seo/scripts --skip "${{ steps.queue.outputs.pending }}" --out /tmp/post.json
           echo "slug=$(python -c 'import json;print(json.load(open("/tmp/post.json"))["slug"])')" >> "$GITHUB_OUTPUT"
