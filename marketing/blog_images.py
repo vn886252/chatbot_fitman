@@ -271,7 +271,9 @@ def crop_reference(views: dict, part: str) -> bytes | None:
         if other == part or not o or o.get("path") != v["path"]:
             continue
         ob = o["box"]
-        if (ob[2] - ob[0]) * (ob[3] - ob[1]) < area and _overlap(padded, ob):
+        # chỉ che ảnh NHỎ nằm đè (ảnh tròn/ô nhỏ ở góc). 2 người mẫu đứng cạnh nhau (CBUM_01) thì không che:
+        # che theo khung người bên cạnh làm mất nửa hình in (thử 22/12)
+        if (ob[2] - ob[0]) * (ob[3] - ob[1]) < 0.35 * area and _overlap(padded, ob):
             # ảnh tròn: tô elip (tô chữ nhật theo khung AI thì mất luôn hình in, thử R4 22/12)
             holes.append((ob, "ellipse" if other == "inset" else "rect"))
     if holes:
@@ -307,13 +309,13 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     scene = scene.strip().rstrip(".")
     color = views.get("color") or "matching"
     tail = f"{cfg['light_prompt']} {cfg['fit_prompt']} {cfg['body_prompt']} {cfg['camera_prompt']}"
-    head_ok = "The whole head is inside the frame with space above."
+    head_ok = "his whole head and hair fully inside the frame with clear space above his head"
     if side == "back":
         design = views.get("back_design", "")
         print_txt = "the same back as in <image1>" if _plain(design) else f"{design} on the back exactly as in <image1>"
-        return (f"A real photograph, {cfg['back_framing']}, of a young Vietnamese man with short black hair and {build}, "
-                f"seen from behind, turned away from the camera, his face not visible. Setting and pose: {scene}. {head_ok} "
-                f"He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
+        return (f"A real photograph, {cfg['back_framing']}, {head_ok}, of a young Vietnamese man with short black hair "
+                f"and {build}, seen from behind, turned away from the camera, his face not visible. "
+                f"Setting and pose: {scene}. He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
     n = 2 if host else 1
     shirt, logo_ref = f"<image{n}>", f"<image{n + 1}>"
     design = views.get("front_design", "")
@@ -325,8 +327,14 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
         front = f"{design} exactly as in {shirt}; nothing else printed on the front"
     who = (f"the man from <image1> with the same face, hair and skin tone, new pose and new expression, with {build}"
            if host else f"a Vietnamese man in his mid twenties with short black hair and {build}")
-    return (f"A real photograph, {cfg['front_framing']}, of {who}, facing the camera. Setting and pose: {scene}. "
-            f"{head_ok} He wears the {color} T-shirt from {shirt}: {front}. {tail}")
+    return (f"A real photograph, {cfg['front_framing']}, {head_ok}, of {who}, facing the camera. "
+            f"Setting and pose: {scene}. He wears the {color} T-shirt from {shirt}: {front}. {tail}")
+
+
+def guessed_print(views: dict, side: str) -> bool:
+    """Ảnh tham chiếu lấy từ ảnh ghép nhiều góc (không phải ảnh chọn tay): chữ nhỏ trên áo dễ bị AI đoán sai."""
+    v = views.get(side) or {}
+    return bool(v) and not str(v.get("path", "")).startswith(str(REFS_DIR))
 
 
 def build_phase1(ref_names: list[str], prompt: str, seed: int, cfg: dict) -> dict:

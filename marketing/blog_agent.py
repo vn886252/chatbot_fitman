@@ -298,6 +298,14 @@ def plan_shots(d: dict, count: int) -> list[tuple[int, str]]:
     return [(i % n_scenes, sides[i % len(sides)]) for i in range(start, start + count)]
 
 
+def _guessed(d: dict, side: str) -> bool:
+    try:
+        import blog_images
+        return blog_images.guessed_print(d["views"], side)
+    except Exception:
+        return False
+
+
 def render_candidate(d: dict, scene_idx: int, side: str) -> tuple[bytes, str]:
     import blog_images
     scene = d["article"]["images"][scene_idx]["scene"]
@@ -734,6 +742,8 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
         save_draft(d)
         ok += 1
         caption = f"Ảnh {n} • {SIDE_VI[side]} • {d['article']['images'][scene_idx]['alt']}\n({note})"
+        if side == "back" and _guessed(d, side):
+            caption += "\n⚠️ Ảnh lưng mẫu này lấy từ ảnh ghép bị che một phần: xem kỹ chữ trên lưng trước khi chọn."
         await _tg(bot.send_photo, chat_id=chat_id, photo=io.BytesIO(img), caption=caption[:1000],
                   reply_markup=_pick_keyboard(d["id"], n))
     d["drawing"] = False

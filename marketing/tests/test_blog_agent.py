@@ -96,11 +96,12 @@ VIEWS = {"color": "black", "front_design": "one small round orange logo on the l
 def test_prompts_are_real_photo_style_with_new_model_and_logo_reference():
     cfg = bi.config()
     back = bi.build_prompt_text("old concrete basketball court in Vietnam", "back", VIEWS, cfg)
-    assert back.startswith("A real photograph, thighs-up framing, of a young Vietnamese man")
+    assert back.startswith("A real photograph, thighs-up framing, his whole head and hair fully inside the frame")
     assert "seen from behind" in back and "from <image1> with a large orange four-panel print on the back" in back
     assert "<image2>" not in back
     front = bi.build_prompt_text("old concrete basketball court in Vietnam", "front", VIEWS, cfg, logo=True)
-    assert front.startswith("A real photograph, waist-up framing, of a Vietnamese man in his mid twenties")
+    assert front.startswith("A real photograph, waist-up framing, his whole head")
+    assert "of a Vietnamese man in his mid twenties" in front
     assert "T-shirt from <image1>: one small round orange logo on the left chest exactly as in <image2>" in front
     host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True)
     assert "the man from <image1> with the same face" in host and "T-shirt from <image2>" in host
@@ -266,6 +267,23 @@ def test_small_inset_of_the_other_side_is_painted_out_of_the_big_crop(tmp_path):
     front = Image.open(io.BytesIO(bi.crop_reference(v, "front"))).convert("RGB")
     w, h = front.size
     assert red(front.getpixel((w // 2, h // 2)))  # ảnh nhỏ giữ nguyên
+
+
+def test_side_by_side_models_are_not_painted_over(tmp_path):
+    from PIL import Image, ImageDraw
+    img = tmp_path / "cbum.jpg"
+    im = Image.new("RGB", (1000, 1000), (250, 250, 250))
+    ImageDraw.Draw(im).rectangle([400, 300, 950, 1000], fill=(10, 10, 10))  # áo đen người quay lưng
+    im.save(img)
+    v = {"front": {"path": str(img), "box": [0.425, 0.012, 0.983, 0.516]},
+         "back": {"path": str(img), "box": [0.267, 0.363, 1.0, 0.983]}}
+    back = Image.open(io.BytesIO(bi.crop_reference(v, "back"))).convert("RGB")
+    # điểm áo nằm trong vùng 2 khung đè nhau vẫn là áo đen, không bị tô màu nền
+    x = int((0.45 - 0.363 + 0.03 * 0.62) / (0.62 * 1.06) * back.width)
+    y = int((0.7 - 0.267 + 0.03 * 0.733) / (0.733 * 1.03) * back.height)
+    assert sum(back.getpixel((x, y))) < 100
+    assert bi.guessed_print(v, "back") is True
+    assert bi.guessed_print({"back": {"path": str(bi.REFS_DIR / "B1_back.jpg")}}, "back") is False
 
 
 def test_vision_failure_falls_back_to_the_printed_side(tmp_path, monkeypatch):
