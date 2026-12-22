@@ -3,7 +3,7 @@ title: Hướng dẫn cách chọn size áo gym oversize theo dáng
 description: Nắm cách chọn size áo gym oversize theo chiều cao, cân nặng và dáng người, biết khi nào nên lên size nếu có bụng và cách kiểm tra áo khi vai to.
 date: 2026-12-22
 keyword: cách chọn size áo gym oversize
-products: B1
+products: B1, R4, R9
 image: /static/blog/cach-chon-size-ao-gym-oversize-1.jpg
 image_alt: Mẫu nam mặc áo gym oversize bóng rổ B1 cầm bóng trên sân bóng rổ
 ---
@@ -38,6 +38,8 @@ Ví dụ, anh em cao 1m74, nặng 78kg và có bụng thì size gốc là L, sau
 Đường may vai nằm thấp hơn điểm vai không nhất thiết là áo quá rộng. Form này vốn có vai rộng, nách rộng và tay dài ngang khuỷu. Khi thử, anh em đưa hai tay ra trước như lúc chuẩn bị đẩy tạ, rồi giơ tay qua đầu. Để ý xem nách có cấn, lưng trên có bị kéo căng hoặc thân áo có xô lên đến mức phải chỉnh lại không.
 
 Chẳng hạn, anh em cao 1m78, nặng 80kg, vai to nhưng không có bụng thì cứ bắt đầu với L. Nếu cử động thoải mái, không cần lên XL chỉ vì vai to. Khi tham khảo [áo Basketball Championship Đen B1](/san-pham/ao-gym-mau-moi-b1-basketball-den), anh em có thể dùng đúng cách kiểm tra này thay vì đoán size dựa trên ảnh mẫu.
+
+Các mẫu cùng form oversize như [áo RAW FTGU Kem Cát R4](/san-pham/ao-gym-mau-moi-r4-ftgu-kem-cat) hay [áo RAW From The Ground Up Đen Basic R9](/san-pham/ao-gym-mau-moi-r9-raw-ftgu-basic-den) cũng chọn size theo đúng các mốc cân nặng ở trên.
 
 ![Mặt sau áo gym oversize B1 khi mặc: vai rơi, form rộng thoải mái](/static/blog/cach-chon-size-ao-gym-oversize-2.jpg)
 
