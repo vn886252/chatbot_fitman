@@ -63,6 +63,13 @@ CONVS = {
 }
 
 
+@pytest.fixture(autouse=True)
+def fresh_orders(tmp_path, monkeypatch):
+    """Mỗi test một orders.json riêng (đơn cùng khách trong ngày sẽ bị gộp)."""
+    from app.services import order_service
+    monkeypatch.setattr(order_service, "ORDERS_FILE", tmp_path / "orders.json")
+
+
 @pytest.fixture
 def graph(monkeypatch):
     calls = []
@@ -258,6 +265,19 @@ def test_facebook_unreadable_asks_owner_and_uses_owner_info(graph, fake, tg):
     _say("mẫu 49 size XL sđt 0901234567 đc 12 phan đăng lưu, phường đức nhuận, hcm")
     t = tg[-1]["text"]
     assert "XEM TRƯỚC ĐƠN PANCAKE" in t and "Còn thiếu" not in t and "B2" in t
+
+
+def test_existing_pos_order_same_phone_no_button(graph, fake, tg):
+    """Chạy thử chat thật 22/12: đơn #7950 đã lên rồi mà bản xem trước vẫn có nút lên đơn."""
+    import time
+    now = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 3600))
+    fake.pos_orders.append({"id": 7950, "status": 0, "inserted_at": now, "bill_full_name": "Dương Hoàng Nghiệp",
+                            "bill_phone_number": "0900000452", "shipping_address": {"phone_number": "0900000452"}})
+    _tap(f"lendon_{NGHIEP}")
+    _say("6, 14")
+    t = tg[-1]["text"]
+    assert "XEM TRƯỚC ĐƠN PANCAKE" in t and "POS đã có đơn #7950 cùng SĐT" in t and tg[-1]["kb"] is None
+    assert fake.posts == []
 
 
 def test_unknown_name_and_help(graph, fake, tg):
