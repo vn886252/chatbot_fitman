@@ -25,6 +25,10 @@ from typing import Any, Dict, List, Optional
 from app import seo
 
 POSTS_DIR = os.path.join(os.path.dirname(__file__), "content", "blog")
+# Ảnh bài viết (ComfyUI tạo trên máy kyle) nằm ở static/blog/, luôn cắt sẵn 1200x1500 (4:5)
+BLOG_IMG_PREFIX = "/static/blog/"
+BLOG_IMG_W, BLOG_IMG_H = 1200, 1500
+IMG_LINE_RE = re.compile(r"^!\[([^\]]*)\]\((/static/blog/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp))\)$")
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -124,6 +128,15 @@ def md_to_html(md: str) -> str:
             flush_para()
             flush_list()
             continue
+        img = IMG_LINE_RE.match(line)
+        if img:
+            flush_para()
+            flush_list()
+            alt = html.escape(img.group(1), quote=True)
+            blocks.append(f'<figure class="blog-figure"><img src="{img.group(2)}" alt="{alt}" loading="lazy" '
+                          f'width="{BLOG_IMG_W}" height="{BLOG_IMG_H}" />'
+                          + (f"<figcaption>{alt}</figcaption>" if alt else "") + "</figure>")
+            continue
         h = re.match(r"^(#{2,3})\s+(.*)$", line)
         ul = re.match(r"^[-*]\s+(.*)$", line)
         ol = re.match(r"^\d+[.)]\s+(.*)$", line)
@@ -153,6 +166,7 @@ def md_to_html(md: str) -> str:
 
 
 def word_count(md: str) -> int:
+    md = re.sub(r"^!\[[^\]]*\]\([^)]*\)$", "", md, flags=re.M)
     return len(re.findall(r"\w+", re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", md)))
 
 
@@ -188,7 +202,7 @@ def _head(title: str, desc: str, url: str, image: str, og_type: str, jsonld: str
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-  <link rel="stylesheet" href="/static/css/style.css?v=3.6" />
+  <link rel="stylesheet" href="/static/css/style.css?v=3.7" />
 {jsonld}
 {pixel}
 </head>
@@ -258,7 +272,10 @@ def post_page(post: Dict[str, Any], pixel_snippet: str = "") -> str:
         for p in prods
     )
     hero_src = post.get("image") or (prods[0].get("image") if prods else "")
-    hero = (f'<img class="blog-hero" src="{e(hero_src)}" alt="{e(post["title"])}" width="600" height="660" fetchpriority="high" />'
+    own = str(hero_src).startswith(BLOG_IMG_PREFIX)
+    w, h = (BLOG_IMG_W, BLOG_IMG_H) if own else (600, 660)
+    hero = (f'<img class="blog-hero{" blog-hero-own" if own else ""}" src="{e(hero_src)}" '
+            f'alt="{e(post.get("image_alt") or post["title"])}" width="{w}" height="{h}" fetchpriority="high" />'
             if hero_src else "")
     others = [p for p in load_posts() if p["slug"] != post["slug"]][:3]
     more = "".join(f'<li><a href="{e(post_path(p))}">{e(p["title"])}</a></li>' for p in others)

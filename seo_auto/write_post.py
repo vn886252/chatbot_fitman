@@ -10,7 +10,7 @@ Mỗi lần chạy:
   4. Chấm bài bằng page_checks.py của claude-seo (nếu có --tools).
   5. Lưu backend/app/content/blog/<slug>.md và in kết quả (JSON) cho GitHub Actions.
 
-Cần biến môi trường OPENAI_API_KEY. Mặc định dùng gpt-6.3-astra (lùi sang gpt-6.2-sol, gpt-4o-mini nếu lỗi);
+Cần biến môi trường OPENAI_API_KEY. Mặc định dùng gpt-6.2-sol (lùi sang gpt-6.1-terra, gpt-4o-mini nếu lỗi);
 đổi bằng biến OPENAI_MODEL.
 """
 from __future__ import annotations
@@ -102,7 +102,18 @@ def product_lines(ids: str) -> List[Dict[str, str]]:
     return out
 
 
-def brief(topic: Dict[str, Any], prods: List[Dict[str, str]]) -> str:
+IMAGE_RULES = """
+ẢNH MINH HOẠ: thêm vào JSON khoá "images" gồm đúng 2 phần tử {"scene": "...", "alt": "..."}.
+- Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, MẶC ĐÚNG MẪU ÁO ĐẦU TIÊN trong danh sách sản phẩm.
+- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI + tư thế hợp nội dung bài (máy vẽ ảnh chỉ làm được cảnh
+  ngoài trời: sân bóng rổ, đường phố, công viên, sân thượng, bãi tập ngoài trời), vd: "outdoor street basketball
+  court at golden hour, arms crossed, confident pose, full upper body visible". Không mô tả lại chiếc áo, không nhắc chữ in trên áo,
+  không thêm chữ/logo, không người thứ hai. 2 ảnh khác bối cảnh hoặc tư thế.
+- alt: tiếng Việt, 8-15 chữ tả đúng ảnh, có liên quan từ khoá chính.
+- Ảnh 1 đặt đầu bài, ảnh 2 đặt giữa bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
+
+
+def brief(topic: Dict[str, Any], prods: List[Dict[str, str]], with_images: bool = False) -> str:
     plist = "\n".join(f"- {p['name']} (mã {p['id']}, {p['fabric']}): {p['desc']} -> link {p['url']}" for p in prods)
     others = [p["title"] for p in blog.load_posts()][:10]
     return f"""CONTENT BRIEF
@@ -115,12 +126,13 @@ Bài đã có trên blog (đừng viết trùng ý): {', '.join(others) or 'chư
 
 {SHOP_FACTS}
 
-{RULES}"""
+{RULES}{IMAGE_RULES if with_images else ""}"""
 
 
-# Model viết bài: thông minh nhất của OpenAI (bảng giá chính thức 12/2026: gpt-6.3-astra 8$/40$ mỗi
-# 1 triệu token, ~0,15$ một bài). Không gọi được thì lùi dần sang model rẻ hơn.
-DEFAULT_MODELS = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-4o-mini"]
+# Model viết bài (bảng giá OpenAI 12/2026, mỗi 1 triệu token vào/ra): gpt-6.2-sol 2$/10$, khoảng
+# 0,02-0,03$ một bài, viết tốt hơn hẳn gpt-4o-mini. Kyle 22/12: không cần astra (8$/40$) cho bài SEO.
+# Không gọi được thì lùi sang model rẻ hơn.
+DEFAULT_MODELS = ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-4o-mini"]
 USED_MODEL: Dict[str, str] = {}
 
 
@@ -160,7 +172,7 @@ def call_ai(messages: List[Dict[str, str]]) -> Dict[str, Any]:
     raise SystemExit(f"OpenAI lỗi {last}")
 
 
-def check_post(data: Dict[str, Any], topic: Dict[str, Any]) -> List[str]:
+def check_post(data: Dict[str, Any], topic: Dict[str, Any], with_images: bool = False) -> List[str]:
     errs: List[str] = []
     title = str(data.get("title", "")).strip()
     desc = str(data.get("description", "")).strip()
@@ -202,6 +214,11 @@ def check_post(data: Dict[str, Any], topic: Dict[str, Any]) -> List[str]:
             errs.append(f"link {href} không có trên web (chỉ dùng link được cho)")
     if len([h for h in links if h in valid]) < 2:
         errs.append("cần ít nhất 2 link nội bộ")
+    if with_images:
+        imgs = data.get("images")
+        if not isinstance(imgs, list) or len(imgs) < 2 or not all(
+                isinstance(i, dict) and str(i.get("scene", "")).strip() and str(i.get("alt", "")).strip() for i in imgs[:2]):
+            errs.append('thiếu "images": cần đúng 2 ảnh, mỗi ảnh có "scene" (tiếng Anh) và "alt" (tiếng Việt)')
     return errs
 
 

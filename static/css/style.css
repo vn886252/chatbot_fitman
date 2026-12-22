@@ -2818,3 +2818,7 @@ button {
 .blog-item small { color: var(--text-sub); }
 @media (max-width: 768px) { .blog-article h1, .blog-title { font-size: 1.5rem; } }
 .blog-hero { display: block; width: 100%; max-width: 380px; height: auto; border-radius: 16px; border: 1px solid var(--border); margin: 0 0 24px; }
+.blog-hero-own { max-width: 560px; }
+.blog-figure { margin: 24px 0; }
+.blog-figure img { display: block; width: 100%; max-width: 560px; height: auto; border-radius: 14px; border: 1px solid var(--border); }
+.blog-figure figcaption { font-size: 0.82rem; color: var(--text-sub); margin-top: 6px; }

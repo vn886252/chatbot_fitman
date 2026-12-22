@@ -1,6 +1,8 @@
 name: Blog SEO tự động
 
-# viet-bai: thứ 2 và thứ 5, 9h sáng giờ VN, AI viết 1 bài nháp (seo_auto/write_post.py).
+# Từ 22/12 bài + ảnh do bot marketing trên máy kyle làm (marketing/blog_agent.py: AI viết,
+# ComfyUI tạo ảnh, duyệt bằng nút trên Telegram, đẩy vào nhánh blog-cho-dang).
+# viet-bai: chỉ chạy tay (Run workflow), AI viết 1 bài nháp không ảnh (seo_auto/write_post.py).
 #   - Mặc định: bài nằm ở nhánh blog/<tên-bài> + pull request vào nhánh blog-cho-dang,
 #     Telegram báo link đọc bài. Anh bấm Merge là duyệt.
 #   - Nếu đặt biến BLOG_AUTO_PUBLISH = true: bỏ bước duyệt, bài vào thẳng blog-cho-dang.
@@ -8,7 +10,6 @@ name: Blog SEO tự động
 #   Đăng lúc 2h vì mỗi lần main đổi, Render chạy lại và mất lịch sử chat.
 on:
   schedule:
-    - cron: "0 2 * * 1,4"
     - cron: "0 19 * * *"
   workflow_dispatch:
     inputs:
@@ -27,12 +28,13 @@ concurrency:
 env:
   QUEUE: blog-cho-dang
   POSTS: backend/app/content/blog
+  IMAGES: static/blog
   TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
   TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
 
 jobs:
   viet-bai:
-    if: (github.event_name == 'schedule' && github.event.schedule == '0 2 * * 1,4') || (github.event_name == 'workflow_dispatch' && inputs.viec == 'viet-bai')
+    if: github.event_name == 'workflow_dispatch' && inputs.viec == 'viet-bai'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -134,7 +136,7 @@ jobs:
           EOF
 
   dang-bai:
-    if: (github.event_name == 'schedule' && github.event.schedule == '0 19 * * *') || (github.event_name == 'workflow_dispatch' && inputs.viec == 'dang-bai')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.viec == 'dang-bai')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -153,6 +155,7 @@ jobs:
           git fetch origin "$QUEUE"
           # chỉ lấy thư mục bài viết, không đụng code khác
           git checkout "origin/$QUEUE" -- "$POSTS" 2>/dev/null || { echo "Chưa có bài"; exit 0; }
+          git checkout "origin/$QUEUE" -- "$IMAGES" 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "Không có bài mới"; exit 0
           fi

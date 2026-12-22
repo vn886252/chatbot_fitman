@@ -67,3 +67,11 @@ def test_empty_blog_is_noindex_and_hidden(tmp_path, monkeypatch):
     assert "noindex" in client.get("/blog").text
     assert "/blog" not in client.get("/sitemap.xml").text
     assert 'href="/blog"' not in client.get("/").text
+
+
+def test_blog_images_only_local_and_sized():
+    out = blog.md_to_html("![Anh em tập ngực](/static/blog/bai-1.jpg)\n\n![x](https://evil.com/a.jpg)\n\n![y](/static/blog/../x.jpg)")
+    assert '<img src="/static/blog/bai-1.jpg" alt="Anh em tập ngực" loading="lazy" width="1200" height="1500"' in out
+    assert "evil.com" not in out.split("<p>")[0] and "<img src=\"https" not in out
+    assert out.count("<img") == 1
+    assert blog.word_count("![a b c](/static/blog/x.jpg)\nmột hai") == 2
