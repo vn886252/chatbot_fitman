@@ -1,0 +1,12 @@
+--- C:/Users/cholo/AppData/Local/Temp/claude/s/550603996864/scratchpad/new/blog_agent.py	2026-12-22 17:13:37.322689000 +0700
++++ "/f/project fitman/marketing/blog_agent.py"	2026-12-22 17:19:17.043247100 +0700
+@@ -108,7 +108,8 @@
+ # 1-2. CHỌN CHỦ ĐỀ + VIẾT BÀI
+ # ------------------------------------------------------------------
+ def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 600) -> str:
+-    p = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout)
++    p = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
++                       encoding="utf-8", errors="replace", timeout=timeout)
+     if p.returncode != 0:
+         raise RuntimeError(f"{' '.join(cmd[:3])} lỗi: {(p.stderr or p.stdout).strip()[-300:]}")
+     return p.stdout
