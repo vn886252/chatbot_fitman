@@ -1,5 +1,9 @@
 {
-  "_ghi_chu": "Khung mặt trước/sau áo đã kiểm bằng mắt (22/12). image 0 = ảnh sản phẩm trên web, image 1 = static/products/new_models/model_<mã>.jpg. box = [ymin, xmin, ymax, xmax] từ 0 đến 1. Mẫu không có ở đây thì bot hỏi AI nhìn ảnh rồi lưu vào blog_views.json trên máy.",
-  "B1": {"n": 2, "front": {"image": 1, "box": [0.03, 0.0, 0.46, 0.44]}, "back": {"image": 0, "box": [0.0, 0.0, 1.0, 1.0]}},
-  "B2": {"n": 2, "front": {"image": 1, "box": [0.03, 0.0, 0.46, 0.44]}, "back": {"image": 0, "box": [0.0, 0.0, 1.0, 1.0]}}
+  "_ghi_chu": "Lời tả áo tiếng Anh cho AI vẽ (kiểm bằng mắt 22/12). Ảnh tham chiếu rõ nằm ở assets/blog_refs/<MÃ>_front.jpg, _back.jpg, _logo.jpg. Mẫu không có ở đây thì bot hỏi AI nhìn ảnh sản phẩm rồi lưu vào blog_views.json trên máy.",
+  "B1": {"color": "black",
+         "front_design": "one small round orange basketball logo on the left chest, with the text BASKETBALL LEAGUE CHAMPIONSHIP around it",
+         "back_design": "a large orange four-panel print of basketball player silhouettes with the words BASKETBALL CHAMPIONSHIP below it"},
+  "B2": {"color": "white",
+         "front_design": "one small round orange basketball logo on the left chest, with the text BASKETBALL LEAGUE CHAMPIONSHIP around it",
+         "back_design": "a large orange four-panel print of basketball player silhouettes with the words BASKETBALL CHAMPIONSHIP below it"}
 }

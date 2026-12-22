@@ -108,9 +108,10 @@ IMAGE_RULES = """
   quay mặt trước lẫn quay lưng (máy tự chọn), khung hình từ giữa đùi trở lên, trông như ảnh chụp thật.
 - scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI có thật ngoài đời + việc người mẫu đang làm, hợp nội dung bài
   (máy vẽ ảnh chỉ làm được cảnh ngoài trời: sân bóng rổ, đường phố, vỉa hè, công viên, bãi tập ngoài trời), vd:
-  "public outdoor basketball court on an overcast afternoon, soft even daylight, holding a basketball at his hip".
+  "old concrete neighborhood basketball court in Vietnam on an overcast afternoon, chain-link fence, trees and low
+  houses behind him, holding a basketball at his hip, small natural smile". Bối cảnh ở Việt Nam, đời thường.
   Ánh sáng dịu cho giống ảnh chụp thật: trời râm, bóng mát, nắng sớm nhẹ; tránh ngược sáng, nắng gắt, hoàng hôn,
-  đèn đêm (dễ ra ảnh như ghép). Không ghi hướng nhìn (trước/sau), không mô tả lại chiếc áo, không nhắc chữ in trên áo, không thêm chữ/logo,
+  đèn đêm (dễ ra ảnh như ghép). Không tả chân, giày, mặt đất (máy chụp nửa người). Không ghi hướng nhìn (trước/sau), không mô tả lại chiếc áo, không nhắc chữ in trên áo, không thêm chữ/logo,
   không người thứ hai, không dùng chữ kiểu "cinematic", "8k", "epic", "dramatic". 3 ảnh khác bối cảnh hoặc tư thế.
 - alt: tiếng Việt, 8-15 chữ tả đúng bối cảnh ảnh, có liên quan từ khoá chính.
 - Chủ shop chọn 1 ảnh đặt đầu bài, 1 ảnh giữa bài: KHÔNG chèn ảnh vào body, máy tự chèn."""

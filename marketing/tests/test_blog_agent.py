@@ -88,24 +88,62 @@ def test_summary_says_when_the_post_goes_live():
 
 
 # ---------------- workflow ảnh ----------------
-def test_back_shot_uses_only_the_shirt_and_front_shot_uses_host_face():
+VIEWS = {"color": "black", "front_design": "one small round orange logo on the left chest",
+         "back_design": "a large orange four-panel print", "front": {"path": "f", "box": [0, 0, 1, 1]},
+         "back": {"path": "b", "box": [0, 0, 1, 1]}, "logo": {"path": "l", "box": [0, 0, 1, 1]}}
+
+
+def test_prompts_are_real_photo_style_with_new_model_and_logo_reference():
     cfg = bi.config()
-    back = bi.build_phase1("ao.png", "street at noon", "back", 7, cfg, "host.jpg")
-    enc = back["8"]["inputs"]
-    assert enc["images.image_1"] == ["7", 0] and "images.image_2" not in enc and "6" not in back
-    assert "seen from behind" in enc["prompt"] and "face not visible" in enc["prompt"]
-    front = bi.build_phase1("ao.png", "street at noon", "front", 7, cfg, "host.jpg")
-    enc = front["8"]["inputs"]
-    assert enc["images.image_1"] == ["6", 0] and enc["images.image_2"] == ["7", 0]
-    assert front["6"]["inputs"]["image"] == "host.jpg"
-    for api in (back, front):
-        k = api["10"]["inputs"]
-        assert (k["cfg"], k["steps"], k["sampler_name"]) == (1.0, 40, "euler")
-        assert (api["9"]["inputs"]["width"], api["9"]["inputs"]["height"]) == (1536, 1920)
-        text = api["8"]["inputs"]["prompt"].lower()
-        for bad in ("turf", "mandate", "8k", "cinematic"):
-            assert bad not in text
-        _assert_links_ok(api)
+    back = bi.build_prompt_text("old concrete basketball court in Vietnam", "back", VIEWS, cfg)
+    assert back.startswith("A real photograph, thighs-up framing, of a young Vietnamese man")
+    assert "seen from behind" in back and "from <image1> with a large orange four-panel print on the back" in back
+    assert "<image2>" not in back
+    front = bi.build_prompt_text("old concrete basketball court in Vietnam", "front", VIEWS, cfg, logo=True)
+    assert front.startswith("A real photograph, waist-up framing, of a Vietnamese man in his mid twenties")
+    assert "T-shirt from <image1>: one small round orange logo on the left chest exactly as in <image2>" in front
+    host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True)
+    assert "the man from <image1>" in host and "T-shirt from <image2>" in host and "exactly as in <image3>" in host
+    plain = bi.build_prompt_text("court", "front", {**VIEWS, "front_design": "plain"}, cfg)
+    assert "same plain front as in <image1>" in plain
+    for text in (back, front, host, plain):
+        low = text.lower()
+        for bad in ("turf", "mandate", "8k", "cinematic", "smooth"):
+            assert bad not in low
+        assert "same soft natural daylight" in text and "no studio light" in low
+
+
+def test_graph_uses_tested_settings_and_wires_every_reference():
+    cfg = bi.config()
+    api = bi.build_phase1(["ao.png", "logo.png"], "p", 7, cfg)
+    enc = api["8"]["inputs"]
+    assert enc["images.image_1"] == ["r1", 0] and enc["images.image_2"] == ["r2", 0]
+    assert api["r2"]["inputs"]["image"] == "logo.png" and "images.image_3" not in enc
+    k = api["10"]["inputs"]
+    assert (k["cfg"], k["steps"], k["sampler_name"], k["scheduler"]) == (1.0, 40, "euler", "simple")
+    assert (api["9"]["inputs"]["width"], api["9"]["inputs"]["height"]) == (1536, 1920)
+    assert api["4"]["inputs"]["device"] == "auto" and enc["resolution"] == 1024
+    assert not any(n["class_type"] == "LoraLoader" for n in api.values())
+    _assert_links_ok(api)
+
+
+def test_render_sends_shirt_and_logo_but_not_host_face(monkeypatch):
+    import types
+    sent, graphs = [], []
+    monkeypatch.setitem(sys.modules, "workflow_api", types.SimpleNamespace(
+        upload_image=lambda data, name: sent.append(name) or name))
+    monkeypatch.setattr(bi, "crop_reference", lambda v, part: b"x" if v.get(part) else None)
+    monkeypatch.setattr(bi, "run_comfy", lambda api: graphs.append(api) or b"png")
+    monkeypatch.setattr(bi, "_vram_lock", lambda: __import__("threading").Lock())
+    img, note = bi.render({"id": "B1"}, "court", "front", VIEWS, 5)
+    assert sent == ["blog_B1_front.png", "blog_B1_logo.png"] and img == b"png"
+    refs = [n["inputs"]["image"] for k, n in graphs[0].items() if k.startswith("r")]
+    assert refs == ["blog_B1_front.png", "blog_B1_logo.png"]
+    sent.clear()
+    bi.render({"id": "B1"}, "court", "back", VIEWS, 5)
+    assert sent == ["blog_B1_back.png"]
+    with pytest.raises(RuntimeError):
+        bi.render({"id": "B1"}, "court", "front", {**VIEWS, "front": None}, 5)
 
 
 def test_refiner_never_uses_fedor_and_lora_is_optional():
@@ -118,6 +156,7 @@ def test_refiner_never_uses_fedor_and_lora_is_optional():
     assert "fedor" not in json.dumps(with_lora) + json.dumps(without)
     _assert_links_ok(with_lora)
     _assert_links_ok(without)
+    assert cfg["refiner"] is False
 
 
 def _assert_links_ok(api):
@@ -129,26 +168,25 @@ def _assert_links_ok(api):
 
 def test_config_file_overrides_defaults(tmp_path, monkeypatch):
     f = tmp_path / "cfg.json"
-    f.write_text(json.dumps({"steps": 30, "refiner": True}), encoding="utf-8")
+    f.write_text(json.dumps({"steps": 30, "use_host_face": True}), encoding="utf-8")
     monkeypatch.setattr(bi, "CONFIG_PATH", f)
     c = bi.config()
-    assert c["steps"] == 30 and c["refiner"] is True and c["cfg"] == 1.0
+    assert c["steps"] == 30 and c["use_host_face"] is True and c["cfg"] == 1.0
 
 
-def test_b1_front_and_back_references_come_from_the_checked_seed(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pid,color", [("B1", "black"), ("B2", "white")])
+def test_basketball_shirts_use_hand_picked_refs_and_texts(tmp_path, monkeypatch, pid, color):
     from PIL import Image
     root = Path(__file__).resolve().parents[2]
     monkeypatch.setattr(bi, "VIEWS_PATH", tmp_path / "views.json")
-    monkeypatch.setattr(bi, "_ask_vision", lambda paths: pytest.fail("B1 phải lấy từ file seed, không hỏi AI"))
-    product = {"id": "B1", "image_path": str(root / "static/products/items/ao-gym-mau-moi-b1-basketball-den.jpg")}
-    views = bi.find_views(product, root / "static", True)
-    assert views["front"]["image"] == 1 and views["sources"][1].endswith("model_B1.jpg")
-    front = Image.open(io.BytesIO(bi.crop_reference(views, "front")))
-    back = Image.open(io.BytesIO(bi.crop_reference(views, "back")))
-    assert min(front.size) >= 768 and min(back.size) >= 768
-    # mặt trước áo B1 là áo đen nền xám nhạt: giữa khung phải tối (áo), không phải người mẫu bên phải
-    w, h = front.size
-    assert front.convert("L").getpixel((w // 2, h // 2)) < 80
+    monkeypatch.setattr(bi, "_ask_vision", lambda paths: pytest.fail("B1/B2 có sẵn, không hỏi AI"))
+    product = {"id": pid, "image_path": str(root / "static/products/items/ao-gym-mau-moi-b1-basketball-den.jpg")}
+    v = bi.find_views(product, root / "static", True)
+    assert v["color"] == color and "basketball logo" in v["front_design"] and "four-panel" in v["back_design"]
+    for part in ("front", "back", "logo"):
+        assert v[part]["path"].endswith(f"{pid}_{part}.jpg")
+        im = Image.open(io.BytesIO(bi.crop_reference(v, part)))
+        assert min(im.size) >= 768
 
 
 def test_unknown_product_asks_vision_once_and_caches(tmp_path, monkeypatch):
@@ -158,15 +196,20 @@ def test_unknown_product_asks_vision_once_and_caches(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(bi, "VIEWS_PATH", tmp_path / "views.json")
     monkeypatch.setattr(bi, "_ask_vision", lambda paths: calls.append(1) or {
-        "front": {"image": 0, "box": [0.6, 0.6, 0.95, 0.95]}, "back": {"image": 0, "box": [0.0, 0.0, 0.7, 0.6]}})
+        "front": {"image": 0, "box": [0.6, 0.6, 0.95, 0.95]}, "back": {"image": 0, "box": [0.0, 0.0, 0.7, 0.6]},
+        "logo": {"image": 0, "box": [0.7, 0.7, 0.78, 0.78]}, "color": "cream",
+        "front_design": "small R logo on the left chest", "back_design": "large R FTGU block print"})
     p = {"id": "R4", "image_path": str(img)}
     v1 = bi.find_views(p, tmp_path, True)
     v2 = bi.find_views(p, tmp_path, True)
     assert calls == [1] and v1["front"]["box"] == v2["front"]["box"] == [0.6, 0.6, 0.95, 0.95]
+    assert v1["front"]["path"] == str(img) and v1["logo"]["box"] == [0.7, 0.7, 0.78, 0.78]
+    assert v1["color"] == "cream" and v2["back_design"] == "large R FTGU block print"
     # AI trả khung sai -> bỏ, không vẽ mặt đó
-    monkeypatch.setattr(bi, "_ask_vision", lambda paths: {"front": {"image": 0, "box": [0.5, 0.5, 0.4, 0.9]}, "back": None})
+    monkeypatch.setattr(bi, "_ask_vision", lambda paths: {"front": {"image": 0, "box": [0.5, 0.5, 0.4, 0.9]},
+                                                         "back": {"image": 3, "box": [0, 0, 1, 1]}})
     v3 = bi.find_views({"id": "R9", "image_path": str(img)}, tmp_path, True)
-    assert v3["front"] is None and v3["back"] is None
+    assert v3["front"] is None and v3["back"] is None and v3["color"] == "matching"
 
 
 def test_vision_failure_falls_back_to_the_printed_side(tmp_path, monkeypatch):
@@ -176,7 +219,7 @@ def test_vision_failure_falls_back_to_the_printed_side(tmp_path, monkeypatch):
     monkeypatch.setattr(bi, "VIEWS_PATH", tmp_path / "views.json")
     monkeypatch.setattr(bi, "_ask_vision", lambda paths: (_ for _ in ()).throw(RuntimeError("mất mạng")))
     v = bi.find_views({"id": "R1", "image_path": str(img)}, tmp_path, True)
-    assert v["front"] is None and v["back"]["box"] == [0.0, 0.0, 1.0, 1.0]
+    assert v["front"] is None and v["back"] == {"path": str(img), "box": [0.0, 0.0, 1.0, 1.0]}
     assert not (tmp_path / "views.json").exists()  # lỗi thì không lưu, lần sau hỏi lại
 
 

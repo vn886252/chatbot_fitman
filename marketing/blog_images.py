@@ -9,9 +9,11 @@ Khác ảnh video/fanpage ở chỗ:
     ảnh như 3D/ảnh ghép): cfg 1, 40 bước euler/simple, khung 4:5 vẽ thẳng 1536x1920, chụp từ
     giữa đùi trở lên (khỏi lộ chân bị méo), câu lệnh tả ánh sáng của người khớp với cảnh.
     Thử trên máy kyle 22/12: ~2 phút/ảnh.
-  - Ảnh quay lưng chỉ đưa ảnh mặt sau áo (không đưa ảnh mặt host, đỡ bị dán mặt/ánh sáng studio).
-  - Lớp làm thật (tuỳ chọn, mặc định tắt): vẽ lại cả ảnh với denoise thấp, có LoRA Lenovo
-    UltraReal nếu máy có file. KHÔNG dùng LoRA fedor_bypass.
+  - Người mẫu mới do AI vẽ, KHÔNG đưa ảnh mặt host (host_character.jpg chụp đèn studio tối làm ảnh như
+    ghép, kyle chê 22/12). Mặt trước: <image1> áo mặt trước + <image2> logo ngực chụp cận (chữ nhỏ quanh
+    logo mới đúng). Mặt sau: chỉ <image1> áo mặt sau.
+  - Lớp làm thật (tuỳ chọn, mặc định tắt vì thử 22/12 làm méo chữ logo): vẽ lại cả ảnh với denoise
+    thấp, có LoRA Lenovo UltraReal nếu máy có file. KHÔNG dùng LoRA fedor_bypass.
 Tham số chỉnh được trong blog_image_config.json (cùng thư mục), không cần sửa code.
 """
 import io
@@ -51,16 +53,23 @@ DEFAULT_CONFIG = {
     "vae": "qwen_image_2.1_vae_bf16.safetensors",
     "width": 1536, "height": 1920, "ref_resolution": 1024,
     "steps": 40, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "cache_device": "auto",
+    # Mặt người mẫu cũ (host_character.jpg, chụp đèn studio tối) làm ảnh như ghép -> mặc định người mẫu mới
+    "use_host_face": False,
+    "front_framing": "waist-up framing",   # nửa người: chữ quanh logo ngực mới rõ
+    "back_framing": "thighs-up framing",
+    "light_prompt": ("Shot on location in one single exposure: the man and the background share the same soft natural "
+                     "daylight, the same white balance and the same contrast. Soft shadow under his chin, in the shirt "
+                     "folds and under the sleeves; light bounced from the ground fills his arms. No studio light, no "
+                     "rim light, no cutout edges."),
+    "fit_prompt": ("The T-shirt is loose and boxy with dropped shoulders and elbow-length sleeves, thick cotton with "
+                   "real wrinkles."),
+    "body_prompt": "Real skin with pores, slightly uneven tan; natural proportions.",
+    "camera_prompt": ("Ordinary phone snapshot at eye level by a friend, everything from the man to the background "
+                      "reasonably in focus, slightly flat true-to-life colors, mild sensor noise."),
+    "negative": "",  # cfg 1 thì câu phủ định không có tác dụng
+    # Lớp làm thật (img2img denoise thấp): thử 22/12 không đẹp hơn mà làm méo chữ logo -> tắt
     "refiner": False, "refiner_lora": "lenovo_qwen21.safetensors", "refiner_strength": 0.6,
     "refiner_denoise": 0.35, "refiner_steps": 20, "refiner_cfg": 1.0,
-    "photo_prompt": ("Real candid photograph taken on location with a full-frame camera and 50mm lens. "
-                     "The man is lit by the same natural light as the scene: matching light direction, color "
-                     "temperature and soft shadows on his face, arms and shirt, consistent exposure between him and "
-                     "the background, light bouncing from the ground, no studio lighting, no rim light, no cutout "
-                     "edges. Natural skin texture, real cotton fabric with natural wrinkles, true-to-life colors."),
-    "framing_prompt": ("Vertical 4:5 three-quarter shot framed from mid-thigh up, his whole head and hair inside the "
-                       "frame, natural relaxed pose, natural hands, natural body proportions."),
-    "negative": "",  # cfg 1 thì câu phủ định không có tác dụng
 }
 
 
@@ -76,8 +85,15 @@ def config() -> dict:
 
 
 # ------------------------------------------------------------------
-# ẢNH THAM CHIẾU MẶT TRƯỚC / MẶT SAU
+# ẢNH THAM CHIẾU MẶT TRƯỚC / MẶT SAU / LOGO NGỰC + LỜI TẢ ÁO
 # ------------------------------------------------------------------
+# Ảnh rõ đã chọn tay cho từng mẫu: assets/blog_refs/<MÃ>_front.jpg, _back.jpg, _logo.jpg (logo ngực chụp cận)
+REFS_DIR = BASE_DIR / "assets" / "blog_refs"
+WHOLE = [0.0, 0.0, 1.0, 1.0]
+PARTS = ("front", "back", "logo")
+TEXTS = ("color", "front_design", "back_design")
+
+
 def reference_sources(product: dict, static_dir: Path) -> list[Path]:
     """Ảnh sản phẩm + ảnh người mẫu riêng của mẫu đó nếu có (vd new_models/model_B1.jpg có mặt trước)."""
     out = [Path(product["image_path"])]
@@ -88,13 +104,19 @@ def reference_sources(product: dict, static_dir: Path) -> list[Path]:
 
 
 VISION_PROMPT = """Các ảnh dưới đây là ảnh sản phẩm của 1 chiếc áo thun (ảnh số 0, 1...). Một ảnh có thể ghép nhiều góc
-(áo trải phẳng mặt trước, mặt sau, người mẫu mặc). Tìm khung chứa rõ nhất:
+(áo trải phẳng mặt trước, mặt sau, người mẫu mặc, ảnh tròn nhỏ ở góc). Tìm khung chứa rõ nhất:
 - "front": MẶT TRƯỚC của áo (ngực áo, cổ áo tròn phía trước),
-- "back": MẶT SAU của áo (lưng áo).
+- "back": MẶT SAU của áo (lưng áo),
+- "logo": hình in nhỏ trên ngực áo (nếu mặt trước có hình in nhỏ), khung sát quanh hình in.
 Ưu tiên ảnh áo trải phẳng, nếu không có thì người mẫu mặc nhưng khung bắt đầu từ cổ áo (không lấy đầu/mặt/mũ).
-Khung lấy trọn áo: cả 2 tay áo và gấu áo. Toạ độ chuẩn hoá 0-1 theo ảnh đó: [ymin, xmin, ymax, xmax].
-Góc nào không có trong ảnh nào thì để null. Chỉ trả JSON:
-{"front": {"image": 0, "box": [ymin, xmin, ymax, xmax]} hoặc null, "back": {...} hoặc null}"""
+Khung front/back lấy trọn áo: cả 2 tay áo và gấu áo. Toạ độ chuẩn hoá 0-1 theo ảnh đó: [ymin, xmin, ymax, xmax].
+Góc nào không có trong ảnh nào thì để null. Kèm lời tả TIẾNG ANH ngắn để AI vẽ ảnh:
+- "color": màu áo, vd "black", "cream", "off-white"
+- "front_design": hình in mặt trước, vd "one small round orange basketball logo on the left chest"; trơn thì "plain"
+- "back_design": hình in mặt sau, vd "a large orange four-panel basketball print with the words BASKETBALL CHAMPIONSHIP"; trơn thì "plain"
+Chỉ trả JSON:
+{"front": {"image": 0, "box": [ymin, xmin, ymax, xmax]} hoặc null, "back": {...} hoặc null, "logo": {...} hoặc null,
+ "color": "...", "front_design": "...", "back_design": "..."}"""
 
 
 def _load_views() -> dict:
@@ -116,7 +138,7 @@ def _ask_vision(paths: list[Path]) -> dict:
         raise RuntimeError("Thiếu OPENAI_API_KEY")
     content = [{"type": "text", "text": VISION_PROMPT}]
     for i, p in enumerate(paths):
-        b64 = base64.b64encode(_small_jpeg(p.read_bytes())).decode()
+        b64 = base64.b64encode(_small_jpeg(Path(p).read_bytes())).decode()
         content += [{"type": "text", "text": f"Ảnh số {i}:"},
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}}]
     last = ""
@@ -141,52 +163,67 @@ def _small_jpeg(data: bytes, side: int = 1024) -> bytes:
     return buf.getvalue()
 
 
-def _valid_box(v, n_images: int):
+def _valid_box(v, paths: list[Path], min_area: float = 0.04):
+    """{"image": i, "box": [...]} của AI -> {"path", "box"} nếu hợp lệ."""
     try:
         i = int(v["image"])
         y1, x1, y2, x2 = [float(x) for x in v["box"]]
-        if 0 <= i < n_images and 0 <= y1 < y2 <= 1 and 0 <= x1 < x2 <= 1 and (y2 - y1) * (x2 - x1) > 0.04:
-            return {"image": i, "box": [y1, x1, y2, x2]}
+        if 0 <= i < len(paths) and 0 <= y1 < y2 <= 1 and 0 <= x1 < x2 <= 1 and (y2 - y1) * (x2 - x1) > min_area:
+            return {"path": str(paths[i]), "box": [y1, x1, y2, x2]}
     except Exception:
         pass
     return None
 
 
+def _text(v, default: str) -> str:
+    v = str(v or "").strip().replace("\n", " ")
+    return v[:200] if v else default
+
+
 def find_views(product: dict, static_dir: Path, back_print: bool) -> dict:
-    """{"front": {"image", "box"} | None, "back": ... , "sources": [paths]} có cache theo mã mẫu."""
-    paths = reference_sources(product, static_dir)
+    """Ảnh tham chiếu {"front"/"back"/"logo": {"path", "box"} | None} + lời tả áo tiếng Anh.
+
+    Thứ tự: ảnh chọn tay trong assets/blog_refs -> lời tả trong blog_views_seed.json -> đã hỏi AI (blog_views.json)
+    -> hỏi AI nhìn ảnh sản phẩm (lưu lại). Không hỏi được AI thì ảnh sản phẩm chính = mặt có hình in."""
     key = product["id"].upper()
+    paths = reference_sources(product, static_dir)
     try:
-        seed = json.loads(VIEWS_SEED_PATH.read_text(encoding="utf-8"))
+        seed = json.loads(VIEWS_SEED_PATH.read_text(encoding="utf-8")).get(key, {})
     except Exception:
         seed = {}
-    cache = _load_views()
-    if key in seed and seed[key].get("n") == len(paths):
-        v = seed[key]
-    elif key in cache and cache[key].get("n") == len(paths):
-        v = cache[key]
-    else:
-        try:
-            raw = _ask_vision(paths)
-            v = {"front": _valid_box(raw.get("front"), len(paths)) if raw.get("front") else None,
-                 "back": _valid_box(raw.get("back"), len(paths)) if raw.get("back") else None,
-                 "n": len(paths)}
-            cache[key] = v
-            _save_views(cache)
-        except Exception as e:  # noqa: BLE001
-            logger.warning(f"Không tìm được mặt trước/sau cho {key}: {e}")
-            # Không hỏi được AI: ảnh sản phẩm chính coi như mặt có hình in
-            whole = {"image": 0, "box": [0.0, 0.0, 1.0, 1.0]}
-            v = {"front": None if back_print else whole, "back": whole if back_print else None, "n": len(paths)}
-    return {**v, "sources": [str(x) for x in paths]}
+    v = {k: ({"path": str(REFS_DIR / f"{key}_{k}.jpg"), "box": WHOLE} if (REFS_DIR / f"{key}_{k}.jpg").exists() else None)
+         for k in PARTS}
+    v.update({k: seed[k] for k in TEXTS if seed.get(k)})
+    if not (v["front"] or v["back"]) or not all(v.get(k) for k in TEXTS):
+        cache = _load_views()
+        found = cache.get(key)
+        if not found or found.get("n") != len(paths):
+            try:
+                raw = _ask_vision(paths)
+                found = {k: _valid_box(raw.get(k), paths, 0.003 if k == "logo" else 0.04) if raw.get(k) else None
+                         for k in PARTS}
+                found.update({k: _text(raw.get(k), "") for k in TEXTS})
+                found["n"] = len(paths)
+                cache[key] = found
+                _save_views(cache)
+            except Exception as e:  # noqa: BLE001
+                logger.warning(f"Không tìm được mặt trước/sau cho {key}: {e}")
+                whole = {"path": str(paths[0]), "box": WHOLE}
+                found = {"front": None if back_print else whole, "back": whole if back_print else None, "logo": None}
+        if not (v["front"] or v["back"]):
+            v.update({k: found.get(k) for k in PARTS})
+        for k in TEXTS:
+            v[k] = v.get(k) or found.get(k) or ""
+    v["color"] = v.get("color") or "matching"
+    return v
 
 
-def crop_reference(views: dict, side: str) -> bytes | None:
+def crop_reference(views: dict, part: str) -> bytes | None:
     from PIL import Image
-    v = views.get(side)
+    v = views.get(part)
     if not v:
         return None
-    im = Image.open(views["sources"][v["image"]]).convert("RGB")
+    im = Image.open(v["path"]).convert("RGB")
     w, h = im.size
     y1, x1, y2, x2 = v["box"]
     pad_x, pad_y = 0.03 * (x2 - x1), 0.03 * (y2 - y1)
@@ -204,43 +241,58 @@ def crop_reference(views: dict, side: str) -> bytes | None:
 # ------------------------------------------------------------------
 # CÂU LỆNH + CHẠY COMFYUI
 # ------------------------------------------------------------------
-def build_prompt_text(scene: str, side: str, cfg: dict) -> str:
+def _plain(design: str) -> bool:
+    return not design or design.strip().lower() in ("plain", "none", "trơn")
+
+
+def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool = False, logo: bool = False) -> str:
+    """Câu lệnh kiểu ảnh chụp thật. Thứ tự ảnh: [host] + áo (+ logo ngực nếu mặt trước có)."""
     scene = scene.strip().rstrip(".")
+    color = views.get("color") or "matching"
+    tail = f"{cfg['light_prompt']} {cfg['fit_prompt']} {cfg['body_prompt']} {cfg['camera_prompt']}"
+    head_ok = "The whole head is inside the frame with space above."
     if side == "back":
-        who = ("A fit Asian man with short dark hair, seen from behind, turned away from the camera, his face not "
-               "visible. He wears the t-shirt from <image1>: same color, same relaxed drop-shoulder oversized cut, and "
-               "the exact back print from <image1> on his upper back.")
+        design = views.get("back_design", "")
+        print_txt = "the same back as in <image1>" if _plain(design) else f"{design} on the back exactly as in <image1>"
+        return (f"A real photograph, {cfg['back_framing']}, of a young Vietnamese man with short black hair seen from "
+                f"behind, turned away from the camera, his face not visible. Setting and pose: {scene}. {head_ok} "
+                f"He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
+    n = 2 if host else 1
+    shirt, logo_ref = f"<image{n}>", f"<image{n + 1}>"
+    design = views.get("front_design", "")
+    if _plain(design):
+        front = f"the same plain front as in {shirt}"
+    elif logo:
+        front = f"{design} exactly as in {logo_ref}; the rest of the front plain {color}"
     else:
-        who = ("The fit Asian man from <image1>, facing the camera, same face, mustache, goatee and short dark hair "
-               "as <image1>. He wears the t-shirt from <image2> seen from the front: same color, same relaxed "
-               "drop-shoulder oversized cut, with only the small front design from <image2> at the same place and "
-               "size, no other print on the front.")
-    return (f"{scene}. {who} Dark athletic shorts. One person only. {cfg['framing_prompt']} {cfg['photo_prompt']}")
+        front = f"{design} exactly as in {shirt}; nothing else printed on the front"
+    who = ("the man from <image1>, new pose and new expression" if host else
+           "a Vietnamese man in his mid twenties with short black hair and an athletic but ordinary build")
+    return (f"A real photograph, {cfg['front_framing']}, of {who}, facing the camera. Setting and pose: {scene}. "
+            f"{head_ok} He wears the {color} T-shirt from {shirt}: {front}. {tail}")
 
 
-def build_phase1(shirt_name: str, scene: str, side: str, seed: int, cfg: dict, host_name: str) -> dict:
-    """Workflow API vẽ 1 ảnh: mặt trước = <image1> mặt host + <image2> áo; mặt sau = chỉ <image1> áo."""
-    images = {"images.image_1": ["7", 0]} if side == "back" else {"images.image_1": ["6", 0], "images.image_2": ["7", 0]}
+def build_phase1(ref_names: list[str], prompt: str, seed: int, cfg: dict) -> dict:
+    """Workflow API vẽ 1 ảnh từ các ảnh tham chiếu (theo thứ tự <image1>, <image2>...)."""
+    images = {f"images.image_{i}": [f"r{i}", 0] for i in range(1, len(ref_names) + 1)}
     api = {
         "1": {"class_type": "UNETLoader", "inputs": {"unet_name": cfg["unet"], "weight_dtype": "default"}},
         "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": cfg["clip"], "type": "qwen_image", "device": "default"}},
         "3": {"class_type": "VAELoader", "inputs": {"vae_name": cfg["vae"]}},
         "4": {"class_type": "QwenImage21Cache", "inputs": {"device": cfg["cache_device"], "dtype": "default", "model": ["1", 0]}},
-        "5": {"class_type": "ModelAttentionBackend", "inputs": {"attention": "comfy kitchen attention", "model": ["4", 0]}},
-        "7": {"class_type": "LoadImage", "inputs": {"image": shirt_name}},
         "8": {"class_type": "TextEncodeQwenImage21", "inputs": {
-            "prompt": build_prompt_text(scene, side, cfg), "negative_prompt": cfg.get("negative", ""),
+            "prompt": prompt, "negative_prompt": cfg.get("negative", ""),
             "resolution": cfg["ref_resolution"], "clip": ["2", 0], "vae": ["3", 0], **images}},
         "9": {"class_type": "EmptyLatentImage", "inputs": {"width": cfg["width"], "height": cfg["height"], "batch_size": 1}},
         "10": {"class_type": "KSampler", "inputs": {
             "seed": seed, "steps": cfg["steps"], "cfg": cfg["cfg"], "sampler_name": cfg["sampler_name"],
-            "scheduler": cfg["scheduler"], "denoise": 1.0, "model": ["5", 0], "positive": ["8", 0],
+            "scheduler": cfg["scheduler"], "denoise": 1.0, "model": ["4", 0], "positive": ["8", 0],
             "negative": ["8", 1], "latent_image": ["9", 0]}},
         "11": {"class_type": "VAEDecode", "inputs": {"samples": ["10", 0], "vae": ["3", 0]}},
         "12": {"class_type": "SaveImage", "inputs": {"filename_prefix": "BlogShots/blog", "images": ["11", 0]}},
     }
-    if side != "back":
-        api["6"] = {"class_type": "LoadImage", "inputs": {"image": host_name}}
+    for i, name in enumerate(ref_names, 1):
+        api[f"r{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
     return api
 
 
@@ -267,12 +319,12 @@ def build_refiner(image_name: str, seed: int, cfg: dict, use_lora: bool) -> dict
             "strength_clip": cfg["refiner_strength"], "model": model, "clip": clip}}
         model, clip = ["4", 0], ["4", 1]
     api.update({
-        "5": {"class_type": "QwenImage21Cache", "inputs": {"device": cfg["cache_device"], "dtype": "default", "model": model}},
-        "6": {"class_type": "ModelAttentionBackend", "inputs": {"attention": "comfy kitchen attention", "model": ["5", 0]}},
+        "6": {"class_type": "QwenImage21Cache", "inputs": {"device": cfg["cache_device"], "dtype": "default", "model": model}},
         "7": {"class_type": "LoadImage", "inputs": {"image": image_name}},
         "8": {"class_type": "VAEEncode", "inputs": {"pixels": ["7", 0], "vae": ["3", 0]}},
         "9": {"class_type": "TextEncodeQwenImage21", "inputs": {
-            "prompt": cfg["photo_prompt"], "negative_prompt": cfg.get("negative", ""),
+            "prompt": f"{cfg['light_prompt']} {cfg['body_prompt']} {cfg['camera_prompt']}",
+            "negative_prompt": cfg.get("negative", ""),
             "resolution": cfg["ref_resolution"], "clip": clip}},
         "10": {"class_type": "KSampler", "inputs": {
             "seed": seed, "steps": cfg["refiner_steps"], "cfg": cfg["refiner_cfg"], "sampler_name": cfg["sampler_name"],
@@ -317,23 +369,31 @@ def run_comfy(api: dict, timeout: int = 900) -> bytes:
 def render(product: dict, scene: str, side: str, views: dict, seed: int | None = None) -> tuple[bytes, str]:
     """Vẽ 1 ảnh blog. Trả (ảnh PNG gốc 4:5, ghi chú)."""
     import workflow_api
-    from config import HOST_IMAGE_NAME
     cfg = config()
     seed = seed or random.randint(1, 10**14)
-    ref = crop_reference(views, side)
-    if ref is None:
+    shirt = crop_reference(views, side)
+    if shirt is None:
         raise RuntimeError(f"không có ảnh mặt {'trước' if side == 'front' else 'sau'} của mẫu {product['id']}")
+    pid = product["id"]
     with _vram_lock():
-        name = workflow_api.upload_image(ref, f"blog_{product['id']}_{side}.png")
-        img = run_comfy(build_phase1(name, scene, side, seed, cfg, HOST_IMAGE_NAME))
-        note = "Qwen"
+        refs = []
+        host = side == "front" and bool(cfg.get("use_host_face"))
+        if host:
+            from config import HOST_IMAGE_NAME
+            refs.append(HOST_IMAGE_NAME)
+        refs.append(workflow_api.upload_image(shirt, f"blog_{pid}_{side}.png"))
+        logo = side == "front" and views.get("logo") and not _plain(views.get("front_design", ""))
+        if logo:
+            refs.append(workflow_api.upload_image(crop_reference(views, "logo"), f"blog_{pid}_logo.png"))
+        prompt = build_prompt_text(scene, side, views, cfg, host=host, logo=bool(logo))
+        img = run_comfy(build_phase1(refs, prompt, seed, cfg))
+        note = "Qwen 2.1"
         if cfg.get("refiner"):
             use_lora = bool(cfg.get("refiner_lora")) and lora_available(cfg["refiner_lora"])
             try:
                 base_name = workflow_api.upload_image(img, f"blog_base_{uuid.uuid4().hex[:6]}.png")
                 img = run_comfy(build_refiner(base_name, seed, cfg, use_lora))
-                note = "Qwen + lớp làm thật" + (" Lenovo" if use_lora else "")
+                note += " + lớp làm thật" + (" Lenovo" if use_lora else "")
             except Exception as e:  # noqa: BLE001
                 logger.warning(f"Lớp làm thật lỗi, giữ ảnh gốc: {e}")
-                note = "Qwen (lớp làm thật lỗi)"
     return img, note

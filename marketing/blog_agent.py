@@ -386,12 +386,12 @@ def create_draft(args: list[str] | None = None) -> dict:
 # VẼ LẠI ẢNH CHO BÀI ĐÃ ĐĂNG (giữ nguyên chữ)
 # ------------------------------------------------------------------
 FIX_SCENES = [
-    ("public outdoor basketball court on an overcast afternoon, soft even daylight, holding a basketball at his hip, "
-     "relaxed natural smile", "sân bóng rổ ngoài trời"),
-    ("quiet tree-lined city sidewalk in open shade, soft daylight, walking casually with one hand in his shorts pocket",
+    ("old concrete neighborhood basketball court in Vietnam on an overcast afternoon, chain-link fence, trees and low "
+     "houses behind him, holding a basketball at his hip, small natural smile", "sân bóng rổ ngoài trời"),
+    ("quiet tree-lined street in a Vietnamese city in open shade, walking casually, one hand in his shorts pocket",
      "đi dạo phố"),
-    ("outdoor calisthenics park with pull-up bars on a cloudy morning, standing after a workout with a towel over "
-     "one shoulder", "công viên tập thể dục ngoài trời"),
+    ("outdoor workout area with pull-up bars in a Vietnamese park on a cloudy morning, resting after a workout with "
+     "a towel over one shoulder", "công viên tập thể dục ngoài trời"),
 ]
 
 
@@ -709,7 +709,7 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
     sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x in shots)]
     await _tg(bot.send_message, chat_id=chat_id,
               text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {d['product']['id']} ({' + '.join(sides)}), mỗi ảnh khoảng "
-                   "2-4 phút, xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ / 📍 dưới ảnh ưng ý.")
+                   "2 phút, xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ / 📍 dưới ảnh ưng ý.")
     ok = fails = 0
     for scene_idx, side in shots:
         if d.get("closed"):
