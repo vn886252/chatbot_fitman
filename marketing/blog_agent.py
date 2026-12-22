@@ -198,6 +198,7 @@ def write_article(topic: dict, previous: dict | None = None) -> dict:
         errs = wp.check_post(data, topic, with_images=True)
         if not errs:
             break
+        logger.info(f"Bài blog chưa đạt, bắt AI sửa: {errs}")
         messages += [{"role": "assistant", "content": json.dumps(data, ensure_ascii=False)},
                      {"role": "user", "content": "Sửa các lỗi sau rồi trả lại TOÀN BỘ bài dạng JSON như cũ:\n- " + "\n- ".join(errs)}]
     if errs:
@@ -224,7 +225,7 @@ def to_blog_jpeg(img_bytes: bytes) -> bytes:
         im = im.crop(((w - nw) // 2, 0, (w - nw) // 2 + nw, h))
     else:
         nh = int(w / target)
-        top = max(0, (h - nh) // 3)  # giữ phần đầu/vai người mẫu
+        top = max(0, (h - nh) // 10)  # giữ trọn đầu người mẫu (ảnh Qwen 9:16 hay sát mép trên)
         im = im.crop((0, top, w, top + nh))
     im = im.resize((IMG_W, IMG_H), Image.LANCZOS)
     buf = io.BytesIO()
@@ -236,12 +237,23 @@ def render_images(topic: dict, article: dict, which: list[int] | None = None,
                   old: list[bytes] | None = None) -> tuple[list[bytes], str]:
     import fanpage_agent  # dùng chung hàm gọi ComfyUI + khoá VRAM của bài fanpage
     catalog = fanpage_agent.load_catalog()
-    code = (topic.get("products") or "B1").split(",")[0].strip()
-    product = fanpage_agent.find_product(code, catalog) or fanpage_agent.find_product("B1", catalog)
+    product = None
+    for code in (topic.get("products") or "").split(","):  # mẫu áo đầu tiên của bài (bỏ qua quần)
+        p = fanpage_agent.find_product(code.strip(), catalog) if code.strip() else None
+        if p and p.get("category") != "quan":
+            product = p
+            break
+    product = product or fanpage_agent.find_product("B1", catalog)
+    # Ảnh sản phẩm của mẫu in lưng chỉ có mặt lưng: vẽ người mẫu quay mặt ra trước thì Qwen in
+    # nhầm hình lên ngực (thử 22/12). Mẫu in lưng thì luôn vẽ từ phía sau.
+    back_print = "lưng" in str(product.get("desc", "")).lower()
+    view = (" Rear back view, seen from behind, turned away from the camera, the full back print clearly visible."
+            if back_print else " Front view, facing the camera.")
     out = list(old or [b"", b""])
     notes = []
     for i in (which if which is not None else [0, 1]):
-        img, note = fanpage_agent.render_image(product, article["images"][i]["scene"], random.randint(1, 10**14))
+        scene = article["images"][i]["scene"].rstrip(". ") + "." + view
+        img, note = fanpage_agent.render_image(product, scene, random.randint(1, 10**14))
         out[i] = to_blog_jpeg(img)
         notes.append(note)
     note = "ảnh Qwen tạo mới" if all("Qwen" in n for n in notes) else "; ".join(sorted(set(notes)))

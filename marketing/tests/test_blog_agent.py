@@ -34,3 +34,29 @@ def test_telegram_chunks_stay_under_limit():
     text = "\n\n".join(["đoạn " * 200] * 10)
     parts = ba._chunks(text)
     assert all(len(p) <= 3800 for p in parts) and "".join(parts).count("đoạn") == 2000
+
+
+def test_back_print_shirts_are_drawn_from_behind(monkeypatch):
+    import types
+    scenes = []
+    cat = [{"id": "SHORT_Q1", "category": "quan", "desc": "đùi in số 3"},
+           {"id": "B1", "category": "bongro", "desc": "lưng in 4 ô bóng rổ"},
+           {"id": "CBUM_30", "category": "cbum", "desc": "ngực in chữ thavage"}]
+    fake = types.SimpleNamespace(
+        load_catalog=lambda: cat,
+        find_product=lambda code, c: next((p for p in c if p["id"] == code), None),
+        render_image=lambda p, scene, seed=None: (scenes.append((p["id"], scene)) or _png(), "ảnh Qwen tạo mới"))
+    monkeypatch.setitem(sys.modules, "fanpage_agent", fake)
+    art = {"images": [{"scene": "court at sunset", "alt": "a"}, {"scene": "rooftop", "alt": "b"}]}
+    ba.render_images({"products": "SHORT_Q1, B1"}, art)
+    assert [s[0] for s in scenes] == ["B1", "B1"] and all("seen from behind" in s[1] for s in scenes)
+    scenes.clear()
+    ba.render_images({"products": "CBUM_30"}, art)
+    assert all("Front view" in s[1] and "behind" not in s[1] for s in scenes)
+
+
+def _png():
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (1088, 1920), "blue").save(buf, format="PNG")
+    return buf.getvalue()

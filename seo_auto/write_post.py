@@ -105,7 +105,8 @@ def product_lines(ids: str) -> List[Dict[str, str]]:
 IMAGE_RULES = """
 ẢNH MINH HOẠ: thêm vào JSON khoá "images" gồm đúng 2 phần tử {"scene": "...", "alt": "..."}.
 - Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, MẶC ĐÚNG MẪU ÁO ĐẦU TIÊN trong danh sách sản phẩm.
-- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI + tư thế hợp nội dung bài (máy vẽ ảnh chỉ làm được cảnh
+- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI + dáng đứng hợp nội dung bài (không cần ghi hướng nhìn, máy tự chọn
+  chụp trước hay sau theo vị trí hình in) (máy vẽ ảnh chỉ làm được cảnh
   ngoài trời: sân bóng rổ, đường phố, công viên, sân thượng, bãi tập ngoài trời), vd: "outdoor street basketball
   court at golden hour, arms crossed, confident pose, full upper body visible". Không mô tả lại chiếc áo, không nhắc chữ in trên áo,
   không thêm chữ/logo, không người thứ hai. 2 ảnh khác bối cảnh hoặc tư thế.
@@ -153,8 +154,8 @@ def call_ai(messages: List[Dict[str, str]]) -> Dict[str, Any]:
     last = ""
     for model in models:
         # Model mới có thể không nhận temperature / response_format: bỏ dần từng thứ rồi thử lại
-        for extra in ({"temperature": 0.7, "response_format": {"type": "json_object"}},
-                      {"response_format": {"type": "json_object"}}, {}):
+        # Model gpt-6 không nhận temperature (lỗi 400) nên không gửi; nếu không nhận JSON mode thì bỏ luôn
+        for extra in ({"response_format": {"type": "json_object"}}, {}):
             r = requests.post(f"{base}/chat/completions", timeout=300,
                               headers={"Authorization": f"Bearer {key}"},
                               json={"model": model, "messages": messages, **extra})
