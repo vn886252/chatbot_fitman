@@ -50,9 +50,23 @@ Thêm `--no-telegram`, `--no-indexnow`, `--no-pagespeed` để bỏ từng phầ
 
 # Blog SEO tự động (AI viết bài)
 
+**Cách dùng chính (từ 22/12): bot marketing trên máy kyle** (`marketing/blog_agent.py`,
+`marketing/blog_images.py`), duyệt trên Telegram @Fitman_marketingbot:
+
+- `/blog` (hoặc lịch thứ 2 + thứ 5 9h): AI viết bài, gửi bài lên Telegram, rồi ComfyUI (Qwen Image
+  2.1) vẽ 6 ảnh người mẫu chính FITMAN mặc đúng mẫu áo, xen kẽ mặt trước / mặt sau, xong ảnh nào
+  gửi ảnh đó. Bấm ⭐ chọn ảnh đầu bài, 📍 ảnh giữa bài, 🎨 Vẽ thêm 4 ảnh nếu chưa ưng.
+- ✅ Đăng: bài vào nhánh `blog-cho-dang`, 2h sáng tự lên web (trước 2h mở link sẽ báo không tồn tại).
+  ⚡ Lên web ngay: đẩy thẳng lên `main`, web chạy lại ~5 phút (khách đang chat dở mất lịch sử).
+- `/blog sua [tên-bài]`: giữ chữ bài cũ, vẽ lại ảnh (bài còn chờ 2h thì rút khỏi hàng chờ tới khi đăng lại).
+- Ảnh tham chiếu áo chọn tay: `marketing/assets/blog_refs/<MÃ>_front.jpg`, `_back.jpg`, `_logo.jpg`
+  (có B1, B2). Mẫu khác AI tự cắt từ ảnh sản phẩm. Người mẫu: `marketing/assets/fitman_model/`.
+  Chỉnh cách vẽ trong `marketing/blog_image_config.json` (không cần sửa code).
+
+**Cách cũ trên GitHub Actions** (chỉ còn chạy tay, bài không có ảnh):
 File `.github/workflows/seo-blog.yml` + `seo_auto/write_post.py`.
 
-- **Thứ 2 và thứ 5, 9h sáng:** AI (OpenAI) viết 1 bài theo chủ đề kế tiếp trong
+- **Chạy tay (viec = viet-bai):** AI (OpenAI) viết 1 bài theo chủ đề kế tiếp trong
   `seo_auto/blog_topics.json`. Cách lên dàn ý theo claude-seo (content brief: từ khoá chính,
   ý định người tìm, H2, FAQ, link nội bộ) + bảng sự thật của shop (giá, size, chính sách).
   Bài bị kiểm tra trước khi gửi: độ dài, tiêu đề/mô tả, giá và size đúng bảng giá, không nhắc
