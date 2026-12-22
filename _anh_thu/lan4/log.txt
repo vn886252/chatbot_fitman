@@ -1,0 +1,33 @@
+[    42s] BAI ao-thun-form-cbum-la-gi | Áo thun form CBUM là gì? Cách nhận biết và chọn size | gpt-6.2-sol | ao CBUM_01
+[    42s] CANH [
+ {
+  "scene": "At a neighborhood basketball court in Vietnam on an overcast morning, with a chain-link fence and low houses behind him, the model holds a basketball loosely at his hip.",
+  "alt": "Áo thun form CBUM trên người mẫu cầm bóng ở sân bóng rổ"
+ },
+ {
+  "scene": "On a tree-lined sidewalk in a Vietnamese residential neighborhood, the model strolls past a row of closed metal gates with his arms relaxed in soft shade.",
+  "alt": "Người mẫu mặc áo thun form CBUM trên vỉa hè rợp bóng cây"
+ },
+ {
+  "scene": "At an outdoor exercise area in a Vietnamese park, the model rests one hand on a metal exercise rail, with leafy trees behind him in soft morning light.",
+  "alt": "Áo thun form CBUM tại khu tập ngoài trời trong công viên"
+ }
+]
+[    42s] VIEWS {"front": {"path": "F:\\project fitman\\_blog_repo\\static\\products\\items\\ao-gym-cbum-ma-01-bum-lifting-club-den.jpg", "box": [0.425, 0.012, 0.983, 0.516]}, "back": {"path": "F:\\project fitman\\_blog_repo\\static\\products\\items\\ao-gym-cbum-ma-01-bum-lifting-club-den.jpg", "box": [0.267, 0.363, 1.0, 0.983]}, "logo": {"path": "F:\\project fitman\\_blog_repo\\static\\products\\items\\ao-gym-cbum-ma-01-bum-lifting-club-den.jpg", "box": [0.547, 0.186, 0.581, 0.381]}, "inset": null, "color": "black", "front_design": "A small white stylized B on the right chest and small stacked white BUM LIFTING CLUB lettering on the left chest.", "back_design": "Large white BUM LIFTING CLUB lettering above a stylized B, followed by smaller lines reading SET THE DAMN STANDARD, CHAMPION MENTALITY, and II II MCMXCV."}
+[    44s] MSG 🎨 Đang vẽ 2 ảnh mặc mẫu CBUM_01 (mặt trước + mặt sau), mỗi ảnh khoảng 2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ / 📍 dưới ảnh ưng ý.
+[   547s] PHOTO 1 Ảnh 1 • mặt trước • Áo thun form CBUM trên người mẫu cầm bóng ở sân bóng rổ
+(Qwen 2.1)
+[   728s] PHOTO 2 Ảnh 2 • mặt sau • Người mẫu mặc áo thun form CBUM trên vỉa hè rợp bóng cây
+(Qwen 2.1)
+[   728s] MSG 📝 BÀI BLOG NHÁP
+Áo thun form CBUM là gì? Cách nhận biết và chọn size
+
+Mô tả Google: Áo thun form CBUM là gì? Nhận biết qua vai rộng, tay ngang khuỷu và thân suông; xem form này khác áo thun thường ra sao và cách chọn size.
+1039 chữ • AI gpt-6.2-sol
+🖼 2 ảnh mặc mẫu CBUM_01. Đầu bài: ảnh 1, giữa bài: ảnh 2 (anh chưa chọn, em lấy tạm).
+Đổi: bấm ⭐ / 📍 dưới ảnh.
+
+✅ Đăng: bài vào hàng chờ, 2h sáng web tự đăng (trước 2h bấm link sẽ báo không tồn tại).
+⚡ Lên web ngay: khoảng 5 phút sau mở được, nhưng web chạy lại nên khách đang chat dở bị mất lịch sử chat.
+Địa chỉ bài: https://chatbot-fitman.onrender.com/blog/ao-thun-form-cbum-la-gi
+[   728s] XONG
