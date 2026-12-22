@@ -103,15 +103,17 @@ def product_lines(ids: str) -> List[Dict[str, str]]:
 
 
 IMAGE_RULES = """
-ẢNH MINH HOẠ: thêm vào JSON khoá "images" gồm đúng 2 phần tử {"scene": "...", "alt": "..."}.
-- Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, MẶC ĐÚNG MẪU ÁO ĐẦU TIÊN trong danh sách sản phẩm.
-- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI + dáng đứng hợp nội dung bài (không cần ghi hướng nhìn, máy tự chọn
-  chụp trước hay sau theo vị trí hình in) (máy vẽ ảnh chỉ làm được cảnh
-  ngoài trời: sân bóng rổ, đường phố, công viên, sân thượng, bãi tập ngoài trời), vd: "outdoor street basketball
-  court at golden hour, arms crossed, confident pose, full upper body visible". Không mô tả lại chiếc áo, không nhắc chữ in trên áo,
-  không thêm chữ/logo, không người thứ hai. 2 ảnh khác bối cảnh hoặc tư thế.
-- alt: tiếng Việt, 8-15 chữ tả đúng ảnh, có liên quan từ khoá chính.
-- Ảnh 1 đặt đầu bài, ảnh 2 đặt giữa bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
+ẢNH MINH HOẠ: thêm vào JSON khoá "images" gồm đúng 3 phần tử {"scene": "...", "alt": "..."}.
+- Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, MẶC ĐÚNG MẪU ÁO ĐẦU TIÊN trong danh sách sản phẩm, cả ảnh
+  quay mặt trước lẫn quay lưng (máy tự chọn), khung hình từ giữa đùi trở lên, trông như ảnh chụp thật.
+- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI có thật ngoài đời + việc người mẫu đang làm, hợp nội dung bài
+  (máy vẽ ảnh chỉ làm được cảnh ngoài trời: sân bóng rổ, đường phố, vỉa hè, công viên, bãi tập ngoài trời), vd:
+  "public outdoor basketball court on an overcast afternoon, soft even daylight, holding a basketball at his hip".
+  Ánh sáng dịu cho giống ảnh chụp thật: trời râm, bóng mát, nắng sớm nhẹ; tránh ngược sáng, nắng gắt, hoàng hôn,
+  đèn đêm (dễ ra ảnh như ghép). Không ghi hướng nhìn (trước/sau), không mô tả lại chiếc áo, không nhắc chữ in trên áo, không thêm chữ/logo,
+  không người thứ hai, không dùng chữ kiểu "cinematic", "8k", "epic", "dramatic". 3 ảnh khác bối cảnh hoặc tư thế.
+- alt: tiếng Việt, 8-15 chữ tả đúng bối cảnh ảnh, có liên quan từ khoá chính.
+- Chủ shop chọn 1 ảnh đặt đầu bài, 1 ảnh giữa bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
 
 
 def brief(topic: Dict[str, Any], prods: List[Dict[str, str]], with_images: bool = False) -> str:
@@ -219,8 +221,8 @@ def check_post(data: Dict[str, Any], topic: Dict[str, Any], with_images: bool = 
     if with_images:
         imgs = data.get("images")
         if not isinstance(imgs, list) or len(imgs) < 2 or not all(
-                isinstance(i, dict) and str(i.get("scene", "")).strip() and str(i.get("alt", "")).strip() for i in imgs[:2]):
-            errs.append('thiếu "images": cần đúng 2 ảnh, mỗi ảnh có "scene" (tiếng Anh) và "alt" (tiếng Việt)')
+                isinstance(i, dict) and str(i.get("scene", "")).strip() and str(i.get("alt", "")).strip() for i in imgs[:3]):
+            errs.append('thiếu "images": cần 3 ảnh, mỗi ảnh có "scene" (tiếng Anh) và "alt" (tiếng Việt)')
     return errs
 
 
