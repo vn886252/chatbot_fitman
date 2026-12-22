@@ -3,7 +3,7 @@ title: Hướng dẫn cách chọn size áo gym oversize theo dáng
 description: Nắm cách chọn size áo gym oversize theo chiều cao, cân nặng và dáng người, biết khi nào nên lên size nếu có bụng và cách kiểm tra áo khi vai to.
 date: 2026-12-22
 keyword: cách chọn size áo gym oversize
-products: B1, R4, R9
+products: B1
 image: /static/blog/cach-chon-size-ao-gym-oversize-1.jpg
 image_alt: Mẫu nam mặc áo gym oversize bóng rổ B1 cầm bóng trên sân bóng rổ
 ---
@@ -22,6 +22,8 @@ Cách chọn size áo gym oversize ở FITMAN là **lấy cân nặng để ch�
 Cân nặng giúp anh em biết bắt đầu ở đâu. Sau đó mới xét chiều cao và dáng bụng. Chẳng hạn, anh em cao 1m76, nặng 81kg, không có bụng thì chọn L theo cân nặng. Với cùng chiều cao và dáng người nhưng nặng 82kg, size gốc là XL. Nếu cân nặng nằm giữa hai mốc niêm yết, chẳng hạn 72,5kg, cứ gửi số cân thực tế để được tư vấn thay vì tự làm tròn.
 
 **Cao dưới 1m65 và có bụng cũng chỉ lên một size**, không cộng mỗi điều kiện một size. Ví dụ, anh em cao 1m63, nặng 58kg và có bụng thì từ S lên M, không nhảy thẳng lên L. Nếu size gốc đã là XL, shop không có 2XL để lên tiếp. Anh em nên hỏi lại trước khi đặt thay vì mặc định XL sẽ vừa. Trên 105kg, shop hiện chưa có size.
+
+![Áo gym oversize B1 mặt trước trên dáng người tập gym vai rộng, form vẫn thoải mái](/static/blog/cach-chon-size-ao-gym-oversize-3.jpg)
 
 ## Chọn theo dáng người: có bụng hay vai to thì xem chỗ nào?
 
@@ -46,6 +48,8 @@ Chẳng hạn, anh em cao 1m78, nặng 80kg, vai to nhưng không có bụng th�
 - **Chỉ nhìn độ rộng khi đứng yên.** Áo trông ổn trước gương vẫn có thể vướng khi đưa tay ra trước hoặc căng ở bụng khi ngồi. Hai động tác này đáng kiểm tra hơn việc đứng thẳng rồi kéo áo cho ngay ngắn.
 - **Đoán size từ chiều cao của người mẫu.** Hai người cùng cao 1m75 có thể khác cân nặng và dáng bụng. Hãy dùng số đo của mình thay vì chọn theo dáng áo trên người khác.
 
+![Mặt sau áo gym oversize B1 in hình bóng rổ, mặc trên dáng người tập gym](/static/blog/cach-chon-size-ao-gym-oversize-4.jpg)
+
 ## Cách chốt size khi mua áo online
 
 1. **Lấy chiều cao và cân nặng hiện tại.** Tra cân nặng để biết size gốc, rồi xem mình có thuộc trường hợp cần lên một size không.
@@ -53,6 +57,8 @@ Chẳng hạn, anh em cao 1m78, nặng 80kg, vai to nhưng không có bụng th�
 1. **Hỏi trước nếu còn phân vân.** Anh em có thể dùng [công cụ tư vấn size](/#size-finder) hoặc nhắn Messenger chiều cao, cân nặng. Nếu điểm lăn tăn là bụng hay vai, nói rõ chỗ áo cũ hay bị căng để shop dễ tư vấn.
 
 Khi nhận áo, hãy thử động tác đưa tay và ngồi xuống trước khi giặt. FITMAN đổi size miễn phí trong 7 ngày nếu hàng còn tem mác và chưa giặt.
+
+![Mặc áo gym oversize B1 ra sân bóng rổ, nhìn từ phía sau](/static/blog/cach-chon-size-ao-gym-oversize-5.jpg)
 
 ## Câu hỏi thường gặp
 
