@@ -273,7 +273,8 @@ def crop_reference(views: dict, part: str) -> bytes | None:
         ob = o["box"]
         # chỉ che ảnh NHỎ nằm đè (ảnh tròn/ô nhỏ ở góc). 2 người mẫu đứng cạnh nhau (CBUM_01) thì không che:
         # che theo khung người bên cạnh làm mất nửa hình in (thử 22/12)
-        if (ob[2] - ob[0]) * (ob[3] - ob[1]) < 0.35 * area and _overlap(padded, ob):
+        # ảnh tròn (inset) thì luôn che, dù to (R4: 49% khung lưng)
+        if (ob[2] - ob[0]) * (ob[3] - ob[1]) < (1 if other == "inset" else 0.35) * area and _overlap(padded, ob):
             # ảnh tròn: tô elip (tô chữ nhật theo khung AI thì mất luôn hình in, thử R4 22/12)
             holes.append((ob, "ellipse" if other == "inset" else "rect"))
     if holes:

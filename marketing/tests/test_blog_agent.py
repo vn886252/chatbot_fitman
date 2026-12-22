@@ -260,7 +260,7 @@ def test_small_inset_of_the_other_side_is_painted_out_of_the_big_crop(tmp_path):
     im.save(img)
     v = {"back": {"path": str(img), "box": [0.2, 0.1, 1.0, 0.75]},
          "front": {"path": str(img), "box": [0.7, 0.6, 1.0, 0.98]},
-         "inset": {"path": str(img), "box": [0.55, 0.6, 1.0, 1.0]}}
+         "inset": {"path": str(img), "box": [0.4, 0.45, 1.0, 1.0]}}  # ảnh tròn to (~45% khung lưng) vẫn che
     back = Image.open(io.BytesIO(bi.crop_reference(v, "back"))).convert("RGB")
     assert not any(red(back.getpixel((x, y))) for x in range(0, back.width, 5) for y in range(0, back.height, 5))
     assert back.getpixel((back.width // 3, back.height // 2)) != (120, 120, 120)  # áo vẫn còn
