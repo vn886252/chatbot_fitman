@@ -1,0 +1,9 @@
+04:43:35 R4_truoc_1.jpg canh 0 seed 24200266106442 173 s
+04:45:21 R4_sau_1.jpg canh 1 seed 3728036750271 106 s
+04:47:34 R4_truoc_2.jpg canh 2 seed 44364274879621 133 s
+04:49:17 R4_sau_2.jpg canh 0 seed 95650051763191 103 s
+04:51:35 R9_truoc_1.jpg canh 2 seed 16374787072420 139 s
+04:53:18 R9_sau_1.jpg canh 0 seed 28175281835594 103 s
+04:55:34 R9_truoc_2.jpg canh 1 seed 66458185476406 136 s
+04:57:17 R9_sau_2.jpg canh 2 seed 87859197169676 103 s
+04:57:17 XONG
