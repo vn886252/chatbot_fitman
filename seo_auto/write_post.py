@@ -104,7 +104,7 @@ def product_lines(ids: str) -> List[Dict[str, str]]:
 
 IMAGE_RULES = """
 ẢNH MINH HOẠ: thêm vào JSON khoá "images" gồm đúng 3 phần tử {"scene": "...", "alt": "..."}.
-- Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, MẶC ĐÚNG MẪU ÁO ĐẦU TIÊN trong danh sách sản phẩm, cả ảnh
+- Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, lần lượt MẶC TỪNG MẪU ÁO trong danh sách sản phẩm, cả ảnh
   quay mặt trước lẫn quay lưng (máy tự chọn), khung hình từ giữa đùi trở lên, trông như ảnh chụp thật.
 - scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI có thật ngoài đời + việc người mẫu đang làm, hợp nội dung bài
   (máy vẽ ảnh chỉ làm được cảnh ngoài trời: sân bóng rổ, đường phố, vỉa hè, công viên, bãi tập ngoài trời), vd:
@@ -113,8 +113,9 @@ IMAGE_RULES = """
   Ánh sáng dịu cho giống ảnh chụp thật: trời râm, bóng mát, nắng sớm nhẹ; tránh ngược sáng, nắng gắt, hoàng hôn,
   đèn đêm (dễ ra ảnh như ghép). Không tả chân, giày, mặt đất (máy chụp nửa người). Không ghi hướng nhìn (trước/sau), không mô tả lại chiếc áo, không nhắc chữ in trên áo, không thêm chữ/logo,
   không người thứ hai, không dùng chữ kiểu "cinematic", "8k", "epic", "dramatic". 3 ảnh khác bối cảnh hoặc tư thế.
-- alt: tiếng Việt, 8-15 chữ tả đúng bối cảnh ảnh, có liên quan từ khoá chính.
-- Chủ shop chọn 1 ảnh đặt đầu bài và tối đa 4 ảnh rải trong bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
+- alt: tiếng Việt, 8-15 chữ tả đúng bối cảnh ảnh, có liên quan từ khoá chính. KHÔNG ghi tên/mã mẫu áo (cùng 1
+  bối cảnh dùng cho nhiều mẫu, máy tự ghi thêm tên mẫu).
+- Chủ shop chọn 1 ảnh đặt đầu bài và tối đa 6 ảnh rải trong bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
 
 
 def brief(topic: Dict[str, Any], prods: List[Dict[str, str]], with_images: bool = False) -> str:
@@ -124,7 +125,7 @@ def brief(topic: Dict[str, Any], prods: List[Dict[str, str]], with_images: bool 
 Từ khoá chính: {topic['keyword']}
 Ý định người tìm: muốn được hướng dẫn/giải thích rõ ràng, áp dụng được ngay.
 Hướng bài: {topic['angle']}
-Sản phẩm có thể nhắc (dùng đúng link):
+Sản phẩm của bài: PHẢI nhắc MỖI mẫu dưới đây ít nhất 1 lần ở chỗ hợp ý, kèm đúng link (cuối bài hiện các mẫu này kèm ảnh):
 {plist or '- (không có)'}
 Bài đã có trên blog (đừng viết trùng ý): {', '.join(others) or 'chưa có'}
 
@@ -219,6 +220,10 @@ def check_post(data: Dict[str, Any], topic: Dict[str, Any], with_images: bool = 
             errs.append(f"link {href} không có trên web (chỉ dùng link được cho)")
     if len([h for h in links if h in valid]) < 2:
         errs.append("cần ít nhất 2 link nội bộ")
+    # Mỗi mẫu của bài phải được nhắc kèm link: cuối bài hiện các mẫu này, bot vẽ ảnh từng mẫu (kyle 23/12)
+    for p in product_lines(topic.get("products", "")):
+        if p["url"] not in links:
+            errs.append(f'chưa nhắc mẫu {p["name"]} (mã {p["id"]}) kèm link {p["url"]}')
     if with_images:
         imgs = data.get("images")
         if not isinstance(imgs, list) or len(imgs) < 2 or not all(

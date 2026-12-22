@@ -78,7 +78,8 @@ DEFAULT_SCHEDULE = {"days": [0, 3], "time": "09:00"}  # thứ 2, thứ 5 (weekda
 DRAFT_DIR = Path(os.getenv("BLOG_DRAFT_DIR", str(BASE_DIR / "blog_drafts")))
 FIRST_BATCH = int(os.getenv("BLOG_IMAGE_COUNT", "6"))
 MORE_BATCH = 4
-MAX_INSIDE = 4  # ảnh rải trong bài (ngoài ảnh đầu bài): kyle 23/12 muốn bài có nhiều ảnh hơn
+MAX_INSIDE = 6  # ảnh rải trong bài (ngoài ảnh đầu bài): kyle 23/12 muốn bài nhiều ảnh, có đủ các mẫu trong bài
+MAX_PRODUCTS = 3  # số mẫu áo được vẽ cho 1 bài
 
 _state_lock = threading.Lock()
 drafts: dict[str, dict] = {}
@@ -277,41 +278,77 @@ def _find(code: str, catalog: list[dict]) -> dict | None:
     return next((p for p in catalog if str(p.get("id", "")).upper() == c), None)
 
 
-def pick_product(topic: dict, catalog: list[dict]) -> dict:
-    """Mẫu áo đầu tiên của bài (bỏ qua quần), không có thì B1."""
+def pick_products(topic: dict, catalog: list[dict]) -> list[dict]:
+    """Các mẫu áo của bài (bỏ qua quần), tối đa MAX_PRODUCTS, không có thì B1."""
+    out: list[dict] = []
     for code in (topic.get("products") or "").split(","):
         p = _find(code, catalog) if code.strip() else None
-        if p and p.get("category") != "quan":
-            return p
-    return _find("B1", catalog) or catalog[0]
+        if p and p.get("category") != "quan" and p not in out:
+            out.append(p)
+    return out[:MAX_PRODUCTS] or [_find("B1", catalog) or catalog[0]]
+
+
+def pick_product(topic: dict, catalog: list[dict]) -> dict:
+    return pick_products(topic, catalog)[0]
+
+
+def _products(d: dict) -> list[tuple[dict, dict]]:
+    """[(mẫu, khung ảnh)] của bản nháp; bản nháp cũ chỉ có 1 mẫu."""
+    if d.get("products"):
+        return [(p, d["views_by"][p["id"]]) for p in d["products"] if p["id"] in d.get("views_by", {})]
+    return [(d["product"], d["views"])]
+
+
+def _product_views(d: dict, pid: str | None) -> tuple[dict, dict]:
+    pairs = _products(d)
+    return next(((p, v) for p, v in pairs if p["id"] == pid), pairs[0])
+
+
+def short_name(product: dict) -> str:
+    name = re.sub(r"(?i)^áo thun gym oversize fitman\s*", "", str(product.get("name", ""))).strip()
+    return f"{name} {product['id']}".strip() if name else product["id"]
 
 
 def is_back_print(product: dict) -> bool:
     return product["id"].upper() in BACK_PRINT_IDS or "lưng" in str(product.get("desc", "")).lower()
 
 
-def plan_shots(d: dict, count: int) -> list[tuple[int, str]]:
-    """(số bối cảnh, hướng) cho `count` ảnh tiếp theo: xen kẽ mặt trước / mặt sau, đổi bối cảnh mỗi ảnh."""
-    sides = [s for s in ("front", "back") if d["views"].get(s)] or ["back" if is_back_print(d["product"]) else "front"]
+def plan_shots(d: dict, count: int) -> list[tuple[int, str, str]]:
+    """(số bối cảnh, hướng, mã mẫu) cho `count` ảnh tiếp theo: lần lượt từng mẫu trong bài, mỗi mẫu xen kẽ
+    mặt trước / mặt sau, đổi bối cảnh mỗi ảnh. 1 mẫu: trước, sau, trước... 3 mẫu: mỗi mẫu đủ 2 mặt sau 6 ảnh."""
+    pairs = _products(d)
     n_scenes = max(1, len(d["article"]["images"]))
     start = d.get("shots", 0)
     d["shots"] = start + count
-    return [(i % n_scenes, sides[i % len(sides)]) for i in range(start, start + count)]
+    out = []
+    for i in range(start, start + count):
+        k = i % len(pairs)
+        product, views = pairs[k]
+        sides = [s for s in ("front", "back") if views.get(s)] or ["back" if is_back_print(product) else "front"]
+        out.append((i % n_scenes, sides[(i // len(pairs) + k) % len(sides)], product["id"]))
+    return out
 
 
-def _guessed(d: dict, side: str) -> bool:
+def _guessed(d: dict, side: str, pid: str | None = None) -> bool:
     try:
         import blog_images
-        return blog_images.guessed_print(d["views"], side)
+        return blog_images.guessed_print(_product_views(d, pid)[1], side)
     except Exception:
         return False
 
 
-def render_candidate(d: dict, scene_idx: int, side: str) -> tuple[bytes, str]:
+def render_candidate(d: dict, scene_idx: int, side: str, pid: str | None = None) -> tuple[bytes, str]:
     import blog_images
     scene = d["article"]["images"][scene_idx]["scene"]
-    raw, note = blog_images.render(d["product"], scene, side, d["views"], random.randint(1, 10**14))
+    product, views = _product_views(d, pid)
+    raw, note = blog_images.render(product, scene, side, views, random.randint(1, 10**14))
     return to_blog_jpeg(raw), note
+
+
+def cand_alt(d: dict, scene_idx: int, side: str, pid: str | None) -> str:
+    """Chú thích ảnh = bối cảnh AI viết + tên mẫu thật đang mặc (để ảnh R4 không ghi nhầm B1)."""
+    product = _product_views(d, pid)[0]
+    return f"{d['article']['images'][scene_idx]['alt']} - áo {short_name(product)}, {SIDE_VI[side]}"
 
 
 def _inside_picks(d: dict) -> list[int] | None:
@@ -410,11 +447,19 @@ def clean_old_drafts(days: int = 14) -> None:
 def _new_draft(topic: dict, article: dict, fixing: bool = False) -> dict:
     import blog_images
     catalog = load_catalog()
-    product = pick_product(topic, catalog)
-    views = blog_images.find_views(product, _site_root() / "static", is_back_print(product))
+    products, views_by = [], {}
+    for i, p in enumerate(pick_products(topic, catalog)):
+        try:
+            views_by[p["id"]] = blog_images.find_views(p, _site_root() / "static", is_back_print(p))
+            products.append(p)
+        except Exception:  # noqa: BLE001  mẫu phụ lỗi thì bỏ, mẫu đầu lỗi thì báo
+            if i == 0:
+                raise
+            logger.warning(f"Không tìm được khung ảnh mẫu {p['id']}, bỏ qua", exc_info=True)
+    product, views = products[0], views_by[products[0]["id"]]
     d = {"id": uuid.uuid4().hex[:10], "topic": topic, "article": article, "product": product,
-         "views": views, "cands": [], "hero": None, "inside": [], "inside_set": False, "shots": 0,
-         "fixing": fixing,
+         "views": views, "products": products, "views_by": views_by, "cands": [], "hero": None,
+         "inside": [], "inside_set": False, "shots": 0, "fixing": fixing,
          "drawing": False, "closed": False, "queued": False, "summary_msg": None}
     save_draft(d)
     return d
@@ -475,6 +520,12 @@ def load_post_for_fix(slug: str | None) -> tuple[dict, dict, bool]:
             raise ValueError(f"không thấy bài {slug} trên web lẫn hàng chờ")
         waiting = True
     meta, body = _front_matter(md)
+    old_images = []  # ảnh đang có trong bài: giữ làm ảnh để chọn, anh không phải vẽ lại từ đầu
+    if str(meta.get("image", "")).startswith(f"/{IMAGES_REL}/"):
+        old_images.append({"src": meta["image"], "alt": meta.get("image_alt", ""), "hero": True})
+    for alt, src in re.findall(r"(?m)^!\[([^\]]*)\]\((/static/blog/[^)\s]+)\)\s*$", body):
+        if src not in {o["src"] for o in old_images}:
+            old_images.append({"src": src, "alt": alt, "hero": False})
     body = re.sub(r"(?m)^!\[[^\]]*\]\([^)]*\)\s*$\n?", "", body)
     body = re.sub(r"\n{3,}", "\n\n", body).strip()
     kw = meta.get("keyword", slug.replace("-", " "))
@@ -482,8 +533,34 @@ def load_post_for_fix(slug: str | None) -> tuple[dict, dict, bool]:
     article = {"title": meta.get("title", slug), "description": meta.get("description", ""), "body": body,
                "images": [{"scene": sc, "alt": f"Người mẫu mặc áo gym oversize ở {where} - {kw}"}
                           for sc, where in FIX_SCENES],
-               "model": "giữ chữ bài cũ"}
+               "model": "giữ chữ bài cũ", "old_images": old_images}
     return topic, article, waiting
+
+
+def _read_post_image(src: str, waiting: bool) -> bytes | None:
+    rel = src.lstrip("/")
+    if not waiting:
+        path = GIT_DIR / rel
+        return path.read_bytes() if path.exists() else None
+    r = subprocess.run(["git", "-C", str(GIT_DIR), "show", f"origin/{QUEUE_BRANCH}:{rel}"], capture_output=True)
+    return r.stdout if r.returncode == 0 and r.stdout else None
+
+
+def add_old_candidates(d: dict, old: list[tuple[dict, bytes]]) -> None:
+    """Ảnh cũ của bài thành ảnh 1, 2, ...; giữ nguyên chỗ cũ (đầu bài / trong bài) cho tới khi anh đổi."""
+    inside = []
+    for info, data in old:
+        n = max([c["n"] for c in d["cands"]] or [0]) + 1
+        cand_path(d, n).parent.mkdir(parents=True, exist_ok=True)
+        cand_path(d, n).write_bytes(data)
+        d["cands"].append({"n": n, "side": "old", "scene": None, "pid": None, "alt": info["alt"], "old": True})
+        if info["hero"] and d.get("hero") is None:
+            d["hero"] = n
+        else:
+            inside.append(n)
+    if old:
+        d["inside"], d["inside_set"] = inside[:MAX_INSIDE], True
+    save_draft(d)
 
 
 def unqueue(slug: str) -> None:
@@ -497,9 +574,12 @@ def unqueue(slug: str) -> None:
 
 def create_fix_draft(slug: str | None) -> tuple[dict, bool]:
     topic, article, waiting = load_post_for_fix(slug)
+    old = [(o, data) for o in article.get("old_images", []) if (data := _read_post_image(o["src"], waiting))]
     if waiting:
         unqueue(topic["slug"])
-    return _new_draft(topic, article, fixing=True), waiting
+    d = _new_draft(topic, article, fixing=True)
+    add_old_candidates(d, old)
+    return d, waiting
 
 
 # ------------------------------------------------------------------
@@ -510,19 +590,21 @@ def _cand(d: dict, n: int | None) -> dict | None:
 
 
 def place_images(body: str, imgs: list[str]) -> str:
-    """Rải ảnh đều giữa các mục ## (không chèn trước mục đầu tiên, để mở bài + mục 1 liền ảnh đầu bài)."""
+    """Rải ảnh đều giữa các mục ## (không chèn trước mục đầu tiên, để mở bài + mục 1 liền ảnh đầu bài).
+    Nhiều ảnh hơn số chỗ thì một chỗ có 2 ảnh liền nhau."""
     if not imgs:
         return body
     parts = re.split(r"(?m)^(?=## )", body)
     slots = list(range(2, len(parts)))  # chèn trước mục ## thứ 2, 3, ... (parts[0] là mở bài)
-    fit, extra = imgs[:len(slots)], imgs[len(slots):]
-    pos = [slots[int((i + 0.5) * len(slots) / len(fit))] for i in range(len(fit))]
-    for p, img in sorted(zip(pos, fit), reverse=True):
-        before = parts[p - 1]
-        parts[p - 1] = before.rstrip("\n") + "\n\n"
-        parts.insert(p, img + "\n\n")
-    body = "".join(parts)
-    return body.rstrip() + "".join("\n\n" + img for img in extra)
+    if not slots:
+        return body.rstrip() + "".join("\n\n" + img for img in imgs)
+    groups: dict[int, list[str]] = {}
+    for i, img in enumerate(imgs):
+        groups.setdefault(slots[int((i + 0.5) * len(slots) / len(imgs))], []).append(img)
+    for p in sorted(groups, reverse=True):
+        parts[p - 1] = parts[p - 1].rstrip("\n") + "\n\n"
+        parts.insert(p, "".join(img + "\n\n" for img in groups[p]))
+    return "".join(parts)
 
 
 def _mentioned_products(body: str, ids: str) -> str:
@@ -707,7 +789,7 @@ def _summary(d: dict) -> str:
     words = len(re.findall(r"\w+", a["body"]))
     picked = "" if d.get("hero") or _inside_picks(d) is not None else " (anh chưa chọn, em lấy tạm)"
     if d.get("cands"):
-        pics = (f"🖼 {len(d['cands'])} ảnh mặc mẫu {d['product']['id']}. {picks_text(d)}{picked}.\n"
+        pics = (f"🖼 {len(d['cands'])} ảnh mẫu {', '.join(p['id'] for p, _ in _products(d))}. {picks_text(d)}{picked}.\n"
                 f"Đổi: ⭐ chọn ảnh đầu bài, 📍 thêm/bỏ ảnh trong bài (tối đa {MAX_INSIDE}), bấm dưới từng ảnh.")
     else:
         pics = "🖼 Chưa có ảnh nào."
@@ -771,17 +853,18 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
     d["drawing"] = True
     shots = plan_shots(d, count)
     save_draft(d)
-    sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x in shots)]
+    sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x, _ in shots)]
+    pids = list(dict.fromkeys(pid for _, _, pid in shots))
     await _tg(bot.send_message, chat_id=chat_id,
-              text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {d['product']['id']} ({' + '.join(sides)}), mỗi ảnh khoảng "
+              text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {', '.join(pids)} ({' + '.join(sides)}), mỗi ảnh khoảng "
                    "2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ chọn ảnh đầu bài, "
                    f"📍 thêm ảnh vào trong bài (tối đa {MAX_INSIDE}).")
     ok = fails = 0
-    for scene_idx, side in shots:
+    for scene_idx, side, pid in shots:
         if d.get("closed"):
             break
         try:
-            img, note = await asyncio.to_thread(render_candidate, d, scene_idx, side)
+            img, note = await asyncio.to_thread(render_candidate, d, scene_idx, side, pid)
         except (Exception, SystemExit) as e:
             fails += 1
             logger.error("Vẽ ảnh blog lỗi", exc_info=True)
@@ -793,12 +876,12 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
             continue
         n = max([c["n"] for c in d["cands"]] or [0]) + 1
         cand_path(d, n).write_bytes(img)
-        d["cands"].append({"n": n, "side": side, "scene": scene_idx, "note": note,
-                           "alt": d["article"]["images"][scene_idx]["alt"]})
+        alt = cand_alt(d, scene_idx, side, pid)
+        d["cands"].append({"n": n, "side": side, "scene": scene_idx, "pid": pid, "note": note, "alt": alt})
         save_draft(d)
         ok += 1
-        caption = f"Ảnh {n} • {SIDE_VI[side]} • {d['article']['images'][scene_idx]['alt']}\n({note})"
-        if side == "back" and _guessed(d, side):
+        caption = f"Ảnh {n} • {pid} {SIDE_VI[side]} • {alt}\n({note})"
+        if side == "back" and _guessed(d, side, pid):
             caption += "\n⚠️ Ảnh lưng mẫu này lấy từ ảnh ghép bị che một phần: xem kỹ chữ trên lưng trước khi chọn."
         await _tg(bot.send_photo, chat_id=chat_id, photo=io.BytesIO(img), caption=caption[:1000],
                   reply_markup=_pick_keyboard(d["id"], n))
@@ -826,11 +909,20 @@ async def _fix_and_send(bot, chat_id: int, slug: str | None):
     try:
         d, waiting = await asyncio.to_thread(create_fix_draft, slug)
         d["chat_id"] = chat_id
-        note = ("Bài đang chờ 2h sáng nên em đã RÚT khỏi hàng chờ (ảnh cũ sẽ không lên web). "
-                "Anh chọn ảnh mới rồi bấm Đăng lại." if waiting else
-                "Bài đang có trên web, chữ giữ nguyên. Anh chọn ảnh mới rồi bấm Đăng để thay ảnh.")
+        note = ("Bài đang chờ 2h sáng nên em đã RÚT khỏi hàng chờ, chọn xong anh bấm Đăng lại." if waiting else
+                "Bài đang có trên web, chữ giữ nguyên. Chọn xong anh bấm Đăng để thay ảnh.")
+        olds = [c for c in d["cands"] if c.get("old")]
+        if olds:
+            note += (f"\nẢnh 1-{len(olds)} là ảnh đang có trong bài, giữ nguyên chỗ cũ nếu anh không đổi. "
+                     "📍 dưới ảnh cũ = bỏ khỏi bài, 📍 dưới ảnh mới = thêm vào bài.")
         await _tg(bot.send_message, chat_id=chat_id,
-                  text=f"🖼 Vẽ lại ảnh cho bài: {d['article']['title']}\n{note}")
+                  text=f"🖼 Vẽ thêm ảnh cho bài: {d['article']['title']}\n{note}")
+        hero, inside = chosen(d)
+        for c in olds:
+            where = "đầu bài" if c["n"] == hero else ("trong bài" if c["n"] in inside else "chưa dùng")
+            await _tg(bot.send_photo, chat_id=chat_id, photo=io.BytesIO(cand_path(d, c["n"]).read_bytes()),
+                      caption=f"Ảnh {c['n']} • ảnh cũ, đang ở {where} • {c['alt']}"[:1000],
+                      reply_markup=_pick_keyboard(d["id"], c["n"]))
         await _draw(bot, chat_id, d, FIRST_BATCH)
     except (Exception, SystemExit) as e:
         logger.error("blog sua lỗi", exc_info=True)

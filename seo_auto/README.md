@@ -54,11 +54,14 @@ Thêm `--no-telegram`, `--no-indexnow`, `--no-pagespeed` để bỏ từng phầ
 `marketing/blog_images.py`), duyệt trên Telegram @Fitman_marketingbot:
 
 - `/blog` (hoặc lịch thứ 2 + thứ 5 9h): AI viết bài, gửi bài lên Telegram, rồi ComfyUI (Qwen Image
-  2.1) vẽ 6 ảnh người mẫu chính FITMAN mặc đúng mẫu áo, xen kẽ mặt trước / mặt sau, xong ảnh nào
-  gửi ảnh đó. Bấm ⭐ chọn ảnh đầu bài, 📍 ảnh giữa bài, 🎨 Vẽ thêm 4 ảnh nếu chưa ưng.
+  2.1) vẽ 6 ảnh người mẫu chính FITMAN lần lượt mặc từng mẫu áo của bài (tối đa 3 mẫu, mỗi mẫu cả mặt
+  trước lẫn mặt sau), xong ảnh nào gửi ảnh đó. Bấm ⭐ chọn ảnh đầu bài, 📍 thêm/bỏ ảnh trong bài
+  (tối đa 6, rải đều giữa các mục), 🎨 Vẽ thêm 4 ảnh nếu chưa ưng. Bài phải nhắc kèm link mọi mẫu
+  của bài; cuối bài "Mẫu nhắc tới trong bài" chỉ hiện mẫu bài có nhắc.
 - ✅ Đăng: bài vào nhánh `blog-cho-dang`, 2h sáng tự lên web (trước 2h mở link sẽ báo không tồn tại).
   ⚡ Lên web ngay: đẩy thẳng lên `main`, web chạy lại ~5 phút (khách đang chat dở mất lịch sử).
-- `/blog sua [tên-bài]`: giữ chữ bài cũ, vẽ lại ảnh (bài còn chờ 2h thì rút khỏi hàng chờ tới khi đăng lại).
+- `/blog sua [tên-bài]`: giữ chữ bài cũ, ảnh đang có trong bài thành ảnh 1, 2... (giữ chỗ cũ), vẽ thêm 6
+  ảnh mới để thêm vào (bài còn chờ 2h thì rút khỏi hàng chờ tới khi đăng lại).
 - Ảnh tham chiếu áo chọn tay: `marketing/assets/blog_refs/<MÃ>_front.jpg`, `_back.jpg`, `_logo.jpg`
   (có B1, B2). Mẫu khác AI tự cắt từ ảnh sản phẩm. Người mẫu: `marketing/assets/fitman_model/`.
   Chỉnh cách vẽ trong `marketing/blog_image_config.json` (không cần sửa code).

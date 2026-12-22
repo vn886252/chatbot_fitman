@@ -57,12 +57,14 @@ def test_default_choice_takes_first_image_then_the_next_ones_inside_the_post():
     assert ba.chosen(_draft(hero=3, mid=3)) == (3, [])  # không dùng 1 ảnh cho cả 2 chỗ
     assert ba.chosen(_draft(cands=[])) == (None, [])
     six = [{"n": n, "side": "front" if n % 2 else "back", "scene": 0, "alt": f"A{n}"} for n in range(1, 7)]
-    assert ba.chosen(_draft(cands=six)) == (1, [2, 3, 4, 5])  # tối đa 4 ảnh trong bài
+    assert ba.chosen(_draft(cands=six)) == (1, [2, 3, 4, 5, 6])
+    eight = [{"n": n, "side": "front", "scene": 0, "alt": f"A{n}"} for n in range(1, 9)]
+    assert ba.chosen(_draft(cands=eight)) == (1, [2, 3, 4, 5, 6, 7])  # tối đa 6 ảnh trong bài
 
 
 def test_pin_button_adds_and_removes_images_inside_the_post():
-    six = [{"n": n, "side": "front" if n % 2 else "back", "scene": 0, "alt": f"A{n}"} for n in range(1, 7)]
-    d = _draft(cands=six)
+    many = [{"n": n, "side": "front" if n % 2 else "back", "scene": 0, "alt": f"A{n}"} for n in range(1, 10)]
+    d = _draft(cands=many)
     ba.toggle_inside(d, 5)  # lần bấm đầu: chỉ ảnh anh bấm, không cộng thêm ảnh tự chọn
     assert ba.chosen(d) == (1, [5])
     ba.toggle_inside(d, 2)
@@ -72,11 +74,12 @@ def test_pin_button_adds_and_removes_images_inside_the_post():
     assert ba.chosen(d) == (1, [5, 6])
     ba.toggle_inside(d, 1)  # ảnh đầu bài đem vào trong bài -> đầu bài lấy ảnh khác
     assert ba.chosen(d) == (2, [5, 6, 1])
-    ba.toggle_inside(d, 3)
-    note = ba.toggle_inside(d, 4)
-    assert "bỏ ảnh 5" in note and ba.chosen(d)[1] == [6, 1, 3, 4]
-    assert ba.picks_text(d) == "Đầu bài: ảnh 2 • Trong bài: ảnh 6, ảnh 1, ảnh 3, ảnh 4"
-    for n in (6, 1, 3, 4):
+    for n in (3, 4, 7):
+        ba.toggle_inside(d, n)
+    note = ba.toggle_inside(d, 8)
+    assert "bỏ ảnh 5" in note and ba.chosen(d)[1] == [6, 1, 3, 4, 7, 8]
+    assert ba.picks_text(d) == "Đầu bài: ảnh 2 • Trong bài: ảnh 6, ảnh 1, ảnh 3, ảnh 4, ảnh 7, ảnh 8"
+    for n in (6, 1, 3, 4, 7, 8):
         ba.toggle_inside(d, n)
     assert ba.chosen(d) == (1, [])  # anh bỏ hết thì bài chỉ có ảnh đầu bài
 
@@ -88,6 +91,10 @@ def test_inside_images_are_spread_between_sections():
     assert order == sorted(order)
     two = ba.place_images(body, ["![1](/x1)", "![2](/x2)"])
     assert two.index("## B") < two.index("![1]") < two.index("## C") < two.index("## D") < two.index("![2]") < two.index("## E")
+    six = ba.place_images(body, [f"![{i}](/x{i})" for i in range(1, 7)])
+    assert six.index("## A") < six.index("![1]") and six.index("![6]") < six.index("## E")
+    assert [six.index(f"![{i}]") for i in range(1, 7)] == sorted(six.index(f"![{i}]") for i in range(1, 7))
+    assert "![2](/x2)\n\n![3](/x3)\n\n## C" in six  # 6 ảnh 4 chỗ: có chỗ 2 ảnh liền nhau
     assert ba.place_images("ngắn", ["![1](/x1)"]).endswith("ngắn\n\n![1](/x1)")
     assert "\n\n![1](/x1)\n\n## C" in ba.place_images("## A\na\n## B\nb\n## C\nc", ["![1](/x1)"])
 
@@ -101,10 +108,32 @@ def test_markdown_lists_only_products_the_article_mentions():
 def test_shots_alternate_front_back_and_scenes_and_continue_on_more():
     d = _draft(cands=[])
     first = ba.plan_shots(d, 6)
-    assert first == [(0, "front"), (1, "back"), (2, "front"), (0, "back"), (1, "front"), (2, "back")]
-    assert ba.plan_shots(d, 2) == [(0, "front"), (1, "back")] and d["shots"] == 8
+    assert first == [(0, "front", "B1"), (1, "back", "B1"), (2, "front", "B1"), (0, "back", "B1"),
+                     (1, "front", "B1"), (2, "back", "B1")]
+    assert ba.plan_shots(d, 2) == [(0, "front", "B1"), (1, "back", "B1")] and d["shots"] == 8
     only_back = _draft(cands=[], views={"front": None, "back": {"image": 0, "box": [0, 0, 1, 1]}})
-    assert {s for _, s in ba.plan_shots(only_back, 4)} == {"back"}
+    assert {s for _, s, _ in ba.plan_shots(only_back, 4)} == {"back"}
+
+
+def test_several_products_each_get_front_and_back_and_their_own_caption():
+    both = {"front": {"path": "f", "box": [0, 0, 1, 1]}, "back": {"path": "b", "box": [0, 0, 1, 1]}}
+    prods = [{"id": "B1", "name": "Áo Thun Gym Oversize Fitman Basketball Championship Đen"},
+             {"id": "R4", "name": "Áo Thun Gym Oversize Fitman RAW FTGU Kem Cát (Beige)"},
+             {"id": "R9", "name": "Áo Thun Gym Oversize Fitman RAW From The Ground Up Đen Basic"}]
+    d = _draft(cands=[], products=prods, views_by={p["id"]: both for p in prods})
+    shots = ba.plan_shots(d, 6)
+    assert [s[2] for s in shots] == ["B1", "R4", "R9", "B1", "R4", "R9"]
+    assert {(pid, side) for _, side, pid in shots} == {(p, s) for p in ("B1", "R4", "R9") for s in ("front", "back")}
+    two = _draft(cands=[], products=prods[:2], views_by={p["id"]: both for p in prods})
+    assert {(pid, side) for _, side, pid in ba.plan_shots(two, 4)} == {(p, s) for p in ("B1", "R4") for s in ("front", "back")}
+    assert ba.cand_alt(d, 1, "back", "R4") == "Ảnh phố - áo RAW FTGU Kem Cát (Beige) R4, mặt sau"
+    assert ba._product_views(d, "R9")[0]["id"] == "R9" and ba._product_views(_draft(), "R9")[0]["id"] == "B1"
+
+
+def test_pick_products_takes_shirts_only_up_to_three():
+    cat = [{"id": i, "category": "quan" if i.startswith("SHORT") else "ao"} for i in ("B1", "R4", "SHORT_Q1", "R9", "R1")]
+    assert [p["id"] for p in ba.pick_products({"products": "SHORT_Q1, R4, B1, R9, R1"}, cat)] == ["R4", "B1", "R9"]
+    assert [p["id"] for p in ba.pick_products({"products": "KHONG"}, cat)] == ["B1"]
 
 
 def test_images_are_cropped_to_blog_size():
@@ -406,6 +435,20 @@ def test_fix_old_post_takes_it_out_of_the_queue_and_keeps_the_text(remote, monke
     assert waiting and topic["slug"] == "bai-cu" and topic["products"] == "B1"
     assert article["title"] == "Bài cũ" and "![" not in article["body"] and "## A" in article["body"]
     assert len(article["images"]) == 3
+    # ảnh cũ của bài giữ làm ảnh để chọn, đúng chỗ cũ; ảnh không đọc được (bai-cu-2 thiếu file) thì bỏ
+    assert [(o["src"], o["hero"]) for o in article["old_images"]] == [
+        ("/static/blog/bai-cu-1.jpg", True), ("/static/blog/bai-cu-2.jpg", False)]
+    assert ba._read_post_image("/static/blog/bai-cu-1.jpg", True) == b"old"
+    assert ba._read_post_image("/static/blog/bai-cu-2.jpg", True) is None
+    d = _draft(cands=[])
+    ba.add_old_candidates(d, [({"src": "a", "alt": "đầu", "hero": True}, b"A"),
+                              ({"src": "b", "alt": "giữa", "hero": False}, b"B"),
+                              ({"src": "c", "alt": "cuối", "hero": False}, b"C")])
+    assert ba.chosen(d) == (1, [2, 3]) and ba.cand_path(d, 3).read_bytes() == b"C"
+    d["cands"].append({"n": 4, "side": "front", "scene": 0, "pid": "B1", "alt": "mới"})
+    assert ba.chosen(d) == (1, [2, 3])  # ảnh mới vẽ chỉ vào bài khi anh bấm 📍
+    ba.toggle_inside(d, 4)
+    assert ba.chosen(d) == (1, [2, 3, 4])
     ba.unqueue("bai-cu")
     assert f"{ba.POSTS_REL}/bai-cu.md" not in _ls(remote, "blog-cho-dang")
     assert "bai-cu" not in ba.load_state()["published"]
