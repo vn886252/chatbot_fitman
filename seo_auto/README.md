@@ -66,4 +66,4 @@ File `.github/workflows/seo-blog.yml` + `seo_auto/write_post.py`.
 - Hết chủ đề thì Telegram báo: thêm dòng mới vào `blog_topics.json`.
 
 Cần thêm Secret `OPENAI_API_KEY` (chép từ Render). Đổi model AI bằng Variable `OPENAI_MODEL`
-(mặc định gpt-4o-mini như bot).
+(mặc định gpt-6.3-astra, model mạnh nhất của OpenAI, khoảng 0,15$ một bài; lỗi thì tự lùi sang gpt-6.2-sol).

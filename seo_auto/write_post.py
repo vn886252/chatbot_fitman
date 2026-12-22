@@ -10,7 +10,8 @@ Mỗi lần chạy:
   4. Chấm bài bằng page_checks.py của claude-seo (nếu có --tools).
   5. Lưu backend/app/content/blog/<slug>.md và in kết quả (JSON) cho GitHub Actions.
 
-Cần biến môi trường OPENAI_API_KEY. Đổi model bằng OPENAI_MODEL (mặc định gpt-4o-mini, giống bot).
+Cần biến môi trường OPENAI_API_KEY. Mặc định dùng gpt-6.3-astra (lùi sang gpt-6.2-sol, gpt-4o-mini nếu lỗi);
+đổi bằng biến OPENAI_MODEL.
 """
 from __future__ import annotations
 
@@ -117,19 +118,46 @@ Bài đã có trên blog (đừng viết trùng ý): {', '.join(others) or 'chư
 {RULES}"""
 
 
+# Model viết bài: thông minh nhất của OpenAI (bảng giá chính thức 12/2026: gpt-6.3-astra 8$/40$ mỗi
+# 1 triệu token, ~0,15$ một bài). Không gọi được thì lùi dần sang model rẻ hơn.
+DEFAULT_MODELS = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-4o-mini"]
+USED_MODEL: Dict[str, str] = {}
+
+
+def _parse_json(text: str) -> Dict[str, Any]:
+    text = (text or "").strip()
+    m = re.search(r"\{.*\}", text, re.S)
+    return json.loads(m.group(0) if m else text)
+
+
 def call_ai(messages: List[Dict[str, str]]) -> Dict[str, Any]:
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
         raise SystemExit("Thiếu OPENAI_API_KEY")
-    model = os.environ.get("OPENAI_MODEL", "").strip() or "gpt-4o-mini"
+    chosen = os.environ.get("OPENAI_MODEL", "").strip()
+    models = [chosen] if chosen else ([USED_MODEL["m"]] if "m" in USED_MODEL else DEFAULT_MODELS)
     base = (os.environ.get("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/")
-    r = requests.post(f"{base}/chat/completions", timeout=180,
-                      headers={"Authorization": f"Bearer {key}"},
-                      json={"model": model, "messages": messages, "temperature": 0.7,
-                            "response_format": {"type": "json_object"}})
-    if r.status_code >= 400:
-        raise SystemExit(f"OpenAI lỗi {r.status_code}: {r.text[:300]}")
-    return json.loads(r.json()["choices"][0]["message"]["content"])
+    last = ""
+    for model in models:
+        # Model mới có thể không nhận temperature / response_format: bỏ dần từng thứ rồi thử lại
+        for extra in ({"temperature": 0.7, "response_format": {"type": "json_object"}},
+                      {"response_format": {"type": "json_object"}}, {}):
+            r = requests.post(f"{base}/chat/completions", timeout=300,
+                              headers={"Authorization": f"Bearer {key}"},
+                              json={"model": model, "messages": messages, **extra})
+            if r.status_code < 400:
+                USED_MODEL["m"] = model
+                usage = r.json().get("usage") or {}
+                print(f"Model {model}: {usage.get('prompt_tokens')} token vào, "
+                      f"{usage.get('completion_tokens')} token ra", file=sys.stderr)
+                return _parse_json(r.json()["choices"][0]["message"]["content"])
+            last = f"{model}: {r.status_code} {r.text[:300]}"
+            print(f"OpenAI lỗi {last}", file=sys.stderr)
+            if r.status_code in (401, 429) and "quota" in r.text.lower():
+                raise SystemExit(f"OpenAI lỗi (hết tiền hoặc key sai) {last}")
+            if r.status_code != 400 or "model" in r.text.lower() and "not" in r.text.lower() and "exist" in r.text.lower():
+                break  # lỗi không do tham số: thử model kế tiếp
+    raise SystemExit(f"OpenAI lỗi {last}")
 
 
 def check_post(data: Dict[str, Any], topic: Dict[str, Any]) -> List[str]:
@@ -244,7 +272,7 @@ def main() -> int:
     md = (f"---\ntitle: {title}\ndescription: {desc}\ndate: {day}\nkeyword: {topic['keyword']}\n"
           f"products: {topic.get('products', '')}\n---\n\n{body}\n")
     (blog_dir / f"{topic['slug']}.md").write_text(md, encoding="utf-8")
-    result = {"ok": True, "slug": topic["slug"], "title": title, "description": desc,
+    result = {"ok": True, "slug": topic["slug"], "title": title, "description": desc, "model": USED_MODEL.get("m", ""),
               "words": blog.word_count(body), "path": blog.post_path(post), "seo_findings": findings}
     emit(result)
     return 0
