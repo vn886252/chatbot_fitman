@@ -9,9 +9,10 @@ Khác ảnh video/fanpage ở chỗ:
     ảnh như 3D/ảnh ghép): cfg 1, 40 bước euler/simple, khung 4:5 vẽ thẳng 1536x1920, chụp từ
     giữa đùi trở lên (khỏi lộ chân bị méo), câu lệnh tả ánh sáng của người khớp với cảnh.
     Thử trên máy kyle 22/12: ~2 phút/ảnh.
-  - Người mẫu mới do AI vẽ, KHÔNG đưa ảnh mặt host (host_character.jpg chụp đèn studio tối làm ảnh như
-    ghép, kyle chê 22/12). Mặt trước: <image1> áo mặt trước + <image2> logo ngực chụp cận (chữ nhỏ quanh
-    logo mới đúng). Mặt sau: chỉ <image1> áo mặt sau.
+  - Người mẫu chính FITMAN (kyle chọn 22/12, gym 1m75 85kg): assets/fitman_model/fitman_model.jpg chụp
+    trời râm. KHÔNG dùng host_character.jpg cũ (đèn studio tối làm ảnh như ghép, kyle chê 22/12).
+    Mặt trước: <image1> người mẫu + <image2> áo mặt trước + <image3> logo ngực chụp cận (chữ nhỏ quanh
+    logo mới đúng). Mặt sau: chỉ áo mặt sau, câu lệnh tả tóc + thân hình như người mẫu.
   - Lớp làm thật (tuỳ chọn, mặc định tắt vì thử 22/12 làm méo chữ logo): vẽ lại cả ảnh với denoise
     thấp, có LoRA Lenovo UltraReal nếu máy có file. KHÔNG dùng LoRA fedor_bypass.
 Tham số chỉnh được trong blog_image_config.json (cùng thư mục), không cần sửa code.
@@ -53,8 +54,12 @@ DEFAULT_CONFIG = {
     "vae": "qwen_image_2.1_vae_bf16.safetensors",
     "width": 1536, "height": 1920, "ref_resolution": 1024,
     "steps": 40, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "cache_device": "auto",
-    # Mặt người mẫu cũ (host_character.jpg, chụp đèn studio tối) làm ảnh như ghép -> mặc định người mẫu mới
-    "use_host_face": False,
+    # Người mẫu chính FITMAN (kyle chọn 22/12): ảnh tham chiếu chụp trời râm, dùng cho ảnh mặt trước.
+    # KHÔNG dùng host_character.jpg cũ (đèn studio tối làm ảnh như ghép). Chưa có file thì AI tự vẽ người mẫu.
+    "use_model": True,
+    "model_image": "assets/fitman_model/fitman_model.jpg",
+    "build_prompt": ("a muscular gym-trained build, about 175 cm tall and 85 kg: broad shoulders, thick chest, "
+                     "big defined arms, flat stomach, athletic but natural, not an extreme bodybuilder"),
     "front_framing": "waist-up framing",   # nửa người: chữ quanh logo ngực mới rõ
     "back_framing": "thighs-up framing",
     "light_prompt": ("Shot on location in one single exposure: the man and the background share the same soft natural "
@@ -245,8 +250,14 @@ def _plain(design: str) -> bool:
     return not design or design.strip().lower() in ("plain", "none", "trơn")
 
 
+def model_path(cfg: dict) -> Path | None:
+    p = BASE_DIR / cfg.get("model_image", "")
+    return p if cfg.get("use_model") and cfg.get("model_image") and p.is_file() else None
+
+
 def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool = False, logo: bool = False) -> str:
-    """Câu lệnh kiểu ảnh chụp thật. Thứ tự ảnh: [host] + áo (+ logo ngực nếu mặt trước có)."""
+    """Câu lệnh kiểu ảnh chụp thật. Thứ tự ảnh: [người mẫu] + áo (+ logo ngực nếu mặt trước có)."""
+    build = cfg.get("build_prompt", "an athletic build")
     scene = scene.strip().rstrip(".")
     color = views.get("color") or "matching"
     tail = f"{cfg['light_prompt']} {cfg['fit_prompt']} {cfg['body_prompt']} {cfg['camera_prompt']}"
@@ -254,8 +265,8 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     if side == "back":
         design = views.get("back_design", "")
         print_txt = "the same back as in <image1>" if _plain(design) else f"{design} on the back exactly as in <image1>"
-        return (f"A real photograph, {cfg['back_framing']}, of a young Vietnamese man with short black hair seen from "
-                f"behind, turned away from the camera, his face not visible. Setting and pose: {scene}. {head_ok} "
+        return (f"A real photograph, {cfg['back_framing']}, of a young Vietnamese man with short black hair and {build}, "
+                f"seen from behind, turned away from the camera, his face not visible. Setting and pose: {scene}. {head_ok} "
                 f"He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
     n = 2 if host else 1
     shirt, logo_ref = f"<image{n}>", f"<image{n + 1}>"
@@ -266,8 +277,8 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
         front = f"{design} exactly as in {logo_ref}; the rest of the front plain {color}"
     else:
         front = f"{design} exactly as in {shirt}; nothing else printed on the front"
-    who = ("the man from <image1>, new pose and new expression" if host else
-           "a Vietnamese man in his mid twenties with short black hair and an athletic but ordinary build")
+    who = (f"the man from <image1> with the same face, hair and skin tone, new pose and new expression, with {build}"
+           if host else f"a Vietnamese man in his mid twenties with short black hair and {build}")
     return (f"A real photograph, {cfg['front_framing']}, of {who}, facing the camera. Setting and pose: {scene}. "
             f"{head_ok} He wears the {color} T-shirt from {shirt}: {front}. {tail}")
 
@@ -377,10 +388,10 @@ def render(product: dict, scene: str, side: str, views: dict, seed: int | None =
     pid = product["id"]
     with _vram_lock():
         refs = []
-        host = side == "front" and bool(cfg.get("use_host_face"))
+        model = model_path(cfg) if side == "front" else None
+        host = model is not None
         if host:
-            from config import HOST_IMAGE_NAME
-            refs.append(HOST_IMAGE_NAME)
+            refs.append(workflow_api.upload_image(model.read_bytes(), "fitman_model.png"))
         refs.append(workflow_api.upload_image(shirt, f"blog_{pid}_{side}.png"))
         logo = side == "front" and views.get("logo") and not _plain(views.get("front_design", ""))
         if logo:

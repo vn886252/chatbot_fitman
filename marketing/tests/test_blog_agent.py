@@ -103,7 +103,8 @@ def test_prompts_are_real_photo_style_with_new_model_and_logo_reference():
     assert front.startswith("A real photograph, waist-up framing, of a Vietnamese man in his mid twenties")
     assert "T-shirt from <image1>: one small round orange logo on the left chest exactly as in <image2>" in front
     host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True)
-    assert "the man from <image1>" in host and "T-shirt from <image2>" in host and "exactly as in <image3>" in host
+    assert "the man from <image1> with the same face" in host and "T-shirt from <image2>" in host
+    assert "exactly as in <image3>" in host and "175 cm tall and 85 kg" in host and "175 cm" in back
     plain = bi.build_prompt_text("court", "front", {**VIEWS, "front_design": "plain"}, cfg)
     assert "same plain front as in <image1>" in plain
     for text in (back, front, host, plain):
@@ -127,21 +128,30 @@ def test_graph_uses_tested_settings_and_wires_every_reference():
     _assert_links_ok(api)
 
 
-def test_render_sends_shirt_and_logo_but_not_host_face(monkeypatch):
+def test_render_sends_model_shirt_and_logo_for_front_and_only_shirt_for_back(monkeypatch, tmp_path):
     import types
     sent, graphs = [], []
+    model = tmp_path / "m.jpg"
+    model.write_bytes(b"m")
+    monkeypatch.setattr(bi, "config", lambda: {**bi.DEFAULT_CONFIG, "model_image": str(model)})
     monkeypatch.setitem(sys.modules, "workflow_api", types.SimpleNamespace(
         upload_image=lambda data, name: sent.append(name) or name))
     monkeypatch.setattr(bi, "crop_reference", lambda v, part: b"x" if v.get(part) else None)
     monkeypatch.setattr(bi, "run_comfy", lambda api: graphs.append(api) or b"png")
     monkeypatch.setattr(bi, "_vram_lock", lambda: __import__("threading").Lock())
     img, note = bi.render({"id": "B1"}, "court", "front", VIEWS, 5)
-    assert sent == ["blog_B1_front.png", "blog_B1_logo.png"] and img == b"png"
-    refs = [n["inputs"]["image"] for k, n in graphs[0].items() if k.startswith("r")]
-    assert refs == ["blog_B1_front.png", "blog_B1_logo.png"]
+    assert sent == ["fitman_model.png", "blog_B1_front.png", "blog_B1_logo.png"] and img == b"png"
+    refs = [graphs[0][f"r{i}"]["inputs"]["image"] for i in (1, 2, 3)]
+    assert refs == ["fitman_model.png", "blog_B1_front.png", "blog_B1_logo.png"]
+    assert "the man from <image1>" in graphs[0]["8"]["inputs"]["prompt"]
+    assert "host_character" not in json.dumps(graphs[0])
     sent.clear()
     bi.render({"id": "B1"}, "court", "back", VIEWS, 5)
     assert sent == ["blog_B1_back.png"]
+    sent.clear()  # chưa có ảnh người mẫu -> AI tự vẽ người mẫu, không đưa mặt ai
+    monkeypatch.setattr(bi, "config", lambda: {**bi.DEFAULT_CONFIG, "model_image": "khong/co.jpg"})
+    bi.render({"id": "B1"}, "court", "front", VIEWS, 5)
+    assert sent == ["blog_B1_front.png", "blog_B1_logo.png"]
     with pytest.raises(RuntimeError):
         bi.render({"id": "B1"}, "court", "front", {**VIEWS, "front": None}, 5)
 
@@ -168,10 +178,10 @@ def _assert_links_ok(api):
 
 def test_config_file_overrides_defaults(tmp_path, monkeypatch):
     f = tmp_path / "cfg.json"
-    f.write_text(json.dumps({"steps": 30, "use_host_face": True}), encoding="utf-8")
+    f.write_text(json.dumps({"steps": 30, "use_model": False}), encoding="utf-8")
     monkeypatch.setattr(bi, "CONFIG_PATH", f)
     c = bi.config()
-    assert c["steps"] == 30 and c["use_host_face"] is True and c["cfg"] == 1.0
+    assert c["steps"] == 30 and c["use_model"] is False and c["cfg"] == 1.0
 
 
 @pytest.mark.parametrize("pid,color", [("B1", "black"), ("B2", "white")])
