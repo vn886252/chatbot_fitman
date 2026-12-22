@@ -282,6 +282,7 @@ def simulate(real: bool = False, scenarios=None):
                 from app.config import settings as _st
                 patches.append(patch.object(_st, "MESSAGE_GATHER_SECONDS", 0.05))
                 patches.append(patch.object(_st, "MESSAGE_GATHER_ADDRESS_SECONDS", 0.05))
+                patches.append(patch.object(_st, "MESSAGE_GATHER_IMAGE_SECONDS", 0.05))
             if not real:
                 patches.append(patch("httpx.AsyncClient.post", new_callable=AsyncMock, side_effect=fake.post))
             ai_spy = patch("app.services.llm_service._ask_llm", new_callable=AsyncMock, side_effect=orig_ask)

@@ -981,6 +981,48 @@ def is_photo_deictic(text_lower: str) -> bool:
     return bool(t) and all(_PHOTO_DEICTIC_RE.search(x) for x in t.split("\n") if x.strip())
 
 
+# Khách đặt theo ảnh mình gửi ("Đặt 2 mẫu này size a nha shop" + "S" kèm 2 ảnh, chat thật 22/12 Dương Hoàng Nghiệp):
+# bot không thấy ảnh, báo chủ shop xem rồi lên đơn; trả lời 1 lần, không hỏi lại thứ khách đã nói (kyle: "sao tự nhiên
+# nó nhắn nhiều câu hỏi liên tục vậy")
+_PHOTO_ORDER_RE = re.compile(r"(?<!\w)(?:đặt|dat|lấy|lay|chốt|chot|order|mua|lên đơn|gói|ship)(?!\w)")
+_PHOTO_COUNT_RE = re.compile(r"(?<!\w)(\d|hai|ba)\s*(?:mẫu|mau|áo|ao|cái|cai|chiếc)(?!\w)")
+_PHOTO_REF_TXT_RE = re.compile(r"(?:áo|mẫu|mau|cái|cai|bộ|hình|ảnh)\s+(?:này|nay|đó|do|trên|ở trên|trong (?:hình|ảnh))"
+                               r"|(?<!\w)(?:2|hai|cả 2|cả hai) (?:mẫu|áo|cái)(?!\w)")
+
+
+def is_photo_order(text_lower: str) -> bool:
+    t = text_lower or ""
+    return bool(_PHOTO_ORDER_RE.search(t) and (_PHOTO_REF_TXT_RE.search(t) or _PHOTO_COUNT_RE.search(t)))
+
+
+def photo_count_text(text_lower: str) -> str:
+    m = _PHOTO_COUNT_RE.search(text_lower or "")
+    n = {"hai": 2, "ba": 3}.get(m.group(1), None) if m else None
+    if m and n is None:
+        n = int(m.group(1))
+    return f"{n} mẫu" if n and n > 1 else "mẫu"
+
+
+def photo_order_reply(text_lower: str, size: Optional[str], has_measurements: bool, goi: str = "anh") -> str:
+    """Khách gửi ảnh + "đặt mẫu này": ghi size khách nói, báo chủ shop xem ảnh rồi lên đơn. Chỉ hỏi cao nặng khi chưa
+    có size lẫn số đo (1 câu hỏi duy nhất)."""
+    sz = f", size {size} em ghi lại rồi" if size else ""
+    first = (f"Dạ em nhận ảnh {photo_count_text(text_lower)} {goi} gửi rồi nha{sz}, em báo chủ shop kiểm tra mẫu "
+             f"rồi lên đơn cho {goi} liền ạ.")
+    if size or has_measurements:
+        return first
+    return f"{first}\n{upper_first(goi)} cao nặng bao nhiêu để em chọn size luôn ạ?"
+
+
+def photo_followup_reply(text_lower: str, size: Optional[str], goi: str = "anh") -> str:
+    """Khách nhắn thêm ngay sau ảnh, bot đang chờ chủ shop xem ảnh: ghi nhận, không hỏi thêm."""
+    if size and not is_photo_order(text_lower):
+        return f"Dạ em ghi size {size} rồi nha {goi}, em báo chủ shop kiểm tra mẫu {goi} gửi rồi nhắn {goi} liền ạ."
+    sz = f"size {size} cho " if size else ""
+    return (f"Dạ em ghi {sz}{photo_count_text(text_lower)} {goi} gửi rồi nha, em báo chủ shop kiểm tra rồi "
+            f"lên đơn cho {goi} liền ạ.")
+
+
 PHOTO_DEICTIC_OWNER_REPLY = "Dạ em thấy rồi nha anh, em báo chủ shop xem mẫu này rồi trả lời anh liền ạ."
 PHOTO_DEICTIC_WAIT_REPLY = "Dạ em báo chủ shop rồi nha anh, anh đợi em xíu, có câu trả lời em nhắn anh liền ạ."
 
@@ -1367,6 +1409,9 @@ def _last_size(pattern: "re.Pattern", text: str) -> Optional[str]:
     return "XXL" if sz == "2XL" else sz
 
 
+_BARE_SIZE_LINE_RE = re.compile(r"\s*(?:size\s*|sz\s*|sai\s*)?(xl|s|m|l)\s*(?:nha|nhé|nhe|nhá|ạ|shop|e|em|b|bạn)?\s*[.!]*\s*")
+
+
 def size_from_message(text_lower: str, is_question: bool, has_order_verb: bool) -> Optional[str]:
     """Size khách CHỐT trong tin này (hỏi "size L còn ko" thì không tính). Nhắc nhiều size thì lấy size nói sau cùng
     ("Cho mình size L nha, Hay XL" -> XL)."""
@@ -1382,6 +1427,14 @@ def size_from_message(text_lower: str, is_question: bool, has_order_verb: bool) 
     if not is_question or has_order_verb:
         for m in _SIZE_STATED_RE.finditer(text_lower or ""):
             picks.append((m.start(), m.group(1).upper()))
+    if "\n" in (text_lower or ""):
+        # tin gom: "Đặt 2 mẫu này size a nha shop" + "S" (chat thật 22/12): dòng chỉ có size là size khách chốt
+        pos = 0
+        for line in (text_lower or "").split("\n"):
+            m = _BARE_SIZE_LINE_RE.fullmatch(line)
+            if m:
+                picks.append((pos, m.group(1).upper()))
+            pos += len(line) + 1
     if not picks:
         return None
     return max(picks)[1]

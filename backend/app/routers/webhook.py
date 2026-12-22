@@ -68,12 +68,16 @@ _pending_seq: dict[str, int] = defaultdict(int)
 _ADDR_ASK_RE = re.compile(r"sđt|số điện thoại|địa chỉ|phường|quận|tỉnh")
 
 
-def _gather_window(sender_id: str, text: str) -> float:
-    """Số giây chờ khách nhắn tiếp. Đang xin sđt / địa chỉ, hoặc tin giống mảnh địa chỉ / sđt: chờ lâu hơn."""
+def _gather_window(sender_id: str, text: str, image_only: bool = False) -> float:
+    """Số giây chờ khách nhắn tiếp. Đang xin sđt / địa chỉ, hoặc tin giống mảnh địa chỉ / sđt: chờ lâu hơn.
+    Tin chỉ có ảnh: chờ khách gõ chữ đi kèm (chat thật 22/12: 2 ảnh rồi "Đặt 2 mẫu này size a nha shop" + "S",
+    bot trả lời ảnh trước rồi trả lời chữ sau, thành 3 câu hỏi liền)."""
     base = float(settings.MESSAGE_GATHER_SECONDS or 0)
     addr = float(settings.MESSAGE_GATHER_ADDRESS_SECONDS or 0)
     if base <= 0 and addr <= 0:
         return 0.0
+    if image_only and not (text or "").strip():
+        return max(float(getattr(settings, "MESSAGE_GATHER_IMAGE_SECONDS", 0) or 0), base)
     last_bot = ""
     for m in reversed(_conversation_history.get(sender_id, [])):
         if m.get("role") == "assistant":
@@ -111,7 +115,7 @@ def _queue_message(sender_id: str, text: Optional[str], images: list) -> int:
 async def gather_message(sender_id: str, text: Optional[str], images: list) -> Optional[tuple]:
     """Chờ khách nhắn xong (tin chữ + ảnh). Trả (cả cụm chữ, các ảnh) để trả lời 1 lần,
     hoặc None nếu tin mới hơn sẽ trả lời thay (chat thật 05/12: bấm 2 nút + gửi 1 ảnh trong 5 giây)."""
-    window = _gather_window(sender_id, text or "")
+    window = _gather_window(sender_id, text or "", image_only=bool(images) and not text)
     if window <= 0:
         return text or "", list(images or [])
     mine = _queue_message(sender_id, text, images)
@@ -820,7 +824,8 @@ async def process_webhook_data(data: dict) -> None:
                                     customer_name=customer_name,
                                     event_type="customer_sent_image",
                                     user_text=user_text or "[Đã gửi ảnh mẫu]",
-                                    image_url=image_urls[0] if image_urls else None
+                                    image_url=image_urls[0] if image_urls else None,
+                                    extra_image_urls=image_urls[1:5],
                                 )
 
                                 # Câu hỏi về chính ảnh vừa gửi ("áo này còn size L không"): chủ shop xem ảnh rồi trả lời
@@ -835,10 +840,27 @@ async def process_webhook_data(data: dict) -> None:
                                         _order_done = bool(_cart_info(prof)["da_len_don"])
                                     except Exception:
                                         _order_done = False
-                                    image_reply = hr.apply_xung_ho(
-                                        hr.image_received_reply(prof.get("size_ao"), bool(prof.get("can_nang") or prof.get("chieu_cao")),
-                                                                order_done=_order_done),
-                                        prof.get("xung_ho"))
+                                    _has_measure = bool(prof.get("can_nang") or prof.get("chieu_cao"))
+                                    _ut = (user_text or "").lower()
+                                    if user_text and not _order_done and hr.is_photo_order(_ut):
+                                        # "Đặt 2 mẫu này size S" kèm ảnh: ghi size, báo chủ shop, chỉ hỏi cao nặng khi chưa
+                                        # có size lẫn số đo (chat thật 22/12)
+                                        from app.services.llm_service import is_question_msg as _isq
+                                        _sz = hr.size_from_message(_ut, _isq(_ut), True)
+                                        if _sz and _sz != "XXL":
+                                            try:
+                                                from app.services.customer_service import save_customer_profile as _scp
+                                                _scp(sender_id, size_ao=_sz)
+                                                prof["size_ao"] = _sz
+                                            except Exception:
+                                                pass
+                                        image_reply = hr.photo_order_reply(_ut, prof.get("size_ao"), _has_measure)
+                                    else:
+                                        _asked = hr.asked_size(_ut) or hr.size_from_message(_ut, False, False) if user_text else None
+                                        image_reply = hr.image_received_reply(prof.get("size_ao"),
+                                                                              _has_measure or bool(_asked),
+                                                                              order_done=_order_done)
+                                    image_reply = hr.apply_xung_ho(image_reply, prof.get("xung_ho"))
 
                                     _no_size = not (prof.get("size_ao") or prof.get("can_nang"))
                                     await send_like_human(sender_id, image_reply, quick_replies=hr.size_quick_replies()

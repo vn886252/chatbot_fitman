@@ -456,10 +456,12 @@ async def send_handover_alert(
     customer_name: str,
     event_type: str,
     user_text: str = "",
-    image_url: Optional[str] = None
+    image_url: Optional[str] = None,
+    extra_image_urls: Optional[List[str]] = None,
 ) -> bool:
     """
     Gửi thông báo Telegram khi có sự kiện chuyển giao hoặc người thật can thiệp chat / khách gửi ảnh.
+    Khách gửi nhiều ảnh: gửi đủ ảnh (trước đây chỉ ảnh đầu, chat thật 22/12 khách đặt 2 mẫu bằng 2 ảnh).
     """
     c_name = html.escape(str(customer_name or "Khách hàng"))
     c_id = html.escape(str(customer_id or ""))
@@ -555,6 +557,12 @@ async def send_handover_alert(
     # Nếu có ảnh đính kèm, thử gửi ảnh trực tiếp vào Telegram trước
     if image_url and event_type == "customer_sent_image":
         photo_sent = await send_telegram_photo(image_url, caption=msg, reply_markup=handover_keyboard)
+        extra = [u for u in (extra_image_urls or []) if u]
+        for i, url in enumerate(extra, 2):
+            try:
+                await send_telegram_photo(url, caption=f"🖼️ Ảnh {i}/{len(extra) + 1} của {c_name}")
+            except Exception as e:
+                logger.warning(f"[Telegram] Gửi ảnh {i} của khách lỗi: {type(e).__name__}")
         if photo_sent:
             return True
 

@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     # chừng này giây rồi trả lời 1 lần cho cả cụm (kyle 05/12). Lúc bot đang xin sđt / địa chỉ thì chờ lâu hơn. 0 = tắt
     MESSAGE_GATHER_SECONDS: float = Field(default=6.0)
     MESSAGE_GATHER_ADDRESS_SECONDS: float = Field(default=10.0)
+    # Khách gửi ảnh mẫu rồi mới gõ chữ ("Đặt 2 mẫu này size S", chat thật 22/12): chờ chữ đi kèm ảnh lâu hơn
+    MESSAGE_GATHER_IMAGE_SECONDS: float = Field(default=15.0)
     # Khách bấm quảng cáo (sự kiện referral, chưa nhắn gì): bot tự gửi lời chào + ảnh. TẮT vì mẫu tin nhắn quảng cáo
     # của Meta đã chào + hỏi cao nặng rồi (chat thật 05/12 khách Hùng Âu: bot chào 2 lần, gửi 8 ảnh chồng lên Meta)
     AD_GREETING_ON_REFERRAL: bool = Field(default=False)

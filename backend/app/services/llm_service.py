@@ -924,6 +924,20 @@ async def generate_response(
     handover = False
     ma_vua_xem_new: Optional[List[str]] = None
 
+    # 0b. Khách nhắn tiếp ngay sau ảnh mẫu khách gửi, bot đang chờ chủ shop xem ảnh (chat thật 22/12 Dương Hoàng Nghiệp:
+    # 2 ảnh rồi "Đặt 2 mẫu này size a nha shop" + "S", bot hỏi dồn "cao nặng bao nhiêu", "2 áo anh lấy mẫu số mấy";
+    # kyle: "sao tự nhiên nó nhắn nhiều câu hỏi liên tục vậy"): ghi nhận size, báo chủ shop, không hỏi thêm
+    _await_photo = bool(re.search(r"kiểm tra mẫu|báo chủ shop (?:kiểm tra|xem)", last_bot_low)) and any(
+        u.startswith("[Khách gửi ảnh") for u in prev_users[-3:])
+    if _await_photo and not (selection["ao"] or selection["quan"]) and not extract_phone(normalized_user_message):
+        _bare_size = bool(size_now) and all(
+            hr._BARE_SIZE_LINE_RE.fullmatch(x) or hr.is_ack(x.strip()) for x in _lower_msg.split("\n") if x.strip())
+        if hr.is_photo_order(_lower_msg) or _bare_size or hr.is_photo_deictic(_lower_msg):
+            det_reply = hr.photo_followup_reply(_lower_msg, size_now if not no_2xl else None, goi)
+            need_owner = True
+        elif (hr.is_ack(_lower_msg) or hr.is_yes(_lower_msg)) and "?" not in _last_bot:
+            det_reply = f"Dạ vâng, {goi} đợi em chút xíu nha ❤️"
+
     def _select(codes: List[str], qty: int = 1) -> None:
         selection["ao"] = [c for c in codes if not c.upper().startswith("Q")] * qty
         selection["quan"] = [c for c in codes if c.upper().startswith("Q")] * qty
