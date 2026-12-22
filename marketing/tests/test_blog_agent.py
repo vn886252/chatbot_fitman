@@ -156,6 +156,30 @@ def test_render_sends_model_shirt_and_logo_for_front_and_only_shirt_for_back(mon
         bi.render({"id": "B1"}, "court", "front", {**VIEWS, "front": None}, 5)
 
 
+def test_comfy_timeout_cancels_only_our_job(monkeypatch):
+    import types
+    posts = []
+
+    class R:
+        status_code = 200
+
+        def __init__(self, data):
+            self._d = data
+
+        def json(self):
+            return self._d
+
+    monkeypatch.setitem(sys.modules, "workflow_api", types.SimpleNamespace(COMFYUI_URL="http://c"))
+    monkeypatch.setattr(bi.requests, "post", lambda url, json=None, timeout=None: posts.append((url, json)) or R({"prompt_id": "p1"}))
+    monkeypatch.setattr(bi.requests, "get", lambda url, timeout=None, params=None: R({}))
+    monkeypatch.setattr(bi.time, "sleep", lambda s: None)
+    t = iter(range(0, 100000, 1000))
+    monkeypatch.setattr(bi.time, "time", lambda: next(t))
+    with pytest.raises(TimeoutError):
+        bi.run_comfy({"x": {}}, timeout=3600)
+    assert ("http://c/queue", {"delete": ["p1"]}) in posts and ("http://c/interrupt", {"prompt_id": "p1"}) in posts
+
+
 def test_refiner_never_uses_fedor_and_lora_is_optional():
     cfg = bi.config()
     with_lora = bi.build_refiner("x.png", 1, cfg, True)

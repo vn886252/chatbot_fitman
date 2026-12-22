@@ -393,8 +393,18 @@ def build_refiner(image_name: str, seed: int, cfg: dict, use_lora: bool) -> dict
     return api
 
 
-def run_comfy(api: dict, timeout: int = 900) -> bytes:
-    """Gửi 1 workflow, đợi xong, trả ảnh đầu tiên mà workflow lưu ra."""
+def _cancel(base: str, pid: str) -> None:
+    """Huỷ đúng lệnh vẽ của mình (đang chờ thì xoá khỏi hàng, đang chạy thì dừng) để ảnh sau khỏi chậm."""
+    for path, body in (("/queue", {"delete": [pid]}), ("/interrupt", {"prompt_id": pid})):
+        try:
+            requests.post(f"{base}{path}", json=body, timeout=10)
+        except Exception:
+            pass
+
+
+def run_comfy(api: dict, timeout: int = 3600) -> bytes:
+    """Gửi 1 workflow, đợi xong, trả ảnh đầu tiên mà workflow lưu ra.
+    Chờ tối đa 1 tiếng: máy bình thường ~2 phút/ảnh, đang chơi game có ảnh mất 22 phút (22/12)."""
     import workflow_api
     base = workflow_api.COMFYUI_URL
     r = requests.post(f"{base}/prompt", json={"prompt": api, "client_id": uuid.uuid4().hex}, timeout=30)
@@ -420,7 +430,8 @@ def run_comfy(api: dict, timeout: int = 900) -> bytes:
                     return v.content
         if status.get("completed"):
             raise RuntimeError("ComfyUI chạy xong nhưng không thấy ảnh")
-    raise TimeoutError(f"ComfyUI quá {timeout}s chưa xong")
+    _cancel(base, pid)
+    raise TimeoutError(f"ComfyUI quá {timeout // 60} phút chưa vẽ xong, em đã huỷ ảnh này")
 
 
 def render(product: dict, scene: str, side: str, views: dict, seed: int | None = None) -> tuple[bytes, str]:

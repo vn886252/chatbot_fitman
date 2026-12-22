@@ -711,7 +711,7 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
     sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x in shots)]
     await _tg(bot.send_message, chat_id=chat_id,
               text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {d['product']['id']} ({' + '.join(sides)}), mỗi ảnh khoảng "
-                   "2 phút, xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ / 📍 dưới ảnh ưng ý.")
+                   "2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ / 📍 dưới ảnh ưng ý.")
     ok = fails = 0
     for scene_idx, side in shots:
         if d.get("closed"):
