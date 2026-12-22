@@ -233,10 +233,29 @@ def to_blog_jpeg(img_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
+# Mẫu in lưng mà mô tả không có chữ "lưng" (xem ảnh sản phẩm 22/12)
+BACK_PRINT_IDS = {"R2", "CBUM_07", "CBUM_47", "WOLVES_07_WHITE"}
+
+
+def load_catalog() -> list[dict]:
+    """Danh mục + ảnh sản phẩm lấy từ bản main mới nhất (_blog_repo), vì thư mục project có thể chưa pull."""
+    import fanpage_agent
+    root = GIT_DIR if (GIT_DIR / "backend" / "app" / "data" / "catalog_individual.json").exists() else ROOT_DIR
+    items = json.loads((root / "backend" / "app" / "data" / "catalog_individual.json").read_text(encoding="utf-8"))
+    out = []
+    for p in items:
+        img = p.get("image", "")
+        rel = img[len("/static/"):] if img.startswith("/static/") else img.lstrip("/")
+        path = root / "static" / rel
+        if path.exists():
+            out.append({**p, "image_path": str(path)})
+    return out or fanpage_agent.load_catalog()
+
+
 def render_images(topic: dict, article: dict, which: list[int] | None = None,
                   old: list[bytes] | None = None) -> tuple[list[bytes], str]:
     import fanpage_agent  # dùng chung hàm gọi ComfyUI + khoá VRAM của bài fanpage
-    catalog = fanpage_agent.load_catalog()
+    catalog = load_catalog()
     product = None
     for code in (topic.get("products") or "").split(","):  # mẫu áo đầu tiên của bài (bỏ qua quần)
         p = fanpage_agent.find_product(code.strip(), catalog) if code.strip() else None
@@ -246,7 +265,7 @@ def render_images(topic: dict, article: dict, which: list[int] | None = None,
     product = product or fanpage_agent.find_product("B1", catalog)
     # Ảnh sản phẩm của mẫu in lưng chỉ có mặt lưng: vẽ người mẫu quay mặt ra trước thì Qwen in
     # nhầm hình lên ngực (thử 22/12). Mẫu in lưng thì luôn vẽ từ phía sau.
-    back_print = "lưng" in str(product.get("desc", "")).lower()
+    back_print = product["id"].upper() in BACK_PRINT_IDS or "lưng" in str(product.get("desc", "")).lower()
     view = (" Rear back view, seen from behind, turned away from the camera, the full back print clearly visible."
             if back_print else " Front view, facing the camera.")
     out = list(old or [b"", b""])
