@@ -108,7 +108,9 @@ def save_state(data: dict) -> None:
 # 1-2. CHỌN CHỦ ĐỀ + VIẾT BÀI
 # ------------------------------------------------------------------
 def _run(cmd: list[str], cwd: Path | None = None, timeout: int = 600) -> str:
-    p = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True, timeout=timeout)
+    # encoding utf-8: Windows mặc định cp1252 làm hỏng chữ tiếng Việt khi đọc bài bằng git show
+    p = subprocess.run(cmd, cwd=str(cwd) if cwd else None, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=timeout)
     if p.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd[:3])} lỗi: {(p.stderr or p.stdout).strip()[-300:]}")
     return p.stdout

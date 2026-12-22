@@ -222,6 +222,28 @@ def test_unknown_product_asks_vision_once_and_caches(tmp_path, monkeypatch):
     assert v3["front"] is None and v3["back"] is None and v3["color"] == "matching"
 
 
+def test_small_inset_of_the_other_side_is_painted_out_of_the_big_crop(tmp_path):
+    from PIL import Image, ImageDraw
+    img = tmp_path / "r4.jpg"
+    im = Image.new("RGB", (1000, 1000), (120, 120, 120))  # nền xám
+    d = ImageDraw.Draw(im)
+    d.rectangle([100, 200, 750, 1000], fill=(240, 235, 220))   # áo mặt lưng
+    d.ellipse([600, 700, 980, 990], fill=(255, 0, 0))           # ảnh tròn mặt trước (đỏ cho dễ kiểm)
+    im.save(img)
+    red = lambda p: p[0] > 200 and p[1] < 60 and p[2] < 60  # noqa: E731
+    d.ellipse([740, 590, 800, 650], fill=(255, 0, 0))           # đầu người trong ảnh tròn, trên khung áo
+    im.save(img)
+    v = {"back": {"path": str(img), "box": [0.2, 0.1, 1.0, 0.75]},
+         "front": {"path": str(img), "box": [0.7, 0.6, 1.0, 0.98]},
+         "inset": {"path": str(img), "box": [0.55, 0.6, 1.0, 1.0]}}
+    back = Image.open(io.BytesIO(bi.crop_reference(v, "back"))).convert("RGB")
+    assert not any(red(back.getpixel((x, y))) for x in range(0, back.width, 5) for y in range(0, back.height, 5))
+    assert back.getpixel((back.width // 3, back.height // 2)) != (120, 120, 120)  # áo vẫn còn
+    front = Image.open(io.BytesIO(bi.crop_reference(v, "front"))).convert("RGB")
+    w, h = front.size
+    assert red(front.getpixel((w // 2, h // 2)))  # ảnh nhỏ giữ nguyên
+
+
 def test_vision_failure_falls_back_to_the_printed_side(tmp_path, monkeypatch):
     from PIL import Image
     img = tmp_path / "ao.jpg"

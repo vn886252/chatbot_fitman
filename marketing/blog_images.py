@@ -68,7 +68,7 @@ DEFAULT_CONFIG = {
                      "rim light, no cutout edges."),
     "fit_prompt": ("The T-shirt is loose and boxy with dropped shoulders and elbow-length sleeves, thick cotton with "
                    "real wrinkles."),
-    "body_prompt": "Real skin with pores, slightly uneven tan; natural proportions.",
+    "body_prompt": "Real skin with pores, slightly uneven tan, clean skin with no tattoos; natural proportions.",
     "camera_prompt": ("Ordinary phone snapshot at eye level by a friend, everything from the man to the background "
                       "reasonably in focus, slightly flat true-to-life colors, mild sensor noise."),
     "negative": "",  # cfg 1 thì câu phủ định không có tác dụng
@@ -114,6 +114,8 @@ VISION_PROMPT = """Các ảnh dưới đây là ảnh sản phẩm của 1 chi�
 - "back": MẶT SAU của áo (lưng áo),
 - "logo": hình in nhỏ trên ngực áo (nếu mặt trước có hình in nhỏ), khung sát quanh hình in.
 Ưu tiên ảnh áo trải phẳng, nếu không có thì người mẫu mặc nhưng khung bắt đầu từ cổ áo (không lấy đầu/mặt/mũ).
+Ảnh hay có 1 ảnh tròn nhỏ ở góc (người mẫu mặc mặt kia): khung của góc lớn cố tránh ảnh tròn đó nếu được,
+và trả thêm "inset": khung bao TRỌN ảnh tròn nhỏ đó (cả viền và đầu người trong đó), không có thì null.
 Khung front/back lấy trọn áo: cả 2 tay áo và gấu áo. Toạ độ chuẩn hoá 0-1 theo ảnh đó: [ymin, xmin, ymax, xmax].
 Góc nào không có trong ảnh nào thì để null. Kèm lời tả TIẾNG ANH ngắn để AI vẽ ảnh:
 - "color": màu áo, vd "black", "cream", "off-white"
@@ -121,7 +123,7 @@ Góc nào không có trong ảnh nào thì để null. Kèm lời tả TIẾNG A
 - "back_design": hình in mặt sau, vd "a large orange four-panel basketball print with the words BASKETBALL CHAMPIONSHIP"; trơn thì "plain"
 Chỉ trả JSON:
 {"front": {"image": 0, "box": [ymin, xmin, ymax, xmax]} hoặc null, "back": {...} hoặc null, "logo": {...} hoặc null,
- "color": "...", "front_design": "...", "back_design": "..."}"""
+ "inset": {...} hoặc null, "color": "...", "front_design": "...", "back_design": "..."}"""
 
 
 def _load_views() -> dict:
@@ -206,7 +208,7 @@ def find_views(product: dict, static_dir: Path, back_print: bool) -> dict:
             try:
                 raw = _ask_vision(paths)
                 found = {k: _valid_box(raw.get(k), paths, 0.003 if k == "logo" else 0.04) if raw.get(k) else None
-                         for k in PARTS}
+                         for k in PARTS + ("inset",)}
                 found.update({k: _text(raw.get(k), "") for k in TEXTS})
                 found["n"] = len(paths)
                 cache[key] = found
@@ -216,15 +218,23 @@ def find_views(product: dict, static_dir: Path, back_print: bool) -> dict:
                 whole = {"path": str(paths[0]), "box": WHOLE}
                 found = {"front": None if back_print else whole, "back": whole if back_print else None, "logo": None}
         if not (v["front"] or v["back"]):
-            v.update({k: found.get(k) for k in PARTS})
+            v.update({k: found.get(k) for k in PARTS + ("inset",)})
         for k in TEXTS:
             v[k] = v.get(k) or found.get(k) or ""
     v["color"] = v.get("color") or "matching"
     return v
 
 
+def _overlap(a: list, b: list) -> list | None:
+    y1, x1 = max(a[0], b[0]), max(a[1], b[1])
+    y2, x2 = min(a[2], b[2]), min(a[3], b[3])
+    return [y1, x1, y2, x2] if y1 < y2 and x1 < x2 else None
+
+
 def crop_reference(views: dict, part: str) -> bytes | None:
-    from PIL import Image
+    """Cắt ảnh tham chiếu. Nếu trong khung có lẫn ảnh nhỏ của góc kia (vd ảnh tròn mặt trước nằm đè góc
+    ảnh mặt lưng của các mẫu RAW/CBUM) thì tô vùng đó bằng màu nền để AI không chép người/mặt trong đó."""
+    from PIL import Image, ImageDraw
     v = views.get(part)
     if not v:
         return None
@@ -235,6 +245,24 @@ def crop_reference(views: dict, part: str) -> bytes | None:
     box = (max(0, int((x1 - pad_x) * w)), max(0, int((y1 - pad_y) * h)),
            min(w, int((x2 + pad_x) * w)), min(h, int((y2 + pad_y) * h)))
     crop = im.crop(box)
+    area = (y2 - y1) * (x2 - x1)
+    padded = [box[1] / h, box[0] / w, box[3] / h, box[2] / w]
+    holes = []  # (khung chuẩn hoá, hình)
+    for other in ("front", "back", "inset"):
+        o = views.get(other)
+        if other == part or not o or o.get("path") != v["path"]:
+            continue
+        ob = o["box"]
+        if (ob[2] - ob[0]) * (ob[3] - ob[1]) < area and _overlap(padded, ob):
+            holes.append((ob, "ellipse" if other == "inset" else "rect"))
+    if holes:
+        edge = [crop.getpixel((x, y)) for x in range(0, crop.width, 8) for y in (0, crop.height - 1)]
+        fill = tuple(sorted(c[i] for c in edge)[len(edge) // 2] for i in range(3))
+        draw = ImageDraw.Draw(crop)
+        for (hy1, hx1, hy2, hx2), shape in holes:
+            m = 0.01  # lấn thêm 1% để che cả viền
+            xy = [(hx1 - m) * w - box[0], (hy1 - m) * h - box[1], (hx2 + m) * w - box[0], (hy2 + m) * h - box[1]]
+            (draw.ellipse if shape == "ellipse" else draw.rectangle)(xy, fill=fill)
     if min(crop.size) < 768:
         s = 768 / min(crop.size)
         crop = crop.resize((int(crop.width * s), int(crop.height * s)), Image.LANCZOS)
