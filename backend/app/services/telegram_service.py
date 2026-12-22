@@ -815,6 +815,8 @@ Bạn có thể bấm các nút menu bên dưới màn hình hoặc gõ lệnh t
 • <b>👕 Quản lý Mẫu mới</b> (hoặc gõ <code>mẫu mới</code>, <code>/newmodel</code>)
 • <b>⏸️ Tạm dừng Bot</b> (hoặc gõ <code>/pause</code>): Tắt bot trong 2h để bạn trực tiếp vào chat với khách
 • <b>▶️ Bật lại Bot</b> (hoặc gõ <code>/resume</code>): Bật lại bot tự động tư vấn
+• <b>📦 Lên đơn từ chat khách</b>: gõ <code>lên đơn [tên khách]</code> (ví dụ <code>lên đơn Nghiệp</code>), bot đọc chat
+  Messenger lấy mẫu, size, SĐT, địa chỉ rồi gửi bản xem trước Pancake. Hoặc trả lời tin báo khách bằng <code>lên đơn</code>.
 
 📸 <b>Thêm mẫu mới 2026:</b>
 Gửi ảnh sản phẩm trực tiếp vào chat này kèm mã mẫu (ví dụ: <code>48</code> hoặc <code>48 Áo CBUM đen</code>)!
@@ -1190,14 +1192,12 @@ async def handle_telegram_update(update: dict) -> bool:
             target_id = data.replace("create_order_", "")
             from app.services.handover_service import record_last_customer
             record_last_customer(target_id)
-            help_text = (
-                f"📦 <b>TẠO ĐƠN HÀNG CHO KHÁCH {target_id}:</b>\n\n"
-                f"Bạn chỉ cần gửi tin nhắn theo cú pháp:\n\n"
-                f"<code>/don [SĐT] [Tiền] [Món] [Địa chỉ]</code>\n\n"
-                f"💡 <i>Ví dụ:</i>\n"
-                f"<code>/don 0901234567 300k 2 áo size L 123 Lê Lợi, Q1, HCM</code>"
-            )
-            return await send_telegram_message(help_text, chat_id=user_chat_id)
+            # Đọc chat Messenger của khách rồi lên đơn (kyle 22/12), không bắt gõ /don
+            from app.services import chat_order_service as cos
+            return await cos.handle(user_chat_id, psid=target_id)
+        elif data.startswith("lendon_"):
+            from app.services import chat_order_service as cos
+            return await cos.handle_choice(user_chat_id, data[len("lendon_"):])
         elif data.startswith("kc_bot_"):
             target_id = data.replace("kc_bot_", "")
             from app.services.returning_service import release
@@ -1307,6 +1307,18 @@ async def handle_telegram_update(update: dict) -> bool:
         # Lên đơn Pancake POS: /pos (đơn bot hôm nay), /pos ORD-... (xem trước 1 đơn)
         if re.match(r"^/(?:pos|pancake)\b", text_lower):
             return await handle_pancake_command(text, user_chat_id)
+
+        # Lên đơn từ chat khách (kyle 22/12): "lên đơn Nghiệp", trả lời tin báo khách bằng "lên đơn",
+        # "chốt đơn Nghiệp" (không có SĐT), hoặc tin bổ sung phần còn thiếu. Đặt trước "tuần"/"tháng" vì tên khách
+        # như Thắng, Tuấn cũng chứa các chữ đó.
+        from app.services import chat_order_service as cos
+        _reply_psid = cos.psid_from_reply(msg)
+        if cos.is_command(text) or (_reply_psid and cos.is_reply_order(text)):
+            return await cos.handle(user_chat_id, text, psid=_reply_psid)
+        if cos.soft_command_rest(text) and cos.split_command(text)[0]:
+            return await cos.handle(user_chat_id, text)
+        if cos.pending_for(user_chat_id, text):
+            return await cos.handle_pending(user_chat_id, text)
 
         # Nhận diện lệnh xem Hôm nay
         if any(k in text_lower for k in ["hôm nay", "hom nay", "today", "/today"]):

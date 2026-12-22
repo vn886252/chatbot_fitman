@@ -660,6 +660,34 @@ async def recent_pos_orders_by_phone(phone: str, days: int = DUPLICATE_DAYS) -> 
     return out
 
 
+async def old_phone_for_customer(name: str, psid: str) -> Dict[str, Any]:
+    """SĐT ở đơn cũ trên POS của đúng khách Messenger này (kyle 22/12: "lấy sdt khách từ đơn cũ trên pos").
+    Tìm theo tên Facebook, chỉ nhận đơn có conversation_id / customer.fb_id = "<page_id>_<PSID>" (đơn lên từ hộp thư
+    Pancake), không đoán theo tên trùng. {} = không có."""
+    name, psid = str(name or "").strip(), re.sub(r"\D", "", str(psid or ""))
+    if not name or len(psid) < 6:
+        return {}
+    data = await _request("GET", f"/shops/{settings.PANCAKE_SHOP_ID}/orders",
+                          params={"search": name, "page_size": 30, "page_number": 1})
+    rows = data.get("data") if isinstance(data.get("data"), list) else []
+    best: Dict[str, Any] = {}
+    for o in rows:
+        if not isinstance(o, dict) or _to_int(o.get("status")) in (6, 7):
+            continue
+        ids = [str(o.get("conversation_id") or ""), str((o.get("customer") or {}).get("fb_id") or "")]
+        if not any(i == psid or i.endswith("_" + psid) for i in ids):
+            continue
+        sa = o.get("shipping_address") or {}
+        phone = re.sub(r"\D", "", str(o.get("bill_phone_number") or sa.get("phone_number") or ""))
+        if len(phone) < 9:
+            continue
+        ins = str(o.get("inserted_at") or "")
+        if not best or ins > best["inserted_at"]:
+            best = {"phone": phone, "order_id": o.get("id"), "inserted_at": ins,
+                    "date": f"{ins[8:10]}/{ins[5:7]}/{ins[2:4]}" if len(ins) >= 10 else ""}
+    return best
+
+
 def _order_patch(order_id: str, **fields) -> None:
     """Ghi mã đơn POS vào orders.json để không tạo trùng."""
     import json
