@@ -231,6 +231,22 @@ def _overlap(a: list, b: list) -> list | None:
     return [y1, x1, y2, x2] if y1 < y2 and x1 < x2 else None
 
 
+def _background_color(im, holes: list) -> tuple:
+    """Màu nền ảnh: trung vị các góc ảnh không nằm trong ảnh tròn (thường là tường/nền chụp)."""
+    w, h = im.size
+    k = max(4, min(w, h) // 40)
+    pixels = []
+    for cx, cy in ((0, 0), (w - k, 0), (0, h - k), (w - k, h - k)):
+        nx, ny = (cx + k / 2) / w, (cy + k / 2) / h
+        if any(b[0] <= ny <= b[2] and b[1] <= nx <= b[3] for b in holes):
+            continue
+        patch = im.crop((cx, cy, cx + k, cy + k))
+        pixels += [patch.getpixel((x, y)) for x in range(k) for y in range(k)]
+    if not pixels:
+        pixels = [im.getpixel((x, y)) for x in range(0, w, max(1, w // 60)) for y in range(0, h, max(1, h // 60))]
+    return tuple(sorted(c[i] for c in pixels)[len(pixels) // 2] for i in range(3))
+
+
 def crop_reference(views: dict, part: str) -> bytes | None:
     """Cắt ảnh tham chiếu. Nếu trong khung có lẫn ảnh nhỏ của góc kia (vd ảnh tròn mặt trước nằm đè góc
     ảnh mặt lưng của các mẫu RAW/CBUM) thì tô vùng đó bằng màu nền để AI không chép người/mặt trong đó."""
@@ -248,19 +264,21 @@ def crop_reference(views: dict, part: str) -> bytes | None:
     area = (y2 - y1) * (x2 - x1)
     padded = [box[1] / h, box[0] / w, box[3] / h, box[2] / w]
     holes = []  # (khung chuẩn hoá, hình)
-    for other in ("front", "back", "inset"):
+    inset = views.get("inset")
+    others = ("inset",) if inset and inset.get("path") == v["path"] else ("front", "back")
+    for other in others:
         o = views.get(other)
         if other == part or not o or o.get("path") != v["path"]:
             continue
         ob = o["box"]
         if (ob[2] - ob[0]) * (ob[3] - ob[1]) < area and _overlap(padded, ob):
+            # ảnh tròn: tô elip (tô chữ nhật theo khung AI thì mất luôn hình in, thử R4 22/12)
             holes.append((ob, "ellipse" if other == "inset" else "rect"))
     if holes:
-        edge = [crop.getpixel((x, y)) for x in range(0, crop.width, 8) for y in (0, crop.height - 1)]
-        fill = tuple(sorted(c[i] for c in edge)[len(edge) // 2] for i in range(3))
+        fill = _background_color(im, [hb for hb, _ in holes])
         draw = ImageDraw.Draw(crop)
         for (hy1, hx1, hy2, hx2), shape in holes:
-            m = 0.01  # lấn thêm 1% để che cả viền
+            m = 0.02  # lấn thêm 2% để che cả viền trắng
             xy = [(hx1 - m) * w - box[0], (hy1 - m) * h - box[1], (hx2 + m) * w - box[0], (hy2 + m) * h - box[1]]
             (draw.ellipse if shape == "ellipse" else draw.rectangle)(xy, fill=fill)
     if min(crop.size) < 768:
