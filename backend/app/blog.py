@@ -172,10 +172,31 @@ def word_count(md: str) -> int:
 
 # ---------- Trang ----------
 
+def mentioned_ids(body: str, ids: str = "") -> List[str]:
+    """Mã sản phẩm bài THẬT SỰ nhắc tới: có link /san-pham/... trong bài hoặc ghi mã (B1, CBUM_01).
+
+    Danh sách "products:" ở đầu bài chỉ là mẫu AI được phép nhắc; mẫu nào bài không nhắc thì không hiện
+    ở mục "Mẫu nhắc tới trong bài" (kyle 23/12: bài chỉ nói B1 mà cuối bài hiện cả R4, R9)."""
+    products = seo.load_products()
+    by_id = {str(p.get("id", "")).upper(): p for p in products}
+    by_path = {seo.product_path(p): str(p.get("id", "")).upper() for p in products}
+    links = re.findall(r"\]\((/san-pham/[^)\s#?]+)", body)
+    want = [x.strip().upper() for x in str(ids or "").split(",") if x.strip()]
+    want += [by_path[h] for h in links if h in by_path]
+    out: List[str] = []
+    for i in want:
+        p = by_id.get(i)
+        if not p or i in out:
+            continue
+        code = re.escape(i).replace("_", "[_ ]?")
+        if seo.product_path(p) in links or re.search(rf"(?<![A-Za-z0-9]){code}(?![A-Za-z0-9])", body, re.I):
+            out.append(i)
+    return out
+
+
 def _products_for(post: Dict[str, Any]) -> List[Dict[str, Any]]:
-    ids = [x.strip().upper() for x in str(post.get("products", "")).split(",") if x.strip()]
     by_id = {str(p.get("id", "")).upper(): p for p in seo.load_products()}
-    return [by_id[i] for i in ids if i in by_id][:4]
+    return [by_id[i] for i in mentioned_ids(str(post.get("body", "")), str(post.get("products", "")))][:4]
 
 
 def _head(title: str, desc: str, url: str, image: str, og_type: str, jsonld: str, pixel: str, robots: str) -> str:

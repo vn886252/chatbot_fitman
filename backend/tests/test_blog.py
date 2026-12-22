@@ -16,7 +16,7 @@ date: 2026-01-02
 products: B1, KHONG_CO
 ---
 
-Mở bài có **đậm** và [link size](/#size-finder).
+Mở bài có **đậm** và [link size](/#size-finder). Mẫu B1 đang bán chạy.
 
 ## Mục một
 - ý 1
@@ -33,6 +33,21 @@ def _setup(tmp_path, monkeypatch, extra=None):
     for name, text in (extra or {}).items():
         (d / name).write_text(text, encoding="utf-8")
     monkeypatch.setattr(blog, "POSTS_DIR", str(d))
+
+
+def test_related_products_are_only_those_the_article_mentions():
+    from app import seo
+    r9 = next(p for p in seo.load_products() if p["id"] == "R9")
+    body = f"Xem [áo đen basic]({seo.product_path(r9)}) hoặc mẫu b1. Ghi chú: R44, AR4, q1 không phải mã."
+    assert blog.mentioned_ids(body, "B1, R4, R9, CBUM_01") == ["B1", "R9"]
+    # link tới mẫu không có trong danh sách "products:" vẫn hiện; ghi "CBUM 01" cũng tính
+    assert blog.mentioned_ids(body, "") == ["R9"]
+    assert blog.mentioned_ids("Áo CBUM 01 cũng đẹp.", "CBUM_01, SHORT_Q1") == ["CBUM_01"]
+    page = blog.post_page({"slug": "x", "title": "T", "date": "2026-01-02", "products": "B1, R4, R9", "body": body})
+    rel = page.split("Mẫu nhắc tới trong bài")[1]
+    assert "Mã B1" in rel and "Mã R9" in rel and "Mã R4" not in rel
+    none = blog.post_page({"slug": "x", "title": "T", "date": "2026-01-02", "products": "R4", "body": "Không nhắc mẫu nào."})
+    assert "Mẫu nhắc tới trong bài" not in none
 
 
 def test_markdown_is_escaped_and_links_are_safe():

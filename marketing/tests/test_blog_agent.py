@@ -40,7 +40,7 @@ def _draft(body=BODY, cands=None, **kw):
     return d
 
 
-def test_markdown_uses_chosen_images_hero_in_front_matter_mid_in_article():
+def test_markdown_uses_chosen_images_hero_in_front_matter_inside_images_in_article():
     md = ba.build_markdown(_draft(hero=3, mid=2))
     assert "image: /static/blog/bai-thu-1.jpg\nimage_alt: Ảnh phố\n---" in md
     assert md.index("## B") < md.index("![Ảnh công viên](/static/blog/bai-thu-2.jpg)") < md.index("## C")
@@ -50,12 +50,52 @@ def test_markdown_uses_chosen_images_hero_in_front_matter_mid_in_article():
     assert "bai-thu-2.jpg" not in one and "image_alt: Ảnh sân" in one
 
 
-def test_default_choice_takes_first_image_and_one_from_the_other_side():
-    assert ba.chosen(_draft()) == (1, 3)
-    assert ba.chosen(_draft(hero=2)) == (2, 3)
-    assert ba.chosen(_draft(mid=1)) == (2, 1)          # chọn ảnh 1 làm giữa bài -> đầu bài lấy ảnh khác
-    assert ba.chosen(_draft(hero=3, mid=3)) == (3, 1)  # không dùng 1 ảnh cho cả 2 chỗ
-    assert ba.chosen(_draft(cands=[])) == (None, None)
+def test_default_choice_takes_first_image_then_the_next_ones_inside_the_post():
+    assert ba.chosen(_draft()) == (1, [2, 3])
+    assert ba.chosen(_draft(hero=2)) == (2, [1, 3])
+    assert ba.chosen(_draft(mid=1)) == (2, [1])         # bản nháp cũ: ảnh 1 giữa bài -> đầu bài lấy ảnh khác
+    assert ba.chosen(_draft(hero=3, mid=3)) == (3, [])  # không dùng 1 ảnh cho cả 2 chỗ
+    assert ba.chosen(_draft(cands=[])) == (None, [])
+    six = [{"n": n, "side": "front" if n % 2 else "back", "scene": 0, "alt": f"A{n}"} for n in range(1, 7)]
+    assert ba.chosen(_draft(cands=six)) == (1, [2, 3, 4, 5])  # tối đa 4 ảnh trong bài
+
+
+def test_pin_button_adds_and_removes_images_inside_the_post():
+    six = [{"n": n, "side": "front" if n % 2 else "back", "scene": 0, "alt": f"A{n}"} for n in range(1, 7)]
+    d = _draft(cands=six)
+    ba.toggle_inside(d, 5)  # lần bấm đầu: chỉ ảnh anh bấm, không cộng thêm ảnh tự chọn
+    assert ba.chosen(d) == (1, [5])
+    ba.toggle_inside(d, 2)
+    ba.toggle_inside(d, 6)
+    assert ba.chosen(d) == (1, [5, 2, 6])
+    ba.toggle_inside(d, 2)  # bấm lại = bỏ
+    assert ba.chosen(d) == (1, [5, 6])
+    ba.toggle_inside(d, 1)  # ảnh đầu bài đem vào trong bài -> đầu bài lấy ảnh khác
+    assert ba.chosen(d) == (2, [5, 6, 1])
+    ba.toggle_inside(d, 3)
+    note = ba.toggle_inside(d, 4)
+    assert "bỏ ảnh 5" in note and ba.chosen(d)[1] == [6, 1, 3, 4]
+    assert ba.picks_text(d) == "Đầu bài: ảnh 2 • Trong bài: ảnh 6, ảnh 1, ảnh 3, ảnh 4"
+    for n in (6, 1, 3, 4):
+        ba.toggle_inside(d, n)
+    assert ba.chosen(d) == (1, [])  # anh bỏ hết thì bài chỉ có ảnh đầu bài
+
+
+def test_inside_images_are_spread_between_sections():
+    body = "Mở\n\n## A\na\n\n## B\nb\n\n## C\nc\n\n## D\nd\n\n## E\ne"
+    four = ba.place_images(body, ["![1](/x1)", "![2](/x2)", "![3](/x3)", "![4](/x4)"])
+    order = [four.index(t) for t in ("## A", "![1]", "## B", "![2]", "## C", "![3]", "## D", "![4]", "## E")]
+    assert order == sorted(order)
+    two = ba.place_images(body, ["![1](/x1)", "![2](/x2)"])
+    assert two.index("## B") < two.index("![1]") < two.index("## C") < two.index("## D") < two.index("![2]") < two.index("## E")
+    assert ba.place_images("ngắn", ["![1](/x1)"]).endswith("ngắn\n\n![1](/x1)")
+    assert "\n\n![1](/x1)\n\n## C" in ba.place_images("## A\na\n## B\nb\n## C\nc", ["![1](/x1)"])
+
+
+def test_markdown_lists_only_products_the_article_mentions():
+    md = ba.build_markdown(_draft(body="Xem [áo B1](/san-pham/ao-gym-mau-moi-b1-basketball-den).\n\n## A\nx",
+                                  topic={"slug": "bai-thu", "keyword": "k", "products": "B1, R4, R9"}))
+    assert "\nproducts: B1\n" in md
 
 
 def test_shots_alternate_front_back_and_scenes_and_continue_on_more():

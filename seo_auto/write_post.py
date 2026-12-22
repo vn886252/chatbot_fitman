@@ -114,7 +114,7 @@ IMAGE_RULES = """
   đèn đêm (dễ ra ảnh như ghép). Không tả chân, giày, mặt đất (máy chụp nửa người). Không ghi hướng nhìn (trước/sau), không mô tả lại chiếc áo, không nhắc chữ in trên áo, không thêm chữ/logo,
   không người thứ hai, không dùng chữ kiểu "cinematic", "8k", "epic", "dramatic". 3 ảnh khác bối cảnh hoặc tư thế.
 - alt: tiếng Việt, 8-15 chữ tả đúng bối cảnh ảnh, có liên quan từ khoá chính.
-- Chủ shop chọn 1 ảnh đặt đầu bài, 1 ảnh giữa bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
+- Chủ shop chọn 1 ảnh đặt đầu bài và tối đa 4 ảnh rải trong bài: KHÔNG chèn ảnh vào body, máy tự chèn."""
 
 
 def brief(topic: Dict[str, Any], prods: List[Dict[str, str]], with_images: bool = False) -> str:
@@ -286,13 +286,15 @@ def main() -> int:
     title = str(data["title"]).strip().replace("\n", " ")
     desc = str(data["description"]).strip().replace("\n", " ")
     body = str(data["body"]).strip()
+    # Chỉ ghi mẫu bài thật sự nhắc tới (mục "Mẫu nhắc tới trong bài" cuối bài)
+    products = ", ".join(blog.mentioned_ids(body, topic.get("products", "")))
     post = {"slug": topic["slug"], "title": title, "description": desc, "date": day,
-            "keyword": topic["keyword"], "products": topic.get("products", ""), "body": body}
+            "keyword": topic["keyword"], "products": products, "body": body}
     findings = page_check(Path(args.tools).resolve() if args.tools else None, post)
     blog_dir = Path(blog.POSTS_DIR)
     blog_dir.mkdir(parents=True, exist_ok=True)
     md = (f"---\ntitle: {title}\ndescription: {desc}\ndate: {day}\nkeyword: {topic['keyword']}\n"
-          f"products: {topic.get('products', '')}\n---\n\n{body}\n")
+          f"products: {products}\n---\n\n{body}\n")
     (blog_dir / f"{topic['slug']}.md").write_text(md, encoding="utf-8")
     result = {"ok": True, "slug": topic["slug"], "title": title, "description": desc, "model": USED_MODEL.get("m", ""),
               "words": blog.word_count(body), "path": blog.post_path(post), "seo_findings": findings}

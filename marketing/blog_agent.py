@@ -78,6 +78,7 @@ DEFAULT_SCHEDULE = {"days": [0, 3], "time": "09:00"}  # thứ 2, thứ 5 (weekda
 DRAFT_DIR = Path(os.getenv("BLOG_DRAFT_DIR", str(BASE_DIR / "blog_drafts")))
 FIRST_BATCH = int(os.getenv("BLOG_IMAGE_COUNT", "6"))
 MORE_BATCH = 4
+MAX_INSIDE = 4  # ảnh rải trong bài (ngoài ảnh đầu bài): kyle 23/12 muốn bài có nhiều ảnh hơn
 
 _state_lock = threading.Lock()
 drafts: dict[str, dict] = {}
@@ -313,19 +314,51 @@ def render_candidate(d: dict, scene_idx: int, side: str) -> tuple[bytes, str]:
     return to_blog_jpeg(raw), note
 
 
-def chosen(d: dict) -> tuple[int | None, int | None]:
-    """(ảnh đầu bài, ảnh giữa bài). Anh chưa chọn thì lấy ảnh đầu tiên + ảnh khác hướng đầu tiên."""
+def _inside_picks(d: dict) -> list[int] | None:
+    """Ảnh anh đã bấm 📍 (theo thứ tự bấm), None = anh chưa bấm. Bản nháp cũ chỉ có 1 ảnh "mid"."""
+    if d.get("inside_set"):
+        return list(d.get("inside") or [])
+    if d.get("mid") is not None:
+        return [d["mid"]]
+    return None
+
+
+def chosen(d: dict) -> tuple[int | None, list[int]]:
+    """(ảnh đầu bài, các ảnh rải trong bài). Anh chưa chọn thì lấy ảnh đầu tiên làm ảnh đầu bài và
+    tối đa MAX_INSIDE ảnh kế tiếp (vẽ xen kẽ mặt trước / mặt sau nên tự có cả 2 mặt)."""
     by_n = {c["n"]: c for c in d.get("cands", [])}
+    picks = _inside_picks(d)
+    inside = [n for n in (picks or []) if n in by_n]
     hero = d.get("hero") if d.get("hero") in by_n else None
-    mid = d.get("mid") if d.get("mid") in by_n and d.get("mid") != hero else None
+    if hero is not None and hero in inside:
+        inside.remove(hero)
     if hero is None:
-        rest = [n for n in by_n if n != mid]
+        rest = [n for n in by_n if n not in inside]
         hero = rest[0] if rest else None
-    if mid is None and hero is not None:
-        others = [c for n, c in by_n.items() if n != hero]
-        pref = [c for c in others if c["side"] != by_n[hero]["side"]] or others
-        mid = pref[0]["n"] if pref else None
-    return hero, mid
+    if picks is None and hero is not None:
+        inside = [n for n in by_n if n != hero][:MAX_INSIDE]
+    return hero, inside[:MAX_INSIDE]
+
+
+def toggle_inside(d: dict, n: int) -> str:
+    """Bấm 📍: thêm ảnh vào bài, bấm lần nữa thì bỏ. Lần bấm đầu tiên bắt đầu từ danh sách trống."""
+    inside = _inside_picks(d) or []
+    note = ""
+    if n in inside:
+        inside.remove(n)
+    else:
+        inside.append(n)
+        if len(inside) > MAX_INSIDE:
+            note = f" (tối đa {MAX_INSIDE} ảnh, bỏ ảnh {inside.pop(0)})"
+        if d.get("hero") == n:
+            d["hero"] = None
+    d["inside"], d["inside_set"], d["mid"] = inside, True, None
+    return note
+
+
+def picks_text(d: dict) -> str:
+    hero, inside = chosen(d)
+    return f"Đầu bài: ảnh {hero} • Trong bài: " + (", ".join(f"ảnh {n}" for n in inside) or "không có")
 
 
 # ------------------------------------------------------------------
@@ -380,7 +413,8 @@ def _new_draft(topic: dict, article: dict, fixing: bool = False) -> dict:
     product = pick_product(topic, catalog)
     views = blog_images.find_views(product, _site_root() / "static", is_back_print(product))
     d = {"id": uuid.uuid4().hex[:10], "topic": topic, "article": article, "product": product,
-         "views": views, "cands": [], "hero": None, "mid": None, "shots": 0, "fixing": fixing,
+         "views": views, "cands": [], "hero": None, "inside": [], "inside_set": False, "shots": 0,
+         "fixing": fixing,
          "drawing": False, "closed": False, "queued": False, "summary_msg": None}
     save_draft(d)
     return d
@@ -454,7 +488,7 @@ def load_post_for_fix(slug: str | None) -> tuple[dict, dict, bool]:
 
 def unqueue(slug: str) -> None:
     """Rút bài khỏi hàng chờ 2h (chưa lên web) để ảnh cũ không lên web trước khi anh chọn ảnh mới."""
-    files = {f"{POSTS_REL}/{slug}.md": None, f"{IMAGES_REL}/{slug}-1.jpg": None, f"{IMAGES_REL}/{slug}-2.jpg": None}
+    files = {f"{POSTS_REL}/{slug}.md": None, **{f"{IMAGES_REL}/{slug}-{k}.jpg": None for k in range(1, MAX_INSIDE + 2)}}
     push_files(files, f"Rút bài blog khỏi hàng chờ để vẽ lại ảnh: {slug}", QUEUE_BRANCH)
     st = load_state()
     st["published"] = [x for x in st["published"] if x != slug]
@@ -475,22 +509,42 @@ def _cand(d: dict, n: int | None) -> dict | None:
     return next((c for c in d.get("cands", []) if c["n"] == n), None)
 
 
+def place_images(body: str, imgs: list[str]) -> str:
+    """Rải ảnh đều giữa các mục ## (không chèn trước mục đầu tiên, để mở bài + mục 1 liền ảnh đầu bài)."""
+    if not imgs:
+        return body
+    parts = re.split(r"(?m)^(?=## )", body)
+    slots = list(range(2, len(parts)))  # chèn trước mục ## thứ 2, 3, ... (parts[0] là mở bài)
+    fit, extra = imgs[:len(slots)], imgs[len(slots):]
+    pos = [slots[int((i + 0.5) * len(slots) / len(fit))] for i in range(len(fit))]
+    for p, img in sorted(zip(pos, fit), reverse=True):
+        before = parts[p - 1]
+        parts[p - 1] = before.rstrip("\n") + "\n\n"
+        parts.insert(p, img + "\n\n")
+    body = "".join(parts)
+    return body.rstrip() + "".join("\n\n" + img for img in extra)
+
+
+def _mentioned_products(body: str, ids: str) -> str:
+    """Chỉ ghi mẫu bài thật sự nhắc tới, để cuối bài không hiện mẫu không liên quan (kyle 23/12)."""
+    try:
+        return ", ".join(_wp().blog.mentioned_ids(body, ids))
+    except Exception:  # noqa: BLE001  (chưa có bản main mới): lọc theo mã ghi trong bài / trong link
+        keep = [x.strip() for x in ids.split(",") if x.strip() and re.search(
+            rf"(?<![A-Za-z0-9]){re.escape(x.strip()).replace('_', '[_ -]?')}(?![A-Za-z0-9])", body, re.I)]
+        return ", ".join(keep)
+
+
 def build_markdown(d: dict) -> str:
     a, slug = d["article"], d["topic"]["slug"]
-    hero, mid = chosen(d)
+    hero, inside = chosen(d)
     hero_alt = _cand(d, hero)["alt"] if _cand(d, hero) else a["images"][0]["alt"]
-    body = a["body"]
-    if mid is not None:
-        img2 = f"![{_cand(d, mid)['alt']}](/{IMAGES_REL}/{slug}-2.jpg)"
-        parts = re.split(r"(?m)^(?=## )", body)
-        if len(parts) >= 4:  # chèn ảnh 2 trước mục H2 thứ 3 (giữa bài)
-            parts.insert(3, img2 + "\n\n")
-            body = "".join(parts)
-        else:
-            body = body + "\n\n" + img2
+    imgs = [f"![{_cand(d, n)['alt']}](/{IMAGES_REL}/{slug}-{k + 2}.jpg)" for k, n in enumerate(inside)]
+    body = place_images(a["body"], imgs)
+    products = _mentioned_products(a["body"], d["topic"].get("products", ""))
     day = datetime.now().strftime("%Y-%m-%d")
     return (f"---\ntitle: {a['title']}\ndescription: {a['description']}\ndate: {day}\n"
-            f"keyword: {d['topic']['keyword']}\nproducts: {d['topic'].get('products', '')}\n"
+            f"keyword: {d['topic']['keyword']}\nproducts: {products}\n"
             f"image: /{IMAGES_REL}/{slug}-1.jpg\nimage_alt: {hero_alt}\n---\n\n{body.strip()}\n")
 
 
@@ -499,10 +553,12 @@ def build_markdown(d: dict) -> str:
 # ------------------------------------------------------------------
 def _files(d: dict) -> dict[str, bytes | None]:
     slug = d["topic"]["slug"]
-    hero, mid = chosen(d)
-    return {f"{POSTS_REL}/{slug}.md": build_markdown(d).encode("utf-8"),
-            f"{IMAGES_REL}/{slug}-1.jpg": cand_path(d, hero).read_bytes(),
-            f"{IMAGES_REL}/{slug}-2.jpg": cand_path(d, mid).read_bytes() if mid is not None else None}
+    hero, inside = chosen(d)
+    files: dict[str, bytes | None] = {f"{POSTS_REL}/{slug}.md": build_markdown(d).encode("utf-8"),
+                                      f"{IMAGES_REL}/{slug}-1.jpg": cand_path(d, hero).read_bytes()}
+    for k in range(MAX_INSIDE):  # ô thừa = xoá ảnh cũ của lần đăng trước
+        files[f"{IMAGES_REL}/{slug}-{k + 2}.jpg"] = cand_path(d, inside[k]).read_bytes() if k < len(inside) else None
+    return files
 
 
 def _push_api(files: dict[str, bytes | None], message: str, branch: str) -> None:
@@ -621,7 +677,7 @@ def _keyboard(d: dict):
 def _pick_keyboard(draft_id: str, n: int):
     from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
     return InlineKeyboardMarkup([[B("⭐ Ảnh đầu bài", callback_data=f"bl_h:{draft_id}:{n}"),
-                                  B("📍 Ảnh giữa bài", callback_data=f"bl_m:{draft_id}:{n}")]])
+                                  B("📍 Thêm/bỏ trong bài", callback_data=f"bl_m:{draft_id}:{n}")]])
 
 
 def _chunks(text: str, size: int = 3800) -> list[str]:
@@ -649,11 +705,10 @@ SIDE_VI = {"front": "mặt trước", "back": "mặt sau"}
 def _summary(d: dict) -> str:
     a = d["article"]
     words = len(re.findall(r"\w+", a["body"]))
-    hero, mid = chosen(d)
-    picked = "" if d.get("hero") or d.get("mid") else " (anh chưa chọn, em lấy tạm)"
+    picked = "" if d.get("hero") or _inside_picks(d) is not None else " (anh chưa chọn, em lấy tạm)"
     if d.get("cands"):
-        pics = (f"🖼 {len(d['cands'])} ảnh mặc mẫu {d['product']['id']}. Đầu bài: ảnh {hero}, "
-                f"giữa bài: ảnh {mid if mid else 'không có'}{picked}.\nĐổi: bấm ⭐ / 📍 dưới ảnh.")
+        pics = (f"🖼 {len(d['cands'])} ảnh mặc mẫu {d['product']['id']}. {picks_text(d)}{picked}.\n"
+                f"Đổi: ⭐ chọn ảnh đầu bài, 📍 thêm/bỏ ảnh trong bài (tối đa {MAX_INSIDE}), bấm dưới từng ảnh.")
     else:
         pics = "🖼 Chưa có ảnh nào."
     if d.get("drawing"):
@@ -719,7 +774,8 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
     sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x in shots)]
     await _tg(bot.send_message, chat_id=chat_id,
               text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {d['product']['id']} ({' + '.join(sides)}), mỗi ảnh khoảng "
-                   "2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ / 📍 dưới ảnh ưng ý.")
+                   "2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ chọn ảnh đầu bài, "
+                   f"📍 thêm ảnh vào trong bài (tối đa {MAX_INSIDE}).")
     ok = fails = 0
     for scene_idx, side in shots:
         if d.get("closed"):
@@ -851,17 +907,16 @@ async def on_button(update, context):
             toast = "Bài này đã xong rồi"
         elif action in ("bl_h", "bl_m"):
             n = int(parts[2])
+            note = ""
             if action == "bl_h":
                 d["hero"] = n
-                if d.get("mid") == n:
-                    d["mid"] = None
+                picks = _inside_picks(d)
+                if picks is not None and n in picks:
+                    d["inside"], d["inside_set"], d["mid"] = [x for x in picks if x != n], True, None
             else:
-                d["mid"] = n
-                if d.get("hero") == n:
-                    d["hero"] = None
+                note = toggle_inside(d, n)
             save_draft(d)
-            hero, mid = chosen(d)
-            toast = f"Đầu bài: ảnh {hero} • Giữa bài: ảnh {mid}"
+            toast = picks_text(d) + note
             await _refresh_summary(context.bot, chat_id, d)
         elif action == "bl_cancel":
             d["closed"] = True
