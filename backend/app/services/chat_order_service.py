@@ -553,5 +553,18 @@ async def _build(user_chat_id: str, psid: str, owner: Dict[str, Any]) -> bool:
     except pos.PancakeError as e:
         return await send_telegram_message(f"{head}\n\n⚠️ Đã lưu đơn <code>{html.escape(order['id'])}</code> nhưng chưa đọc được "
                                            f"Pancake: {html.escape(e.vi())}", chat_id=user_chat_id)
+    try:
+        dups = await pos.recent_pos_orders_by_phone(order.get("so_dien_thoai"))
+    except pos.PancakeError:
+        dups = []
+    if dups:
+        # POS đã có đơn cùng SĐT 2 ngày gần đây (anh lên tay, hoặc đã lên từ máy khác): không đưa nút để khỏi trùng
+        d0 = dups[0]
+        ins = str(d0.get("inserted_at") or "")
+        when = _vn(ins) if ins else ""
+        return await send_telegram_message(
+            f"{head}\n\n{pos.format_preview(order, pv)}\n\n⚠️ <b>POS đã có đơn #{html.escape(str(d0.get('id') or ''))} cùng SĐT</b>"
+            f"{' (tạo ' + html.escape(when) + ')' if when else ''}. Em không đưa nút lên đơn để khỏi trùng, "
+            f"cần sửa thì anh sửa trên POS nha.", chat_id=user_chat_id)
     return await send_telegram_message(f"{head}\n\n{pos.format_preview(order, pv)}",
                                        reply_markup=pos.preview_keyboard(order["id"], pv["ok"]), chat_id=user_chat_id)
