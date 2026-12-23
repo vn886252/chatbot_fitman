@@ -40,6 +40,7 @@ import re
 import json
 import uuid
 import base64
+import hashlib
 import random
 import asyncio
 import logging
@@ -337,12 +338,19 @@ def _guessed(d: dict, side: str, pid: str | None = None) -> bool:
         return False
 
 
-def render_candidate(d: dict, scene_idx: int, side: str, pid: str | None = None) -> tuple[bytes, str]:
+def render_candidate(d: dict, scene_idx: int, side: str, pid: str | None = None,
+                     variant: int | None = None) -> tuple[bytes, str]:
     import blog_images
     scene = d["article"]["images"][scene_idx]["scene"]
     product, views = _product_views(d, pid)
-    raw, note = blog_images.render(product, scene, side, views, random.randint(1, 10**14))
+    raw, note = blog_images.render(product, scene, side, views, random.randint(1, 10**14), variant=variant)
     return to_blog_jpeg(raw), note
+
+
+def pose_variant(d: dict, side: str) -> int:
+    """Số tư thế cho ảnh kế tiếp của mặt này: mỗi ảnh một tư thế, mỗi bài bắt đầu ở tư thế khác nhau."""
+    start = int(hashlib.md5(str(d.get("id", "")).encode()).hexdigest(), 16) % 97
+    return start + d.get("poses_used", {}).get(side, 0)
 
 
 def cand_alt(d: dict, scene_idx: int, side: str, pid: str | None) -> str:
@@ -476,11 +484,9 @@ def create_draft(args: list[str] | None = None) -> dict:
 # ------------------------------------------------------------------
 FIX_SCENES = [
     ("old concrete neighborhood basketball court in Vietnam on an overcast afternoon, chain-link fence, trees and low "
-     "houses behind him, holding a basketball at his hip, small natural smile", "sân bóng rổ ngoài trời"),
-    ("quiet tree-lined street in a Vietnamese city in open shade, walking casually, one hand in his shorts pocket",
-     "đi dạo phố"),
-    ("outdoor workout area with pull-up bars in a Vietnamese park on a cloudy morning, resting after a workout with "
-     "a towel over one shoulder", "công viên tập thể dục ngoài trời"),
+     "houses behind him", "sân bóng rổ ngoài trời"),
+    ("quiet tree-lined street in a Vietnamese city in open shade", "đi dạo phố"),
+    ("outdoor workout area with pull-up bars in a Vietnamese park on a cloudy morning", "công viên tập thể dục ngoài trời"),
 ]
 
 
@@ -863,8 +869,9 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
     for scene_idx, side, pid in shots:
         if d.get("closed"):
             break
+        n = max([c["n"] for c in d["cands"]] or [0]) + 1
         try:
-            img, note = await asyncio.to_thread(render_candidate, d, scene_idx, side, pid)
+            img, note = await asyncio.to_thread(render_candidate, d, scene_idx, side, pid, pose_variant(d, side))
         except (Exception, SystemExit) as e:
             fails += 1
             logger.error("Vẽ ảnh blog lỗi", exc_info=True)
@@ -874,7 +881,7 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
                           text="❌ Vẽ lỗi liên tục, em dừng. Anh xem ComfyUI trên máy còn bật không rồi bấm Vẽ thêm.")
                 break
             continue
-        n = max([c["n"] for c in d["cands"]] or [0]) + 1
+        d.setdefault("poses_used", {})[side] = d.get("poses_used", {}).get(side, 0) + 1  # ảnh sau tư thế khác
         cand_path(d, n).write_bytes(img)
         alt = cand_alt(d, scene_idx, side, pid)
         d["cands"].append({"n": n, "side": side, "scene": scene_idx, "pid": pid, "note": note, "alt": alt})

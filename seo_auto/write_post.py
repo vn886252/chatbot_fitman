@@ -106,10 +106,10 @@ IMAGE_RULES = """
 ẢNH MINH HOẠ: thêm vào JSON khoá "images" gồm đúng 3 phần tử {"scene": "...", "alt": "..."}.
 - Ảnh sẽ do AI vẽ người mẫu nam châu Á, dáng thể hình, lần lượt MẶC TỪNG MẪU ÁO trong danh sách sản phẩm, cả ảnh
   quay mặt trước lẫn quay lưng (máy tự chọn), khung hình từ giữa đùi trở lên, trông như ảnh chụp thật.
-- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI có thật ngoài đời + việc người mẫu đang làm, hợp nội dung bài
-  (máy vẽ ảnh chỉ làm được cảnh ngoài trời: sân bóng rổ, đường phố, vỉa hè, công viên, bãi tập ngoài trời), vd:
-  "old concrete neighborhood basketball court in Vietnam on an overcast afternoon, chain-link fence, trees and low
-  houses behind him, holding a basketball at his hip, small natural smile". Bối cảnh ở Việt Nam, đời thường.
+- scene: tiếng Anh, 1-2 câu tả bối cảnh NGOÀI TRỜI có thật ngoài đời, hợp nội dung bài (máy vẽ ảnh chỉ làm được
+  cảnh ngoài trời: sân bóng rổ, đường phố, vỉa hè, công viên, bãi tập ngoài trời), vd: "old concrete neighborhood
+  basketball court in Vietnam on an overcast afternoon, chain-link fence, trees and low houses behind him".
+  Bối cảnh ở Việt Nam, đời thường. KHÔNG tả tư thế, động tác, nét mặt (máy tự đổi tư thế mỗi ảnh).
   Ánh sáng dịu cho giống ảnh chụp thật: trời râm, bóng mát, nắng sớm nhẹ; tránh ngược sáng, nắng gắt, hoàng hôn,
   đèn đêm (dễ ra ảnh như ghép). Không tả chân, giày, mặt đất (máy chụp nửa người). Không ghi hướng nhìn (trước/sau), không mô tả lại chiếc áo, không nhắc chữ in trên áo, không thêm chữ/logo,
   không người thứ hai, không dùng chữ kiểu "cinematic", "8k", "epic", "dramatic". 3 ảnh khác bối cảnh hoặc tư thế.

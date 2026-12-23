@@ -184,6 +184,25 @@ def test_prompts_are_real_photo_style_with_new_model_and_logo_reference():
         assert "same soft natural daylight" in text and "no studio light" in low
 
 
+def test_each_photo_gets_its_own_pose_and_natural_proportions():
+    cfg = bi.config()
+    assert cfg["model_image"].endswith("fitman_model_face.jpg") and bi.model_path(cfg).exists()
+    assert "broad shoulders" not in cfg["build_prompt"] and "big defined arms" not in cfg["build_prompt"]
+    host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True, pose=bi.pick_pose(cfg, "front", 0))
+    assert "take only his face from <image1>, not its pose, head angle or framing" in host
+    assert "normal-sized head for his body" in host and f"Pose for this photo: {cfg['front_poses'][0]}." in host
+    fronts = {bi.pick_pose(cfg, "front", i) for i in range(6)}
+    backs = {bi.pick_pose(cfg, "back", i) for i in range(6)}
+    assert len(fronts) == 6 and len(backs) == 6 and not fronts & backs
+    back = bi.build_prompt_text("court", "back", VIEWS, cfg, pose=bi.pick_pose(cfg, "back", 1))
+    assert "Pose for this photo: standing still with both hands on his hips" in back
+    d = _draft(cands=[])
+    first = ba.pose_variant(d, "front")
+    d["poses_used"] = {"front": 2}
+    assert ba.pose_variant(d, "front") == first + 2 and ba.pose_variant(d, "back") == first
+    assert not any(w in sc for sc, _ in ba.FIX_SCENES for w in ("holding", "walking", "smile"))
+
+
 def test_graph_uses_tested_settings_and_wires_every_reference():
     cfg = bi.config()
     api = bi.build_phase1(["ao.png", "logo.png"], "p", 7, cfg)
