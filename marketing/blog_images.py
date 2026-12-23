@@ -67,12 +67,12 @@ DEFAULT_CONFIG = {
                           "only about three head-widths wide, nothing exaggerated."),
     # Mỗi ảnh một tư thế khác nhau (ảnh thứ n lấy tư thế thứ n), tránh kiểu đứng thẳng nghiêng đầu nhìn máy.
     # Tư thế quay đầu / nhìn sang bên thử 23/12 không ăn (mặt tham chiếu nhìn thẳng) nên không dùng.
+    # Uống nước bỏ (thử 23/12: chai còn nguyên nắp, chạm mũi, nhìn là biết AI).
     "front_poses": [
         "walking toward the camera mid-stride, looking ahead past the camera, arms swinging naturally",
         "standing relaxed with his weight on one leg and one hand in his shorts pocket",
         "laughing at something off camera, head upright, shoulders relaxed",
         "pulling the hem of his shirt straight with both hands, glancing down at it",
-        "taking a sip from a water bottle, eyes looking sideways",
         "standing square to the camera with arms crossed loosely, head level, calm confident face",
         "leaning one shoulder against a wall, looking at the camera with a small smile, head level",
         "holding a basketball under one arm with a relaxed half smile",
@@ -83,7 +83,6 @@ DEFAULT_CONFIG = {
         "holding a basketball low at his side with one hand, standing relaxed",
         "standing slightly turned to the right, head turned so only his ear and cheek show",
         "resting both hands on the back of his head for a moment, elbows out, looking ahead",
-        "stepping forward with a water bottle in one hand",
     ],
     "front_framing": "waist-up framing",   # nửa người: chữ quanh logo ngực mới rõ
     "back_framing": "thighs-up framing",

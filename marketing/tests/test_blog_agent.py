@@ -193,8 +193,9 @@ def test_each_photo_gets_its_own_pose_and_natural_proportions():
     assert "normal-sized head for his body" in host
     assert f"He is {cfg['front_poses'][0]}. His head position and gaze follow this action, not <image1>. Setting: court." in host
     fronts = {bi.pick_pose(cfg, "front", i) for i in range(6)}
-    backs = {bi.pick_pose(cfg, "back", i) for i in range(6)}
-    assert len(fronts) == 6 and len(backs) == 6 and not fronts & backs
+    backs = {bi.pick_pose(cfg, "back", i) for i in range(5)}
+    assert len(fronts) == 6 and len(backs) == 5 and not fronts & backs
+    assert not any("bottle" in p for p in cfg["front_poses"] + cfg["back_poses"])  # chai nước vẽ hỏng (23/12)
     back = bi.build_prompt_text("court", "back", VIEWS, cfg, pose=bi.pick_pose(cfg, "back", 1))
     assert "He is standing still with both hands on his hips, looking straight ahead. Setting: court." in back
     assert not any("one side" in p or "turning his head" in p for p in cfg["front_poses"])
