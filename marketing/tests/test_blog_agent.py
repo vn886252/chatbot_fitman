@@ -165,11 +165,11 @@ VIEWS = {"color": "black", "front_design": "one small round orange logo on the l
 def test_prompts_are_real_photo_style_with_new_model_and_logo_reference():
     cfg = bi.config()
     back = bi.build_prompt_text("old concrete basketball court in Vietnam", "back", VIEWS, cfg)
-    assert back.startswith("A real photograph, thighs-up framing, his whole head and hair fully inside the frame")
+    assert back.startswith("A candid real photograph, thighs-up framing, his whole head and hair fully inside the frame")
     assert "seen from behind" in back and "from <image1> with a large orange four-panel print on the back" in back
     assert "<image2>" not in back
     front = bi.build_prompt_text("old concrete basketball court in Vietnam", "front", VIEWS, cfg, logo=True)
-    assert front.startswith("A real photograph, waist-up framing, his whole head")
+    assert front.startswith("A candid real photograph, waist-up framing, his whole head")
     assert "of a Vietnamese man in his mid twenties" in front
     assert "T-shirt from <image1>: one small round orange logo on the left chest exactly as in <image2>" in front
     host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True)
@@ -190,12 +190,17 @@ def test_each_photo_gets_its_own_pose_and_natural_proportions():
     assert "broad shoulders" not in cfg["build_prompt"] and "big defined arms" not in cfg["build_prompt"]
     host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True, pose=bi.pick_pose(cfg, "front", 0))
     assert "take only his face from <image1>, not its pose, head angle or framing" in host
-    assert "normal-sized head for his body" in host and f"Pose for this photo: {cfg['front_poses'][0]}." in host
+    assert "normal-sized head for his body" in host
+    assert f"He is {cfg['front_poses'][0]}. His head position and gaze follow this action, not <image1>. Setting: court." in host
     fronts = {bi.pick_pose(cfg, "front", i) for i in range(6)}
     backs = {bi.pick_pose(cfg, "back", i) for i in range(6)}
     assert len(fronts) == 6 and len(backs) == 6 and not fronts & backs
     back = bi.build_prompt_text("court", "back", VIEWS, cfg, pose=bi.pick_pose(cfg, "back", 1))
-    assert "Pose for this photo: standing still with both hands on his hips" in back
+    assert "He is standing still with both hands on his hips, looking straight ahead. Setting: court." in back
+    assert not any("one side" in p or "turning his head" in p for p in cfg["front_poses"])
+    from PIL import Image
+    face = Image.open(bi.model_path(cfg))
+    assert face.width < 1000 and face.height <= 1000  # chỉ mặt tới cổ
     d = _draft(cands=[])
     first = ba.pose_variant(d, "front")
     d["poses_used"] = {"front": 2}

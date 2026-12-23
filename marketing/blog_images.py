@@ -57,30 +57,32 @@ DEFAULT_CONFIG = {
     # Người mẫu chính FITMAN (kyle chọn 22/12): ảnh tham chiếu chụp trời râm, dùng cho ảnh mặt trước.
     # KHÔNG dùng host_character.jpg cũ (đèn studio tối làm ảnh như ghép). Chưa có file thì AI tự vẽ người mẫu.
     "use_model": True,
-    # Chỉ đưa MẶT (cắt tới vai): đưa nửa người thì AI chép luôn dáng đứng + đầu nghiêng y hệt ở mọi ảnh (kyle 23/12)
+    # Chỉ đưa MẶT (cắt tới cổ, xoay thẳng cho 2 mắt ngang): đưa nửa người / mặt nghiêng thì AI chép luôn dáng
+    # đứng + đầu nghiêng y hệt ở mọi ảnh (kyle 23/12). Thử trên máy 23/12: đầu thẳng, tư thế đổi theo câu lệnh.
     "model_image": "assets/fitman_model/fitman_model_face.jpg",
     # Bản cũ "broad shoulders, thick chest, big defined arms" làm vai quá to, đầu nhìn nhỏ (kyle 23/12)
     "build_prompt": ("a fit gym-trained build, about 175 cm tall and 85 kg, like a regular guy who lifts weights "
                      "a few times a week: solid chest and arms, flat stomach, not a bodybuilder"),
     "proportion_prompt": ("Realistic adult proportions: a normal-sized head for his body, a normal neck, shoulders "
                           "only about three head-widths wide, nothing exaggerated."),
-    # Mỗi ảnh một tư thế khác nhau (ảnh thứ n lấy tư thế thứ n), tránh kiểu đứng thẳng nghiêng đầu nhìn máy
+    # Mỗi ảnh một tư thế khác nhau (ảnh thứ n lấy tư thế thứ n), tránh kiểu đứng thẳng nghiêng đầu nhìn máy.
+    # Tư thế quay đầu / nhìn sang bên thử 23/12 không ăn (mặt tham chiếu nhìn thẳng) nên không dùng.
     "front_poses": [
         "walking toward the camera mid-stride, looking ahead past the camera, arms swinging naturally",
-        "standing in a relaxed three-quarter turn, looking off to one side, one hand in his shorts pocket",
+        "standing relaxed with his weight on one leg and one hand in his shorts pocket",
         "laughing at something off camera, head upright, shoulders relaxed",
         "pulling the hem of his shirt straight with both hands, glancing down at it",
         "taking a sip from a water bottle, eyes looking sideways",
         "standing square to the camera with arms crossed loosely, head level, calm confident face",
         "leaning one shoulder against a wall, looking at the camera with a small smile, head level",
-        "holding a basketball under one arm, turning his head to talk to someone off camera",
+        "holding a basketball under one arm with a relaxed half smile",
     ],
     "back_poses": [
         "walking away from the camera mid-stride",
         "standing still with both hands on his hips, looking straight ahead",
         "holding a basketball low at his side with one hand, standing relaxed",
         "standing slightly turned to the right, head turned so only his ear and cheek show",
-        "both hands resting on the back of his head for a moment, elbows out, looking ahead",
+        "resting both hands on the back of his head for a moment, elbows out, looking ahead",
         "stepping forward with a water bottle in one hand",
     ],
     "front_framing": "waist-up framing",   # nửa người: chữ quanh logo ngực mới rõ
@@ -342,14 +344,15 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     color = views.get("color") or "matching"
     tail = (f"{cfg.get('proportion_prompt', '')} {cfg['light_prompt']} {cfg['fit_prompt']} {cfg['body_prompt']} "
             f"{cfg['camera_prompt']}").strip()
-    pose_txt = f" Pose for this photo: {pose.strip().rstrip('.')}." if pose else ""
+    pose = pose.strip().rstrip(".")
     head_ok = "his whole head and hair fully inside the frame with clear space above his head"
     if side == "back":
         design = views.get("back_design", "")
         print_txt = "the same back as in <image1>" if _plain(design) else f"{design} on the back exactly as in <image1>"
-        return (f"A real photograph, {cfg['back_framing']}, {head_ok}, of a young Vietnamese man with short black hair "
-                f"and {build}, seen from behind, turned away from the camera, his face not visible. "
-                f"Setting: {scene}.{pose_txt} He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
+        pose_txt = f"He is {pose}. " if pose else ""
+        return (f"A candid real photograph, {cfg['back_framing']}, {head_ok}, of a young Vietnamese man with short black "
+                f"hair and {build}, seen from behind, turned away from the camera, his face not visible. "
+                f"{pose_txt}Setting: {scene}. He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
     n = 2 if host else 1
     shirt, logo_ref = f"<image{n}>", f"<image{n + 1}>"
     design = views.get("front_design", "")
@@ -362,8 +365,11 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     who = (f"the man from <image1> with the same face, hair and skin tone (take only his face from <image1>, not "
            f"its pose, head angle or framing), with {build}"
            if host else f"a Vietnamese man in his mid twenties with short black hair and {build}")
-    return (f"A real photograph, {cfg['front_framing']}, {head_ok}, of {who}, front of his body toward the camera. "
-            f"Setting: {scene}.{pose_txt} He wears the {color} T-shirt from {shirt}: {front}. {tail}")
+    # Tư thế đặt ngay sau phần tả người + dặn đầu/mắt theo động tác chứ không theo ảnh mặt (thử 23/12 mới ăn)
+    pose_txt = (f"He is {pose}. His head position and gaze follow this action, not "
+                f"{'<image1>' if host else 'a posed look'}. " if pose else "")
+    return (f"A candid real photograph, {cfg['front_framing']}, {head_ok}, of {who}, front of his body toward the camera. "
+            f"{pose_txt}Setting: {scene}. He wears the {color} T-shirt from {shirt}: {front}. {tail}")
 
 
 def guessed_print(views: dict, side: str) -> bool:
