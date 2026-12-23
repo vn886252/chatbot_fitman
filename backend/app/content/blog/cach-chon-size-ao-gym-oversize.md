@@ -5,7 +5,7 @@ date: 2026-12-22
 keyword: cách chọn size áo gym oversize
 products: B1, R4, R9
 image: /static/blog/cach-chon-size-ao-gym-oversize-1.jpg
-image_alt: Mẫu nam mặc áo gym oversize bóng rổ B1 cầm bóng trên sân bóng rổ
+image_alt: Mẫu nam mặc áo gym oversize bóng rổ B1 màu đen đi trên sân bóng rổ
 ---
 
 Cách chọn size áo gym oversize ở FITMAN là **lấy cân nặng để chốt size gốc, rồi lên một size nếu anh em cao dưới 1m65 hoặc có bụng**. Ví dụ, anh em cao 1m72, nặng 70kg và không có bụng thì bắt đầu với M. Cùng 70kg nhưng cao 1m63 hoặc có bụng thì chọn L. Vai to không phải lý do để tự động tăng size: áo đã có vai và nách rộng, nên hãy kiểm tra độ thoải mái khi đưa tay lên trước khi quyết định.
@@ -23,7 +23,7 @@ Cân nặng giúp anh em biết bắt đầu ở đâu. Sau đó mới xét chi�
 
 **Cao dưới 1m65 và có bụng cũng chỉ lên một size**, không cộng mỗi điều kiện một size. Ví dụ, anh em cao 1m63, nặng 58kg và có bụng thì từ S lên M, không nhảy thẳng lên L. Nếu size gốc đã là XL, shop không có 2XL để lên tiếp. Anh em nên hỏi lại trước khi đặt thay vì mặc định XL sẽ vừa. Trên 105kg, shop hiện chưa có size.
 
-![Áo gym oversize B1 mặt trước trên dáng người tập gym vai rộng, form vẫn thoải mái](/static/blog/cach-chon-size-ao-gym-oversize-3.jpg)
+![Kéo thẳng gấu áo gym oversize B1 để xem độ dài thân áo khi mặc](/static/blog/cach-chon-size-ao-gym-oversize-3.jpg)
 
 ## Chọn theo dáng người: có bụng hay vai to thì xem chỗ nào?
 
@@ -43,9 +43,9 @@ Chẳng hạn, anh em cao 1m78, nặng 80kg, vai to nhưng không có bụng th�
 
 Các mẫu cùng form oversize như [áo RAW FTGU Kem Cát R4](/san-pham/ao-gym-mau-moi-r4-ftgu-kem-cat) hay [áo RAW From The Ground Up Đen Basic R9](/san-pham/ao-gym-mau-moi-r9-raw-ftgu-basic-den) cũng chọn size theo đúng các mốc cân nặng ở trên.
 
-![Áo gym oversize RAW FTGU Kem Cát R4 mặt trước, form rộng vừa vai](/static/blog/cach-chon-size-ao-gym-oversize-6.jpg)
+![Áo gym oversize RAW FTGU Kem Cát R4 mặt trước, form rộng vừa vai](/static/blog/cach-chon-size-ao-gym-oversize-4.jpg)
 
-![Áo gym oversize RAW From The Ground Up Đen Basic R9 mặt trước, logo R trên ngực](/static/blog/cach-chon-size-ao-gym-oversize-7.jpg)
+![Áo gym oversize RAW From The Ground Up Đen Basic R9 mặt trước, logo R trên ngực](/static/blog/cach-chon-size-ao-gym-oversize-5.jpg)
 
 ## Những sai lầm khiến anh em chọn nhầm size
 
@@ -54,9 +54,7 @@ Các mẫu cùng form oversize như [áo RAW FTGU Kem Cát R4](/san-pham/ao-gym-
 - **Chỉ nhìn độ rộng khi đứng yên.** Áo trông ổn trước gương vẫn có thể vướng khi đưa tay ra trước hoặc căng ở bụng khi ngồi. Hai động tác này đáng kiểm tra hơn việc đứng thẳng rồi kéo áo cho ngay ngắn.
 - **Đoán size từ chiều cao của người mẫu.** Hai người cùng cao 1m75 có thể khác cân nặng và dáng bụng. Hãy dùng số đo của mình thay vì chọn theo dáng áo trên người khác.
 
-![Mặt sau áo gym oversize R9 in chữ FROM THE GROUND UP khi mặc](/static/blog/cach-chon-size-ao-gym-oversize-8.jpg)
-
-![Mặt sau áo gym oversize B1 in hình bóng rổ, mặc trên dáng người tập gym](/static/blog/cach-chon-size-ao-gym-oversize-4.jpg)
+![Mặt sau áo gym oversize R9 in chữ FROM THE GROUND UP khi mặc](/static/blog/cach-chon-size-ao-gym-oversize-6.jpg)
 
 ## Cách chốt size khi mua áo online
 
@@ -66,9 +64,7 @@ Các mẫu cùng form oversize như [áo RAW FTGU Kem Cát R4](/san-pham/ao-gym-
 
 Khi nhận áo, hãy thử động tác đưa tay và ngồi xuống trước khi giặt. FITMAN đổi size miễn phí trong 7 ngày nếu hàng còn tem mác và chưa giặt.
 
-![Mặc áo gym oversize B1 ra sân bóng rổ, nhìn từ phía sau](/static/blog/cach-chon-size-ao-gym-oversize-5.jpg)
-
-![Mặt sau áo R9 đen basic khi mặc, thân áo suông rộng thoải mái](/static/blog/cach-chon-size-ao-gym-oversize-9.jpg)
+![Áo R9 đen basic khi mặc, thân áo suông rộng thoải mái lúc khoanh tay](/static/blog/cach-chon-size-ao-gym-oversize-7.jpg)
 
 ## Câu hỏi thường gặp
 
