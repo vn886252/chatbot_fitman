@@ -187,7 +187,7 @@ def test_prompts_are_real_photo_style_with_new_model_and_logo_reference():
 def test_each_photo_gets_its_own_pose_and_natural_proportions():
     cfg = bi.config()
     assert cfg["model_image"].endswith("fitman_model_face.jpg") and bi.model_path(cfg).exists()
-    assert "broad shoulders" not in cfg["build_prompt"] and "big defined arms" not in cfg["build_prompt"]
+    assert "big defined arms" not in cfg["build_prompt"] and "bodybuilder" in cfg["build_prompt"]
     host = bi.build_prompt_text("court", "front", VIEWS, cfg, host=True, logo=True, pose=bi.pick_pose(cfg, "front", 0))
     assert "take only his face from <image1>, not its pose, head angle or framing" in host
     assert "normal-sized head for his body" in host
@@ -596,6 +596,6 @@ def test_shirt_fit_is_oversized_whatever_the_reference_photo_shows():
     cfg = bi.config()  # kyle 24/12: áo kem R4 nhìn nhỏ, ảnh mẫu R4 là người mặc áo vừa người
     front = bi.build_prompt_text("court", "front", {**VIEWS, "color": "cream"}, cfg, host=True, logo=True)
     assert "from <image2>: " in front and "Take only the color and print of the shirt from <image2>, not how it fits" in front
-    assert front.index("oversized drop-shoulder") < front.index("Realistic adult proportions")
+    assert front.index("clearly oversized on him") < front.index("Realistic adult proportions")
     back = bi.build_prompt_text("court", "back", VIEWS, cfg)
-    assert "Take only the color and print of the shirt from <image1>" in back and "oversized drop-shoulder" in back
+    assert "Take only the color and print of the shirt from <image1>" in back and "clearly oversized on him" in back

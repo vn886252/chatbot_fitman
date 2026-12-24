@@ -64,10 +64,11 @@ DEFAULT_CONFIG = {
     # đứng + đầu nghiêng y hệt ở mọi ảnh (kyle 23/12). Thử trên máy 23/12: đầu thẳng, tư thế đổi theo câu lệnh.
     "model_image": "assets/fitman_model/fitman_model_face.jpg",
     # Bản cũ "broad shoulders, thick chest, big defined arms" làm vai quá to, đầu nhìn nhỏ (kyle 23/12)
-    "build_prompt": ("a fit gym-trained build, about 175 cm tall and 85 kg, like a regular guy who lifts weights "
-                     "a few times a week: solid chest and arms, flat stomach, not a bodybuilder"),
-    "proportion_prompt": ("Realistic adult proportions: a normal-sized head for his body, a normal neck, shoulders "
-                          "only about three head-widths wide, nothing exaggerated."),
+    # Kyle 24/12 13h14: người mẫu mặc R4 nhìn nhỏ -> to con hơn (thử "Ảnh 2" trên máy: đầu vẫn cân thân)
+    "build_prompt": ("a big solid gym-trained build, about 175 cm tall and 85 kg: broad shoulders, thick chest, thick "
+                     "arms, wide upper body, flat stomach, not a competition bodybuilder"),
+    "proportion_prompt": ("Realistic adult proportions: a normal-sized head for his body, a normal neck, broad shoulders "
+                          "a bit over three head-widths wide."),
     # Mỗi ảnh một tư thế khác nhau (ảnh thứ n lấy tư thế thứ n), tránh kiểu đứng thẳng nghiêng đầu nhìn máy.
     # Tư thế quay đầu / nhìn sang bên thử 23/12 không ăn (mặt tham chiếu nhìn thẳng) nên không dùng.
     # Uống nước bỏ (thử 23/12: chai còn nguyên nắp, chạm mũi, nhìn là biết AI).
@@ -112,9 +113,10 @@ DEFAULT_CONFIG = {
     "light_shirt_ref_scale": 0.9,  # nhân độ sáng ảnh áo trắng (1 = giữ nguyên; thử 0.6-0.75 không tối thêm)
     # Kyle 24/12: áo kem R4 nhìn nhỏ, người mẫu cũng nhỏ, không rộng như áo trắng B2. Ảnh mặt trước R4 là ảnh
     # tròn nhỏ người mẫu da màu mặc áo vừa người -> AI chép luôn độ ôm. Tả form oversize cụ thể + chỉ lấy màu, hình in.
-    "fit_prompt": ("The T-shirt is a heavyweight oversized drop-shoulder tee one size up: the shoulder seams sit well "
-                   "below his shoulders on his upper arms, the wide sleeves reach his elbows, and the wide straight body "
-                   "hangs loosely away from his chest and stomach down past his waist, thick cotton with real wrinkles."),
+    "fit_prompt": ("The T-shirt is clearly oversized on him, one size too big, streetwear fit: very wide boxy body that "
+                   "hangs straight and loose from the chest without touching his waist, with a wide gap of air at both "
+                   "sides, shoulder seams dropped well down onto his upper arms, wide roomy sleeves reaching his elbows, "
+                   "hem below the hips; thick heavy cotton with real wrinkles."),
     "fit_take": "Take only the color and print of the shirt from {ref}, not how it fits or the body of anyone wearing it.",
     "body_prompt": "Real skin with pores, slightly uneven tan, clean skin with no tattoos; natural proportions.",
     "camera_prompt": ("Ordinary phone snapshot at eye level by a friend, everything from the man to the background "
