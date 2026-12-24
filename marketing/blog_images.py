@@ -64,11 +64,12 @@ DEFAULT_CONFIG = {
     # đứng + đầu nghiêng y hệt ở mọi ảnh (kyle 23/12). Thử trên máy 23/12: đầu thẳng, tư thế đổi theo câu lệnh.
     "model_image": "assets/fitman_model/fitman_model_face.jpg",
     # Bản cũ "broad shoulders, thick chest, big defined arms" làm vai quá to, đầu nhìn nhỏ (kyle 23/12)
-    # Kyle 24/12 13h14: người mẫu mặc R4 nhìn nhỏ -> to con hơn (thử "Ảnh 2" trên máy: đầu vẫn cân thân)
-    "build_prompt": ("a big solid gym-trained build, about 175 cm tall and 85 kg: broad shoulders, thick chest, thick "
-                     "arms, wide upper body, flat stomach, not a competition bodybuilder"),
-    "proportion_prompt": ("Realistic adult proportions: a normal-sized head for his body, a normal neck, broad shoulders "
-                          "a bit over three head-widths wide."),
+    # Kyle 24/12 13h14: người mẫu mặc R4 nhìn nhỏ. Thử trên máy: "big, broad shoulders, thick arms" (Ảnh 2) làm đầu
+    # nhỏ lại ở B2/R9 (vai/đầu 2.56-2.63); mức giữa này người chắc hơn mà đầu cân (2.46-2.53, ảnh bài size 2.40-2.45).
+    "build_prompt": ("a solid gym-trained build, about 175 cm tall and 85 kg: solid broad chest and strong arms, flat "
+                     "stomach, not a bodybuilder"),
+    "proportion_prompt": ("Realistic adult proportions: a normal-sized head for his body, a normal neck, shoulders "
+                          "only about three head-widths wide, nothing exaggerated."),
     # Mỗi ảnh một tư thế khác nhau (ảnh thứ n lấy tư thế thứ n), tránh kiểu đứng thẳng nghiêng đầu nhìn máy.
     # Tư thế quay đầu / nhìn sang bên thử 23/12 không ăn (mặt tham chiếu nhìn thẳng) nên không dùng.
     # Uống nước bỏ (thử 23/12: chai còn nguyên nắp, chạm mũi, nhìn là biết AI).
