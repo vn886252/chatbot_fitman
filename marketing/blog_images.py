@@ -110,8 +110,12 @@ DEFAULT_CONFIG = {
     "light_shirt_scene": ("Late afternoon sun comes low from one side through the trees, so soft leaf shadows fall "
                           "across him and one side of his body and shirt is in shade."),
     "light_shirt_ref_scale": 0.9,  # nhân độ sáng ảnh áo trắng (1 = giữ nguyên; thử 0.6-0.75 không tối thêm)
-    "fit_prompt": ("The T-shirt is loose and boxy with dropped shoulders and elbow-length sleeves, thick cotton with "
-                   "real wrinkles."),
+    # Kyle 24/12: áo kem R4 nhìn nhỏ, người mẫu cũng nhỏ, không rộng như áo trắng B2. Ảnh mặt trước R4 là ảnh
+    # tròn nhỏ người mẫu da màu mặc áo vừa người -> AI chép luôn độ ôm. Tả form oversize cụ thể + chỉ lấy màu, hình in.
+    "fit_prompt": ("The T-shirt is a heavyweight oversized drop-shoulder tee one size up: the shoulder seams sit well "
+                   "below his shoulders on his upper arms, the wide sleeves reach his elbows, and the wide straight body "
+                   "hangs loosely away from his chest and stomach down past his waist, thick cotton with real wrinkles."),
+    "fit_take": "Take only the color and print of the shirt from {ref}, not how it fits or the body of anyone wearing it.",
     "body_prompt": "Real skin with pores, slightly uneven tan, clean skin with no tattoos; natural proportions.",
     "camera_prompt": ("Ordinary phone snapshot at eye level by a friend, everything from the man to the background "
                       "reasonably in focus, slightly flat true-to-life colors, mild sensor noise."),
@@ -454,8 +458,12 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     if is_light_shirt(views):
         key = "cream_shirt_prompt" if is_cream_shirt(views) else "light_shirt_prompt"
         light_shirt = f"{cfg.get(key) or cfg.get('light_shirt_prompt', '')} "
-    tail = (f"{light_shirt}{cfg.get('proportion_prompt', '')} {cfg['light_prompt']} {cfg['fit_prompt']} "
+    tail = (f"{light_shirt}{cfg.get('proportion_prompt', '')} {cfg['light_prompt']} "
             f"{cfg['body_prompt']} {cfg['camera_prompt']}").strip()
+
+    def fit(ref: str) -> str:
+        take = (cfg.get("fit_take") or "").format(ref=ref)
+        return f"{take} {cfg['fit_prompt']}".strip()
     pose = pose.strip().rstrip(".")
     head_ok = "his whole head and hair fully inside the frame with clear space above his head"
     if side == "back":
@@ -464,7 +472,8 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
         pose_txt = f"He is {pose}. " if pose else ""
         return (f"A candid real photograph, {cfg['back_framing']}, {head_ok}, of a young Vietnamese man with short black "
                 f"hair and {build}, seen from behind, turned away from the camera, his face not visible. "
-                f"{pose_txt}Setting: {scene}. He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. {tail}")
+                f"{pose_txt}Setting: {scene}. He wears the {color} T-shirt from <image1> with {print_txt}; the shirt is lit by the scene. "
+                f"{fit('<image1>')} {tail}")
     n = 2 if host else 1
     shirt, logo_ref = f"<image{n}>", f"<image{n + 1}>"
     design = views.get("front_design", "")
@@ -481,7 +490,7 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     pose_txt = (f"He is {pose}. His head position and gaze follow this action, not "
                 f"{'<image1>' if host else 'a posed look'}. " if pose else "")
     return (f"A candid real photograph, {cfg['front_framing']}, {head_ok}, of {who}, front of his body toward the camera. "
-            f"{pose_txt}Setting: {scene}. He wears the {color} T-shirt from {shirt}: {front}. {tail}")
+            f"{pose_txt}Setting: {scene}. He wears the {color} T-shirt from {shirt}: {front}. {fit(shirt)} {tail}")
 
 
 def guessed_print(views: dict, side: str) -> bool:

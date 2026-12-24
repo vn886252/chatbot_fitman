@@ -590,3 +590,12 @@ def test_white_shirt_is_told_to_follow_the_scene_light_and_its_reference_is_tone
     out = Image.open(io.BytesIO(bi.tone_down(_png((40, 40), "white"), 0.9)))
     assert out.getpixel((5, 5)) == (229, 229, 229)
     assert bi.tone_down(b"x", 1) == b"x"
+
+
+def test_shirt_fit_is_oversized_whatever_the_reference_photo_shows():
+    cfg = bi.config()  # kyle 24/12: áo kem R4 nhìn nhỏ, ảnh mẫu R4 là người mặc áo vừa người
+    front = bi.build_prompt_text("court", "front", {**VIEWS, "color": "cream"}, cfg, host=True, logo=True)
+    assert "from <image2>: " in front and "Take only the color and print of the shirt from <image2>, not how it fits" in front
+    assert front.index("oversized drop-shoulder") < front.index("Realistic adult proportions")
+    back = bi.build_prompt_text("court", "back", VIEWS, cfg)
+    assert "Take only the color and print of the shirt from <image1>" in back and "oversized drop-shoulder" in back
