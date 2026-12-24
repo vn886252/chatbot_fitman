@@ -495,3 +495,59 @@ def test_publish_goes_to_queue_and_now_also_to_main(remote, tmp_path):
     assert f"{ba.IMAGES_REL}/bai-moi-2.jpg" in _ls(remote, "main")
     assert _git(remote, "show", f"main:{ba.IMAGES_REL}/bai-moi-2.jpg") == "anh1"
     assert _git(remote, "log", "--oneline", "blog-cho-dang").count("\n") == 3  # init, queue, bai-moi
+
+
+def test_thumbs_down_drops_the_image_bans_its_pose_and_queues_a_replacement(tmp_path, monkeypatch):
+    monkeypatch.setattr(bi, "FEEDBACK_PATH", tmp_path / "fb.json")
+    cfg = bi.config()
+    laugh = cfg["front_poses"][2]
+    d = _draft(hero=2, inside=[1, 3], inside_set=True)
+    d["cands"][1]["pose"] = laugh  # ảnh 2: mặt trước, tư thế cười
+    assert ba.reject(d, 2)["bad"] is True and ba.reject(d, 2) is None  # bấm 2 lần không sao
+    hero, inside = ba.chosen(d)
+    assert hero != 2 and 2 not in inside and d["redo"] == [2]
+    assert json.loads((tmp_path / "fb.json").read_text(encoding="utf-8"))["bad_poses"]["front"] == [laugh]
+    assert laugh not in {bi.pick_pose(cfg, "front", i) for i in range(20)}  # mọi bài sau không dùng nữa
+    assert laugh in bi.usable_poses(cfg, "back") or laugh not in cfg["back_poses"]
+    shot, replaces = ba.next_shot(d, [])
+    assert replaces == 2 and shot == (0, "front", None)  # cùng mặt, bối cảnh kế tiếp (ảnh 2 ở bối cảnh 2/3)
+    assert ba.next_shot(d, []) == (None, None)
+    ba.reject(d, 3)
+    assert ba.unreject(d, 3) and d["redo"] == [] and not d["cands"][2]["bad"]  # lấy lại: không vẽ ảnh thay
+    ba.unreject(d, 2)
+    assert laugh in {bi.pick_pose(cfg, "front", i) for i in range(20)}
+
+
+def test_when_every_pose_is_banned_the_full_list_comes_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(bi, "FEEDBACK_PATH", tmp_path / "fb.json")
+    cfg = bi.config()
+    for p in cfg["back_poses"]:
+        bi.ban_pose("back", p)
+    assert bi.usable_poses(cfg, "back") == cfg["back_poses"]
+
+
+def test_replacement_is_drawn_with_a_new_pose_and_says_which_image_it_replaces(tmp_path, monkeypatch):
+    import asyncio
+    monkeypatch.setattr(bi, "FEEDBACK_PATH", tmp_path / "fb.json")
+    monkeypatch.setattr(ba, "DRAFT_DIR", tmp_path)
+    cfg = bi.config()
+    d = _draft(cands=[{"n": 5, "side": "front", "scene": 1, "pid": "B1", "alt": "Ảnh phố", "pose": ""}])
+    d["cands"][0]["pose"] = bi.pick_pose(cfg, "front", ba.pose_variant(d, "front"))
+    ba.reject(d, 5)
+    drawn, sent = [], []
+    monkeypatch.setattr(ba, "render_candidate",
+                        lambda d, sc, side, pid, variant=None, pose=None: drawn.append((sc, side, pose)) or (b"jpg", "Qwen"))
+    monkeypatch.setattr(ba, "cand_alt", lambda d, sc, side, pid: "alt")
+    monkeypatch.setattr(ba, "_pick_keyboard", lambda i, n: None)
+    monkeypatch.setattr(ba, "_send_summary", lambda bot, chat, d: asyncio.sleep(0))
+
+    async def fake_tg(func, *a, **kw):
+        sent.append(kw.get("caption") or kw.get("text"))
+    monkeypatch.setattr(ba, "_tg", fake_tg)
+    import types
+    bot = types.SimpleNamespace(send_photo=None, send_message=None)
+    asyncio.run(ba._draw(bot, 1, d, 0))
+    assert len(drawn) == 1 and drawn[0][:2] == (2, "front") and drawn[0][2] != d["cands"][0]["pose"]
+    new = d["cands"][-1]
+    assert new["n"] == 6 and new["pose"] == drawn[0][2] and not new.get("bad")
+    assert sent[0].startswith("(Thay ảnh 5) Ảnh 6") and ba.chosen(d)[0] == 6

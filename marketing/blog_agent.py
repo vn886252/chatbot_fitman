@@ -339,12 +339,68 @@ def _guessed(d: dict, side: str, pid: str | None = None) -> bool:
 
 
 def render_candidate(d: dict, scene_idx: int, side: str, pid: str | None = None,
-                     variant: int | None = None) -> tuple[bytes, str]:
+                     variant: int | None = None, pose: str | None = None) -> tuple[bytes, str]:
     import blog_images
     scene = d["article"]["images"][scene_idx]["scene"]
     product, views = _product_views(d, pid)
-    raw, note = blog_images.render(product, scene, side, views, random.randint(1, 10**14), variant=variant)
+    raw, note = blog_images.render(product, scene, side, views, random.randint(1, 10**14), variant=variant,
+                                   pose=pose)
     return to_blog_jpeg(raw), note
+
+
+def next_pose(d: dict, side: str) -> str:
+    """Tư thế cho ảnh kế tiếp (bỏ qua tư thế anh đã bấm 👎), lưu kèm ảnh để biết cấm tư thế nào khi anh chê."""
+    try:
+        import blog_images
+        return blog_images.pick_pose(blog_images.config(), side, pose_variant(d, side))
+    except Exception:
+        return ""
+
+
+def next_shot(d: dict, queue: list) -> tuple[tuple[int, str, str] | None, int | None]:
+    """Ảnh kế tiếp cần vẽ: theo lượt đã lên kế hoạch, hết thì vẽ thay các ảnh anh vừa bấm 👎
+    (cùng mẫu, cùng mặt, bối cảnh kế tiếp). Trả (ảnh, số ảnh bị thay) hoặc (None, None) khi hết việc."""
+    if queue:
+        return queue.pop(0), None
+    n_scenes = max(1, len(d["article"]["images"]))
+    while d.get("redo"):
+        n = d["redo"].pop(0)
+        old = _cand(d, n)
+        if old and old.get("bad"):
+            return ((old.get("scene", 0) + 1) % n_scenes, old["side"], old.get("pid")), n
+    return None, None
+
+
+def reject(d: dict, n: int) -> dict | None:
+    """Anh bấm 👎 ảnh n: bỏ ảnh khỏi bài, cấm tư thế của ảnh, xếp lượt vẽ ảnh khác thay."""
+    c = _cand(d, n)
+    if not c or c.get("bad"):
+        return None
+    c["bad"] = True
+    if d.get("hero") == n:
+        d["hero"] = None
+    picks = _inside_picks(d)
+    if picks is not None and n in picks:
+        d["inside"], d["inside_set"], d["mid"] = [x for x in picks if x != n], True, None
+    if c.get("pose"):
+        import blog_images
+        blog_images.ban_pose(c["side"], c["pose"])
+    d.setdefault("redo", []).append(n)
+    return c
+
+
+def unreject(d: dict, n: int) -> dict | None:
+    """↩️ Lấy lại ảnh đã chê: ảnh dùng lại được, bỏ cấm tư thế, chưa kịp vẽ ảnh thay thì thôi không vẽ."""
+    c = _cand(d, n)
+    if not c or not c.get("bad"):
+        return None
+    c["bad"] = False
+    if n in d.get("redo", []):
+        d["redo"].remove(n)
+    if c.get("pose"):
+        import blog_images
+        blog_images.ban_pose(c["side"], c["pose"], banned=False)
+    return c
 
 
 def pose_variant(d: dict, side: str) -> int:
@@ -371,7 +427,7 @@ def _inside_picks(d: dict) -> list[int] | None:
 def chosen(d: dict) -> tuple[int | None, list[int]]:
     """(ảnh đầu bài, các ảnh rải trong bài). Anh chưa chọn thì lấy ảnh đầu tiên làm ảnh đầu bài và
     tối đa MAX_INSIDE ảnh kế tiếp (vẽ xen kẽ mặt trước / mặt sau nên tự có cả 2 mặt)."""
-    by_n = {c["n"]: c for c in d.get("cands", [])}
+    by_n = {c["n"]: c for c in d.get("cands", []) if not c.get("bad")}  # bỏ ảnh anh đã bấm 👎
     picks = _inside_picks(d)
     inside = [n for n in (picks or []) if n in by_n]
     hero = d.get("hero") if d.get("hero") in by_n else None
@@ -765,7 +821,16 @@ def _keyboard(d: dict):
 def _pick_keyboard(draft_id: str, n: int):
     from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
     return InlineKeyboardMarkup([[B("⭐ Ảnh đầu bài", callback_data=f"bl_h:{draft_id}:{n}"),
-                                  B("📍 Thêm/bỏ trong bài", callback_data=f"bl_m:{draft_id}:{n}")]])
+                                  B("📍 Thêm/bỏ trong bài", callback_data=f"bl_m:{draft_id}:{n}")],
+                                 [B("👎 Ảnh ảo: bỏ, vẽ ảnh khác", callback_data=f"bl_x:{draft_id}:{n}")]])
+
+
+def _undo_keyboard(draft_id: str, n: int):
+    from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
+    return InlineKeyboardMarkup([[B("↩️ Lấy lại ảnh này", callback_data=f"bl_u:{draft_id}:{n}")]])
+
+
+REJECT_NOTE = "\n👎 ĐÃ BỎ ảnh này. Em vẽ ảnh khác thay, tư thế này không dùng nữa ở các bài sau."
 
 
 def _chunks(text: str, size: int = 3800) -> list[str]:
@@ -794,9 +859,13 @@ def _summary(d: dict) -> str:
     a = d["article"]
     words = len(re.findall(r"\w+", a["body"]))
     picked = "" if d.get("hero") or _inside_picks(d) is not None else " (anh chưa chọn, em lấy tạm)"
-    if d.get("cands"):
-        pics = (f"🖼 {len(d['cands'])} ảnh mẫu {', '.join(p['id'] for p, _ in _products(d))}. {picks_text(d)}{picked}.\n"
-                f"Đổi: ⭐ chọn ảnh đầu bài, 📍 thêm/bỏ ảnh trong bài (tối đa {MAX_INSIDE}), bấm dưới từng ảnh.")
+    good = [c for c in d.get("cands", []) if not c.get("bad")]
+    if good:
+        dropped = len(d["cands"]) - len(good)
+        pics = (f"🖼 {len(good)} ảnh mẫu {', '.join(p['id'] for p, _ in _products(d))}"
+                f"{f' (đã bỏ {dropped} ảnh ảo)' if dropped else ''}. {picks_text(d)}{picked}.\n"
+                f"Đổi: ⭐ chọn ảnh đầu bài, 📍 thêm/bỏ ảnh trong bài (tối đa {MAX_INSIDE}), 👎 bỏ ảnh ảo và vẽ "
+                "ảnh khác, bấm dưới từng ảnh.")
     else:
         pics = "🖼 Chưa có ảnh nào."
     if d.get("drawing"):
@@ -857,21 +926,27 @@ async def _refresh_summary(bot, chat_id: int, d: dict):
 async def _draw(bot, chat_id: int, d: dict, count: int):
     """Vẽ `count` ảnh, xong ảnh nào gửi ảnh đó kèm nút chọn, cuối cùng gửi tin tóm tắt có nút Đăng."""
     d["drawing"] = True
-    shots = plan_shots(d, count)
+    shots = plan_shots(d, count) if count else []
     save_draft(d)
-    sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x, _ in shots)]
-    pids = list(dict.fromkeys(pid for _, _, pid in shots))
-    await _tg(bot.send_message, chat_id=chat_id,
-              text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {', '.join(pids)} ({' + '.join(sides)}), mỗi ảnh khoảng "
-                   "2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ chọn ảnh đầu bài, "
-                   f"📍 thêm ảnh vào trong bài (tối đa {MAX_INSIDE}).")
+    if shots:
+        sides = [SIDE_VI[s] for s in ("front", "back") if any(x == s for _, x, _ in shots)]
+        pids = list(dict.fromkeys(pid for _, _, pid in shots))
+        await _tg(bot.send_message, chat_id=chat_id,
+                  text=f"🎨 Đang vẽ {count} ảnh mặc mẫu {', '.join(pids)} ({' + '.join(sides)}), mỗi ảnh khoảng "
+                       "2 phút (máy đang chơi game thì lâu hơn nhiều), xong ảnh nào em gửi ảnh đó. Anh bấm ⭐ chọn ảnh "
+                       f"đầu bài, 📍 thêm ảnh vào trong bài (tối đa {MAX_INSIDE}), 👎 nếu ảnh nhìn ảo.")
     ok = fails = 0
-    for scene_idx, side, pid in shots:
-        if d.get("closed"):
+    queue = list(shots)
+    while not d.get("closed"):
+        shot, replaces = next_shot(d, queue)
+        if shot is None:
             break
+        scene_idx, side, pid = shot
         n = max([c["n"] for c in d["cands"]] or [0]) + 1
+        pose = next_pose(d, side)
         try:
-            img, note = await asyncio.to_thread(render_candidate, d, scene_idx, side, pid, pose_variant(d, side))
+            img, note = await asyncio.to_thread(render_candidate, d, scene_idx, side, pid, pose_variant(d, side),
+                                                pose or None)
         except (Exception, SystemExit) as e:
             fails += 1
             logger.error("Vẽ ảnh blog lỗi", exc_info=True)
@@ -884,10 +959,13 @@ async def _draw(bot, chat_id: int, d: dict, count: int):
         d.setdefault("poses_used", {})[side] = d.get("poses_used", {}).get(side, 0) + 1  # ảnh sau tư thế khác
         cand_path(d, n).write_bytes(img)
         alt = cand_alt(d, scene_idx, side, pid)
-        d["cands"].append({"n": n, "side": side, "scene": scene_idx, "pid": pid, "note": note, "alt": alt})
+        d["cands"].append({"n": n, "side": side, "scene": scene_idx, "pid": pid, "note": note, "alt": alt,
+                           "pose": pose})
         save_draft(d)
         ok += 1
         caption = f"Ảnh {n} • {pid} {SIDE_VI[side]} • {alt}\n({note})"
+        if replaces:
+            caption = f"(Thay ảnh {replaces}) " + caption
         if side == "back" and _guessed(d, side, pid):
             caption += "\n⚠️ Ảnh lưng mẫu này lấy từ ảnh ghép bị che một phần: xem kỹ chữ trên lưng trước khi chọn."
         await _tg(bot.send_photo, chat_id=chat_id, photo=io.BytesIO(img), caption=caption[:1000],
@@ -1004,6 +1082,8 @@ async def on_button(update, context):
             toast = "Bản nháp này không còn, gõ /blog để viết bài mới"
         elif d.get("closed") and not (action == "bl_now" and d.get("queued")):
             toast = "Bài này đã xong rồi"
+        elif action in ("bl_h", "bl_m") and (_cand(d, int(parts[2])) or {}).get("bad"):
+            toast = f"Ảnh {parts[2]} đã bỏ (👎). Bấm ↩️ Lấy lại dưới ảnh đó trước"
         elif action in ("bl_h", "bl_m"):
             n = int(parts[2])
             note = ""
@@ -1017,14 +1097,38 @@ async def on_button(update, context):
             save_draft(d)
             toast = picks_text(d) + note
             await _refresh_summary(context.bot, chat_id, d)
+        elif action in ("bl_x", "bl_u"):
+            n = int(parts[2])
+            caption = (getattr(q.message, "caption", None) or "").replace(REJECT_NOTE, "")
+            if action == "bl_x":
+                if not reject(d, n):
+                    toast = f"Ảnh {n} đã bỏ rồi"
+                else:
+                    save_draft(d)
+                    await _tg(q.edit_message_caption, caption=(caption + REJECT_NOTE)[:1000],
+                              reply_markup=_undo_keyboard(d["id"], n))
+                    if d.get("drawing"):
+                        toast = f"Đã bỏ ảnh {n}. Vẽ xong mấy ảnh đang dở em vẽ ảnh thay"
+                    else:
+                        d["drawing"] = True  # chặn bấm 2 lần
+                        _spawn(context, _draw(context.bot, chat_id, d, 0))
+                        toast = f"Đã bỏ ảnh {n}, đang vẽ ảnh khác thay (khoảng 2 phút)"
+            else:
+                if not unreject(d, n):
+                    toast = f"Ảnh {n} đang dùng được rồi"
+                else:
+                    save_draft(d)
+                    await _tg(q.edit_message_caption, caption=caption[:1000], reply_markup=_pick_keyboard(d["id"], n))
+                    toast = f"Đã lấy lại ảnh {n}, tư thế này dùng lại bình thường"
+            await _refresh_summary(context.bot, chat_id, d)
         elif action == "bl_cancel":
             d["closed"] = True
             save_draft(d)
             await _tg(q.edit_message_text, "❌ Đã bỏ bài nháp." + (" Đang dừng vẽ." if d.get("drawing") else ""))
         elif action in ("bl_post", "bl_now"):
             now = action == "bl_now"
-            if len(d.get("cands", [])) < 1:
-                toast = "Chưa có ảnh nào, đợi vẽ xong hoặc bấm Vẽ thêm"
+            if chosen(d)[0] is None:
+                toast = "Chưa có ảnh nào dùng được, đợi vẽ xong hoặc bấm Vẽ thêm"
             else:
                 answered = True
                 try:

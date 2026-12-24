@@ -34,6 +34,8 @@ BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "blog_image_config.json"
 VIEWS_PATH = Path(os.getenv("BLOG_VIEWS_PATH", str(BASE_DIR / "blog_views.json")))  # AI tìm, lưu trên máy
 VIEWS_SEED_PATH = BASE_DIR / "blog_views_seed.json"  # khung mặt trước/sau đã kiểm bằng mắt, có trong repo
+# Tư thế anh bấm 👎 "ảnh ảo" trong Telegram: các lần vẽ sau (mọi bài) không dùng nữa. Lưu trên máy.
+FEEDBACK_PATH = Path(os.getenv("BLOG_FEEDBACK_PATH", str(BASE_DIR / "blog_image_feedback.json")))
 logger = logging.getLogger("blog_images")
 
 
@@ -328,8 +330,37 @@ def model_path(cfg: dict) -> Path | None:
     return p if cfg.get("use_model") and cfg.get("model_image") and p.is_file() else None
 
 
-def pick_pose(cfg: dict, side: str, variant: int | None) -> str:
+def load_feedback() -> dict:
+    try:
+        return json.loads(FEEDBACK_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def ban_pose(side: str, pose: str, banned: bool = True) -> None:
+    """Anh bấm 👎 thì cấm tư thế này cho các ảnh sau; bấm ↩️ Lấy lại thì bỏ cấm."""
+    if not pose:
+        return
+    data = load_feedback()
+    bad = data.setdefault("bad_poses", {}).setdefault(side, [])
+    if banned and pose not in bad:
+        bad.append(pose)
+    elif not banned and pose in bad:
+        bad.remove(pose)
+    tmp = FEEDBACK_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, FEEDBACK_PATH)
+
+
+def usable_poses(cfg: dict, side: str) -> list[str]:
+    """Tư thế còn dùng được = danh sách trong cấu hình trừ tư thế anh đã chê. Chê hết thì dùng lại cả danh sách."""
     poses = cfg.get(f"{side}_poses") or []
+    bad = set(load_feedback().get("bad_poses", {}).get(side, []))
+    return [p for p in poses if p not in bad] or poses
+
+
+def pick_pose(cfg: dict, side: str, variant: int | None) -> str:
+    poses = usable_poses(cfg, side)
     if not poses:
         return ""
     return poses[variant % len(poses)] if variant is not None else random.choice(poses)
@@ -483,8 +514,9 @@ def run_comfy(api: dict, timeout: int = 3600) -> bytes:
 
 
 def render(product: dict, scene: str, side: str, views: dict, seed: int | None = None,
-           variant: int | None = None) -> tuple[bytes, str]:
-    """Vẽ 1 ảnh blog. Trả (ảnh PNG gốc 4:5, ghi chú). variant = số thứ tự ảnh để mỗi ảnh một tư thế."""
+           variant: int | None = None, pose: str | None = None) -> tuple[bytes, str]:
+    """Vẽ 1 ảnh blog. Trả (ảnh PNG gốc 4:5, ghi chú). variant = số thứ tự ảnh để mỗi ảnh một tư thế
+    (hoặc đưa thẳng `pose` đã chọn)."""
     import workflow_api
     cfg = config()
     seed = seed or random.randint(1, 10**14)
@@ -503,7 +535,7 @@ def render(product: dict, scene: str, side: str, views: dict, seed: int | None =
         if logo:
             refs.append(workflow_api.upload_image(crop_reference(views, "logo"), f"blog_{pid}_logo.png"))
         prompt = build_prompt_text(scene, side, views, cfg, host=host, logo=bool(logo),
-                                   pose=pick_pose(cfg, side, variant))
+                                   pose=pick_pose(cfg, side, variant) if pose is None else pose)
         img = run_comfy(build_phase1(refs, prompt, seed, cfg))
         note = "Qwen 2.1"
         if cfg.get("refiner"):
