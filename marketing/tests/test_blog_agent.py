@@ -577,6 +577,10 @@ def test_white_shirt_is_told_to_follow_the_scene_light_and_its_reference_is_tone
     assert bi.light_scene(sc, {**cfg, "light_shirt_scene": ""}) == sc
     assert "never pure glowing white" not in bi.build_prompt_text("court", "front", {**VIEWS, "color": "black"}, cfg)
     assert bi.is_light_shirt({"color": "cream"}) and not bi.is_light_shirt({"color": "black"})
+    cream = bi.build_prompt_text("court", "front", {**VIEWS, "color": "cream"}, cfg, host=True, logo=True)
+    assert "keeps its warm cream color" in cream and "grey-white" not in cream  # kem không ngả xám (R4 24/12)
+    assert bi.shirt_ref_scale({"color": "cream"}, cfg) == 1 and bi.shirt_ref_scale({"color": "white"}, cfg) == 0.9
+    assert bi.shirt_ref_scale({"color": "black"}, cfg) == 1
     from PIL import Image
     out = Image.open(io.BytesIO(bi.tone_down(_png((40, 40), "white"), 0.9)))
     assert out.getpixel((5, 5)) == (229, 229, 229)

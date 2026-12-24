@@ -101,6 +101,11 @@ DEFAULT_CONFIG = {
                            "than the sky: the shirt is a light warm grey-white, clearly darker than the sky, with "
                            "visible grey shade on the side turned away from the sun, in the folds, under the sleeves "
                            "and where his arms block the light, never pure glowing white, not like a pasted product photo."),
+    # Áo kem: câu áo trắng làm kem ngả xám (thử R4 24/12) -> dặn giữ màu kem ấm, không làm tối ảnh áo
+    "cream_shirt_prompt": ("The phone exposed for the bright sky, so the man and his cream shirt come out a little darker "
+                           "than the sky; the shirt keeps its warm cream color in the sunlit parts (clearly cream, not "
+                           "grey and not white), with soft warm beige shade on the side turned away from the sun, in the "
+                           "folds and under the sleeves, never glowing, not like a pasted product photo."),
     # Câu ánh sáng thay cho "trời râm, sáng đều" trong bối cảnh khi áo trắng/kem ("" = giữ bối cảnh như AI viết)
     "light_shirt_scene": ("Late afternoon sun comes low from one side through the trees, so soft leaf shadows fall "
                           "across him and one side of his body and shirt is in shade."),
@@ -335,6 +340,7 @@ def crop_reference(views: dict, part: str) -> bytes | None:
 # CÂU LỆNH + CHẠY COMFYUI
 # ------------------------------------------------------------------
 LIGHT_WORDS = ("white", "off-white", "cream", "ivory", "beige", "trắng", "kem", "sand")
+CREAM_WORDS = ("cream", "ivory", "beige", "kem", "sand", "ecru")
 
 
 FLAT_LIGHT = re.compile(r"[^.]*\b(overcast|even daylight|soft daylight|cloudy|diffused|flat light)\b[^.]*\.?\s*",
@@ -354,6 +360,18 @@ def is_light_shirt(views: dict) -> bool:
     """Áo màu sáng (trắng, kem...): cần dặn riêng về ánh sáng."""
     color = str(views.get("color") or "").lower()
     return any(w in color for w in LIGHT_WORDS)
+
+
+def is_cream_shirt(views: dict) -> bool:
+    color = str(views.get("color") or "").lower()
+    return any(w in color for w in CREAM_WORDS)
+
+
+def shirt_ref_scale(views: dict, cfg: dict) -> float:
+    """Làm tối ảnh áo chỉ cho áo trắng; áo kem giữ nguyên (tối đi là ngả xám)."""
+    if not is_light_shirt(views) or is_cream_shirt(views):
+        return 1.0
+    return float(cfg.get("light_shirt_ref_scale", 1))
 
 
 def tone_down(png: bytes, scale: float) -> bytes:
@@ -421,7 +439,10 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
         scene = light_scene(scene, cfg)
     scene = scene.strip().rstrip(".")
     color = views.get("color") or "matching"
-    light_shirt = f"{cfg.get('light_shirt_prompt', '')} " if is_light_shirt(views) else ""
+    light_shirt = ""
+    if is_light_shirt(views):
+        key = "cream_shirt_prompt" if is_cream_shirt(views) else "light_shirt_prompt"
+        light_shirt = f"{cfg.get(key) or cfg.get('light_shirt_prompt', '')} "
     tail = (f"{light_shirt}{cfg.get('proportion_prompt', '')} {cfg['light_prompt']} {cfg['fit_prompt']} "
             f"{cfg['body_prompt']} {cfg['camera_prompt']}").strip()
     pose = pose.strip().rstrip(".")
@@ -580,7 +601,7 @@ def render(product: dict, scene: str, side: str, views: dict, seed: int | None =
         host = model is not None
         if host:
             refs.append(workflow_api.upload_image(model.read_bytes(), "fitman_model.png"))
-        scale = float(cfg.get("light_shirt_ref_scale", 1)) if is_light_shirt(views) else 1
+        scale = shirt_ref_scale(views, cfg)
         refs.append(workflow_api.upload_image(tone_down(shirt, scale), f"blog_{pid}_{side}.png"))
         logo = side == "front" and views.get("logo") and not _plain(views.get("front_design", ""))
         if logo:
