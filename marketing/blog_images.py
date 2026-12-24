@@ -20,6 +20,7 @@ Tham số chỉnh được trong blog_image_config.json (cùng thư mục), khô
 import io
 import os
 import json
+import re
 import time
 import uuid
 import base64
@@ -94,11 +95,16 @@ DEFAULT_CONFIG = {
                      "rim light, no cutout edges."),
     # Áo trắng/kem: ảnh sản phẩm là áo trắng tinh phẳng chụp studio, AI chép y vậy nên áo "phát sáng" lệch với
     # trời râm (kyle 24/12, Ảnh 5 B2). Dặn áo ăn theo ánh sáng cảnh + làm tối nhẹ ảnh áo trước khi đưa AI.
-    "light_shirt_prompt": ("The white shirt is exposed exactly like his skin and the background: in this soft daylight "
-                           "it looks soft off-white, never pure glowing white, with light grey shading on the side away "
-                           "from the light, in every fold, under the sleeves and around his arms; the shirt is no "
-                           "brighter than the sky and blends into the scene, not like a pasted product photo."),
-    "light_shirt_ref_scale": 0.9,  # nhân độ sáng ảnh áo trắng (1 = giữ nguyên)
+    # Thử 24/12: chỉ dặn "đừng trắng phát sáng" + làm tối ảnh áo thì Qwen vẫn kéo áo về trắng tinh (trời râm đều
+    # thì áo không có mặt tối). Cần ánh sáng có hướng để áo có chỗ sáng chỗ tối + phơi sáng theo trời như ảnh điện thoại.
+    "light_shirt_prompt": ("The phone exposed for the bright sky, so the man and his white shirt come out a little darker "
+                           "than the sky: the shirt is a light warm grey-white, clearly darker than the sky, with "
+                           "visible grey shade on the side turned away from the sun, in the folds, under the sleeves "
+                           "and where his arms block the light, never pure glowing white, not like a pasted product photo."),
+    # Câu ánh sáng thay cho "trời râm, sáng đều" trong bối cảnh khi áo trắng/kem ("" = giữ bối cảnh như AI viết)
+    "light_shirt_scene": ("Late afternoon sun comes low from one side through the trees, so soft leaf shadows fall "
+                          "across him and one side of his body and shirt is in shade."),
+    "light_shirt_ref_scale": 0.9,  # nhân độ sáng ảnh áo trắng (1 = giữ nguyên; thử 0.6-0.75 không tối thêm)
     "fit_prompt": ("The T-shirt is loose and boxy with dropped shoulders and elbow-length sleeves, thick cotton with "
                    "real wrinkles."),
     "body_prompt": "Real skin with pores, slightly uneven tan, clean skin with no tattoos; natural proportions.",
@@ -331,6 +337,19 @@ def crop_reference(views: dict, part: str) -> bytes | None:
 LIGHT_WORDS = ("white", "off-white", "cream", "ivory", "beige", "trắng", "kem", "sand")
 
 
+FLAT_LIGHT = re.compile(r"[^.]*\b(overcast|even daylight|soft daylight|cloudy|diffused|flat light)\b[^.]*\.?\s*",
+                        re.IGNORECASE)
+
+
+def light_scene(scene: str, cfg: dict) -> str:
+    """Áo trắng/kem: bỏ câu "trời râm sáng đều" AI viết trong bối cảnh, thay bằng nắng xiên qua tán cây."""
+    extra = (cfg.get("light_shirt_scene") or "").strip()
+    if not extra:
+        return scene
+    kept = FLAT_LIGHT.sub("", scene.strip()).strip().rstrip(".")
+    return f"{kept}. {extra.rstrip('.')}" if kept else extra.rstrip(".")
+
+
 def is_light_shirt(views: dict) -> bool:
     """Áo màu sáng (trắng, kem...): cần dặn riêng về ánh sáng."""
     color = str(views.get("color") or "").lower()
@@ -398,6 +417,8 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
                       pose: str = "") -> str:
     """Câu lệnh kiểu ảnh chụp thật. Thứ tự ảnh: [người mẫu] + áo (+ logo ngực nếu mặt trước có)."""
     build = cfg.get("build_prompt", "an athletic build")
+    if is_light_shirt(views):
+        scene = light_scene(scene, cfg)
     scene = scene.strip().rstrip(".")
     color = views.get("color") or "matching"
     light_shirt = f"{cfg.get('light_shirt_prompt', '')} " if is_light_shirt(views) else ""

@@ -569,7 +569,12 @@ def test_white_shirt_is_told_to_follow_the_scene_light_and_its_reference_is_tone
     cfg = bi.config()
     white = {**VIEWS, "color": "white"}
     p = bi.build_prompt_text("court", "front", white, cfg, host=True, logo=True)
-    assert "never pure glowing white" in p and "not like a pasted product photo" in p
+    assert "never pure glowing white" in p and "clearly darker than the sky" in p
+    sc = "A neighborhood court with trees. The sky is overcast with soft, even daylight."
+    p2 = bi.build_prompt_text(sc, "front", white, cfg, host=True, logo=True)
+    assert "overcast" not in p2 and "Setting: A neighborhood court with trees. Late afternoon sun" in p2
+    assert "overcast" in bi.build_prompt_text(sc, "front", VIEWS, cfg)  # áo đen giữ nguyên bối cảnh
+    assert bi.light_scene(sc, {**cfg, "light_shirt_scene": ""}) == sc
     assert "never pure glowing white" not in bi.build_prompt_text("court", "front", {**VIEWS, "color": "black"}, cfg)
     assert bi.is_light_shirt({"color": "cream"}) and not bi.is_light_shirt({"color": "black"})
     from PIL import Image
