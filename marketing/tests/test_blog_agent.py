@@ -503,7 +503,7 @@ def test_thumbs_down_drops_the_image_bans_its_pose_and_queues_a_replacement(tmp_
     laugh = cfg["front_poses"][2]
     d = _draft(hero=2, inside=[1, 3], inside_set=True)
     d["cands"][1]["pose"] = laugh  # ảnh 2: mặt trước, tư thế cười
-    assert ba.reject(d, 2)["bad"] is True and ba.reject(d, 2) is None  # bấm 2 lần không sao
+    assert ba.reject(d, 2, "p")["bad"] is True and ba.reject(d, 2, "p") is None  # bấm 2 lần không sao
     hero, inside = ba.chosen(d)
     assert hero != 2 and 2 not in inside and d["redo"] == [2]
     assert json.loads((tmp_path / "fb.json").read_text(encoding="utf-8"))["bad_poses"]["front"] == [laugh]
@@ -512,7 +512,7 @@ def test_thumbs_down_drops_the_image_bans_its_pose_and_queues_a_replacement(tmp_
     shot, replaces = ba.next_shot(d, [])
     assert replaces == 2 and shot == (0, "front", None)  # cùng mặt, bối cảnh kế tiếp (ảnh 2 ở bối cảnh 2/3)
     assert ba.next_shot(d, []) == (None, None)
-    ba.reject(d, 3)
+    ba.reject(d, 3, "p")
     assert ba.unreject(d, 3) and d["redo"] == [] and not d["cands"][2]["bad"]  # lấy lại: không vẽ ảnh thay
     ba.unreject(d, 2)
     assert laugh in {bi.pick_pose(cfg, "front", i) for i in range(20)}
@@ -551,3 +551,28 @@ def test_replacement_is_drawn_with_a_new_pose_and_says_which_image_it_replaces(t
     new = d["cands"][-1]
     assert new["n"] == 6 and new["pose"] == drawn[0][2] and not new.get("bad")
     assert sent[0].startswith("(Thay ảnh 5) Ảnh 6") and ba.chosen(d)[0] == 6
+
+
+def test_only_the_pose_reason_bans_the_pose(tmp_path, monkeypatch):
+    monkeypatch.setattr(bi, "FEEDBACK_PATH", tmp_path / "fb.json")
+    cfg = bi.config()
+    laugh = cfg["front_poses"][2]
+    d = _draft()
+    d["cands"][0]["pose"] = laugh
+    ba.reject(d, 1, "l")  # áo trắng sáng quá (kyle 24/12): bỏ ảnh, vẽ lại, KHÔNG cấm tư thế
+    assert d["cands"][0]["bad"] and d["redo"] == [1] and laugh in bi.usable_poses(cfg, "front")
+    assert "lỗi ánh sáng" in ba.reject_note("l") and "không dùng nữa" in ba.reject_note("p")
+    assert ba.unreject(d, 1) and laugh in bi.usable_poses(cfg, "front")
+
+
+def test_white_shirt_is_told_to_follow_the_scene_light_and_its_reference_is_toned_down():
+    cfg = bi.config()
+    white = {**VIEWS, "color": "white"}
+    p = bi.build_prompt_text("court", "front", white, cfg, host=True, logo=True)
+    assert "never pure glowing white" in p and "not like a pasted product photo" in p
+    assert "never pure glowing white" not in bi.build_prompt_text("court", "front", {**VIEWS, "color": "black"}, cfg)
+    assert bi.is_light_shirt({"color": "cream"}) and not bi.is_light_shirt({"color": "black"})
+    from PIL import Image
+    out = Image.open(io.BytesIO(bi.tone_down(_png((40, 40), "white"), 0.9)))
+    assert out.getpixel((5, 5)) == (229, 229, 229)
+    assert bi.tone_down(b"x", 1) == b"x"

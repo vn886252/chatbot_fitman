@@ -371,18 +371,27 @@ def next_shot(d: dict, queue: list) -> tuple[tuple[int, str, str] | None, int | 
     return None, None
 
 
-def reject(d: dict, n: int) -> dict | None:
-    """Anh bấm 👎 ảnh n: bỏ ảnh khỏi bài, cấm tư thế của ảnh, xếp lượt vẽ ảnh khác thay."""
+REJECT_REASONS = {  # mã: (nút, dòng ghi dưới ảnh)
+    "p": ("🧍 Tư thế, dáng ảo", "tư thế này không dùng nữa ở các bài sau"),
+    "l": ("💡 Áo sáng lệch ánh sáng", "lỗi ánh sáng áo, em vẽ lại"),
+    "o": ("🤷 Lý do khác", "em vẽ ảnh khác"),
+}
+
+
+def reject(d: dict, n: int, reason: str = "p") -> dict | None:
+    """Anh bấm 👎 ảnh n rồi chọn lý do: bỏ ảnh khỏi bài, xếp lượt vẽ ảnh khác thay. Chỉ lý do "tư thế"
+    mới cấm tư thế của ảnh (kyle 24/12: Ảnh 5 ảo vì áo trắng sáng quá, không phải vì tư thế)."""
     c = _cand(d, n)
     if not c or c.get("bad"):
         return None
-    c["bad"] = True
+    reason = reason if reason in REJECT_REASONS else "o"
+    c["bad"], c["reject_reason"] = True, reason
     if d.get("hero") == n:
         d["hero"] = None
     picks = _inside_picks(d)
     if picks is not None and n in picks:
         d["inside"], d["inside_set"], d["mid"] = [x for x in picks if x != n], True, None
-    if c.get("pose"):
+    if reason == "p" and c.get("pose"):
         import blog_images
         blog_images.ban_pose(c["side"], c["pose"])
     d.setdefault("redo", []).append(n)
@@ -397,7 +406,7 @@ def unreject(d: dict, n: int) -> dict | None:
     c["bad"] = False
     if n in d.get("redo", []):
         d["redo"].remove(n)
-    if c.get("pose"):
+    if c.pop("reject_reason", "p") == "p" and c.get("pose"):
         import blog_images
         blog_images.ban_pose(c["side"], c["pose"], banned=False)
     return c
@@ -825,12 +834,23 @@ def _pick_keyboard(draft_id: str, n: int):
                                  [B("👎 Ảnh ảo: bỏ, vẽ ảnh khác", callback_data=f"bl_x:{draft_id}:{n}")]])
 
 
+def _reason_keyboard(draft_id: str, n: int):
+    from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
+    r = {k: B(v[0], callback_data=f"bl_xr:{draft_id}:{n}:{k}") for k, v in REJECT_REASONS.items()}
+    return InlineKeyboardMarkup([[r["p"], r["l"]],
+                                 [r["o"], B("↩️ Thôi, giữ ảnh", callback_data=f"bl_xc:{draft_id}:{n}")]])
+
+
 def _undo_keyboard(draft_id: str, n: int):
     from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup
     return InlineKeyboardMarkup([[B("↩️ Lấy lại ảnh này", callback_data=f"bl_u:{draft_id}:{n}")]])
 
 
-REJECT_NOTE = "\n👎 ĐÃ BỎ ảnh này. Em vẽ ảnh khác thay, tư thế này không dùng nữa ở các bài sau."
+REJECT_MARK = "\n👎 ĐÃ BỎ ảnh này"
+
+
+def reject_note(reason: str) -> str:
+    return f"{REJECT_MARK}: {REJECT_REASONS.get(reason, REJECT_REASONS['o'])[1]}."
 
 
 def _chunks(text: str, size: int = 3800) -> list[str]:
@@ -1097,15 +1117,24 @@ async def on_button(update, context):
             save_draft(d)
             toast = picks_text(d) + note
             await _refresh_summary(context.bot, chat_id, d)
-        elif action in ("bl_x", "bl_u"):
+        elif action in ("bl_x", "bl_xc"):  # 👎: hỏi lý do trước / Thôi: trả lại nút cũ
             n = int(parts[2])
-            caption = (getattr(q.message, "caption", None) or "").replace(REJECT_NOTE, "")
-            if action == "bl_x":
-                if not reject(d, n):
+            if (_cand(d, n) or {}).get("bad"):
+                toast = f"Ảnh {n} đã bỏ rồi"
+            else:
+                kb = _reason_keyboard(d["id"], n) if action == "bl_x" else _pick_keyboard(d["id"], n)
+                await _tg(q.edit_message_reply_markup, reply_markup=kb)
+                toast = "Ảnh này ảo vì sao anh?" if action == "bl_x" else None
+        elif action in ("bl_xr", "bl_u"):
+            n = int(parts[2])
+            caption = (getattr(q.message, "caption", None) or "").split(REJECT_MARK)[0]
+            if action == "bl_xr":
+                reason = parts[3] if len(parts) > 3 else "o"
+                if not reject(d, n, reason):
                     toast = f"Ảnh {n} đã bỏ rồi"
                 else:
                     save_draft(d)
-                    await _tg(q.edit_message_caption, caption=(caption + REJECT_NOTE)[:1000],
+                    await _tg(q.edit_message_caption, caption=(caption + reject_note(reason))[:1000],
                               reply_markup=_undo_keyboard(d["id"], n))
                     if d.get("drawing"):
                         toast = f"Đã bỏ ảnh {n}. Vẽ xong mấy ảnh đang dở em vẽ ảnh thay"
@@ -1119,7 +1148,7 @@ async def on_button(update, context):
                 else:
                     save_draft(d)
                     await _tg(q.edit_message_caption, caption=caption[:1000], reply_markup=_pick_keyboard(d["id"], n))
-                    toast = f"Đã lấy lại ảnh {n}, tư thế này dùng lại bình thường"
+                    toast = f"Đã lấy lại ảnh {n}"
             await _refresh_summary(context.bot, chat_id, d)
         elif action == "bl_cancel":
             d["closed"] = True

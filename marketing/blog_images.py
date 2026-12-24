@@ -92,6 +92,13 @@ DEFAULT_CONFIG = {
                      "daylight, the same white balance and the same contrast. Soft shadow under his chin, in the shirt "
                      "folds and under the sleeves; light bounced from the ground fills his arms. No studio light, no "
                      "rim light, no cutout edges."),
+    # Áo trắng/kem: ảnh sản phẩm là áo trắng tinh phẳng chụp studio, AI chép y vậy nên áo "phát sáng" lệch với
+    # trời râm (kyle 24/12, Ảnh 5 B2). Dặn áo ăn theo ánh sáng cảnh + làm tối nhẹ ảnh áo trước khi đưa AI.
+    "light_shirt_prompt": ("The white shirt is exposed exactly like his skin and the background: in this soft daylight "
+                           "it looks soft off-white, never pure glowing white, with light grey shading on the side away "
+                           "from the light, in every fold, under the sleeves and around his arms; the shirt is no "
+                           "brighter than the sky and blends into the scene, not like a pasted product photo."),
+    "light_shirt_ref_scale": 0.9,  # nhân độ sáng ảnh áo trắng (1 = giữ nguyên)
     "fit_prompt": ("The T-shirt is loose and boxy with dropped shoulders and elbow-length sleeves, thick cotton with "
                    "real wrinkles."),
     "body_prompt": "Real skin with pores, slightly uneven tan, clean skin with no tattoos; natural proportions.",
@@ -321,6 +328,27 @@ def crop_reference(views: dict, part: str) -> bytes | None:
 # ------------------------------------------------------------------
 # CÂU LỆNH + CHẠY COMFYUI
 # ------------------------------------------------------------------
+LIGHT_WORDS = ("white", "off-white", "cream", "ivory", "beige", "trắng", "kem", "sand")
+
+
+def is_light_shirt(views: dict) -> bool:
+    """Áo màu sáng (trắng, kem...): cần dặn riêng về ánh sáng."""
+    color = str(views.get("color") or "").lower()
+    return any(w in color for w in LIGHT_WORDS)
+
+
+def tone_down(png: bytes, scale: float) -> bytes:
+    """Làm tối nhẹ ảnh áo trắng để AI không chép kiểu trắng tinh phát sáng của ảnh sản phẩm."""
+    if not png or scale >= 1:
+        return png
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(png)).convert("RGB").point(lambda x: int(x * scale))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def _plain(design: str) -> bool:
     return not design or design.strip().lower() in ("plain", "none", "trơn")
 
@@ -372,8 +400,9 @@ def build_prompt_text(scene: str, side: str, views: dict, cfg: dict, host: bool 
     build = cfg.get("build_prompt", "an athletic build")
     scene = scene.strip().rstrip(".")
     color = views.get("color") or "matching"
-    tail = (f"{cfg.get('proportion_prompt', '')} {cfg['light_prompt']} {cfg['fit_prompt']} {cfg['body_prompt']} "
-            f"{cfg['camera_prompt']}").strip()
+    light_shirt = f"{cfg.get('light_shirt_prompt', '')} " if is_light_shirt(views) else ""
+    tail = (f"{light_shirt}{cfg.get('proportion_prompt', '')} {cfg['light_prompt']} {cfg['fit_prompt']} "
+            f"{cfg['body_prompt']} {cfg['camera_prompt']}").strip()
     pose = pose.strip().rstrip(".")
     head_ok = "his whole head and hair fully inside the frame with clear space above his head"
     if side == "back":
@@ -530,10 +559,12 @@ def render(product: dict, scene: str, side: str, views: dict, seed: int | None =
         host = model is not None
         if host:
             refs.append(workflow_api.upload_image(model.read_bytes(), "fitman_model.png"))
-        refs.append(workflow_api.upload_image(shirt, f"blog_{pid}_{side}.png"))
+        scale = float(cfg.get("light_shirt_ref_scale", 1)) if is_light_shirt(views) else 1
+        refs.append(workflow_api.upload_image(tone_down(shirt, scale), f"blog_{pid}_{side}.png"))
         logo = side == "front" and views.get("logo") and not _plain(views.get("front_design", ""))
         if logo:
-            refs.append(workflow_api.upload_image(crop_reference(views, "logo"), f"blog_{pid}_logo.png"))
+            refs.append(workflow_api.upload_image(tone_down(crop_reference(views, "logo"), scale),
+                                                  f"blog_{pid}_logo.png"))
         prompt = build_prompt_text(scene, side, views, cfg, host=host, logo=bool(logo),
                                    pose=pick_pose(cfg, side, variant) if pose is None else pose)
         img = run_comfy(build_phase1(refs, prompt, seed, cfg))
