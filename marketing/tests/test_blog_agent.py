@@ -581,6 +581,11 @@ def test_white_shirt_is_told_to_follow_the_scene_light_and_its_reference_is_tone
     assert "keeps its warm cream color" in cream and "grey-white" not in cream  # kem không ngả xám (R4 24/12)
     assert bi.shirt_ref_scale({"color": "cream"}, cfg) == 1 and bi.shirt_ref_scale({"color": "white"}, cfg) == 0.9
     assert bi.shirt_ref_scale({"color": "black"}, cfg) == 1
+    r4 = {"id": "R4", "color": "Kem Cát", "name": "Áo RAW FTGU Kem Cát (Beige)"}
+    v = bi.with_product_color(r4, {**VIEWS, "color": "off-white"})  # AI đọc ảnh R4 ra off-white
+    assert v["color"] == "cream" and bi.is_cream_shirt(v)
+    assert bi.with_product_color({"id": "B2", "color": "Trắng"}, {"color": "white"}) == {"color": "white"}
+    assert bi.with_product_color({"id": "CBUM_11", "color": "Trắng Kem"}, {"color": "off-white"})["color"] == "off-white"
     from PIL import Image
     out = Image.open(io.BytesIO(bi.tone_down(_png((40, 40), "white"), 0.9)))
     assert out.getpixel((5, 5)) == (229, 229, 229)

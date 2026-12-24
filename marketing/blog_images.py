@@ -367,6 +367,17 @@ def is_cream_shirt(views: dict) -> bool:
     return any(w in color for w in CREAM_WORDS)
 
 
+def with_product_color(product: dict, views: dict) -> dict:
+    """Màu áo theo danh mục shop thắng màu AI đọc ảnh: R4 "Kem Cát (Beige)" bị AI đọc thành "off-white" nên vẽ
+    ra áo xám (24/12). Danh mục ghi kem/beige thì gọi áo là "cream"."""
+    txt = f"{product.get('color', '')} {product.get('name', '')}".lower()
+    if any(w in txt for w in ("trắng", "white")):  # "Trắng Kem" (CBUM_11) = trắng ngà, không ép thành kem
+        return views
+    if any(w in txt for w in CREAM_WORDS) and not is_cream_shirt(views):
+        return {**views, "color": "cream"}
+    return views
+
+
 def shirt_ref_scale(views: dict, cfg: dict) -> float:
     """Làm tối ảnh áo chỉ cho áo trắng; áo kem giữ nguyên (tối đi là ngả xám)."""
     if not is_light_shirt(views) or is_cream_shirt(views):
@@ -591,6 +602,7 @@ def render(product: dict, scene: str, side: str, views: dict, seed: int | None =
     import workflow_api
     cfg = config()
     seed = seed or random.randint(1, 10**14)
+    views = with_product_color(product, views)
     shirt = crop_reference(views, side)
     if shirt is None:
         raise RuntimeError(f"không có ảnh mặt {'trước' if side == 'front' else 'sau'} của mẫu {product['id']}")
