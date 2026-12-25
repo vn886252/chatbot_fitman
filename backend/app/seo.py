@@ -346,7 +346,7 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
 {jsonld}
 {pixel_snippet}
 </head>
-<body class="product-page">
+<body class="product-page" data-pid="{e(code)}">
   <header class="pp-header">
     <div class="container pp-header-inner">
       <a href="/" class="pp-logo"><img src="/static/brand/logo_icon.png" alt="FITMAN" width="34" height="34" /><span>FITMAN</span></a>
@@ -386,6 +386,7 @@ def product_page(p: Dict[str, Any], pixel_snippet: str = "") -> str:
   </main>
   <footer class="pp-footer"><div class="container">© 2026 FITMAN Sportswear • <a href="{FANPAGE_URL}" rel="noopener" target="_blank">Fanpage Facebook</a> • Hotline/Zalo 0794 763 225</div></footer>
 {pixel_view}
+<script src="/static/js/journey.js?v=1" defer></script>
 </body>
 </html>
 """

@@ -16,6 +16,10 @@ function fmTrack(eventName, params) {
   try {
     if (typeof window.fbq === 'function') window.fbq('track', eventName, params || {});
   } catch (e) {}
+  // Ghi luôn vào hành trình khách của shop (static/js/journey.js)
+  try {
+    if (window.fmJourney) window.fmJourney.fromPixel(eventName, params || {});
+  } catch (e) {}
 }
 
 function pixelCartParams() {
@@ -520,7 +524,9 @@ function initCartDrawer() {
   if (overlay) overlay.addEventListener('click', closeCart);
 }
 
-function openCart() {
+function openCart(auto) {
+  // auto === true: giỏ tự mở sau khi thêm mẫu (đã ghi add_to_cart), không tính là khách tự mở giỏ
+  try { if (auto !== true && window.fmJourney) window.fmJourney.track('cart_open', { n: cartItems.length }); } catch (e) {}
   document.getElementById('cartOverlay')?.classList.add('active');
   document.getElementById('cartDrawer')?.classList.add('active');
   document.body.style.overflow = 'hidden';
@@ -554,7 +560,7 @@ function addToCart(productId) {
   });
 
   updateCartBadge();
-  openCart();
+  openCart(true);
 }
 
 function updateCartQtyByIndex(index, delta) {
@@ -923,6 +929,7 @@ async function submitQuickOrder(event) {
     })),
     total_amount: grandTotal,
     ad_source: getAdSource(),
+    journey: (window.fmJourney && window.fmJourney.ids()) || null,
     note: note
   };
 

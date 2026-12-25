@@ -28,6 +28,8 @@ scratch/
 # Dữ liệu sinh ra khi chạy (không đẩy lên GitHub)
 backend/app/data/conversations.json
 backend/app/data/media/
+backend/app/data/web_events.jsonl
+backend/app/data/web_events.old.jsonl
 *.tmp
 _backup_truoc_sua_*/
 
@@ -48,3 +50,7 @@ marketing/blog_state.json
 marketing/blog_drafts/
 marketing/blog_views.json
 marketing/blog_image_feedback.json
+marketing/web_events.jsonl
+marketing/web_journey_state.json
+marketing/web_journey_state.tmp
+marketing/web_journey_secret.json

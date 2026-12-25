@@ -240,7 +240,7 @@ def _head(title: str, desc: str, url: str, image: str, og_type: str, jsonld: str
 def _footer() -> str:
     return (f'  <footer class="pp-footer"><div class="container">© 2026 FITMAN Sportswear • <a href="/blog">Blog</a> • '
             f'<a href="{seo.FANPAGE_URL}" rel="noopener" target="_blank">Fanpage Facebook</a> • Hotline/Zalo 0794 763 225'
-            f"</div></footer>\n</body>\n</html>\n")
+            f"</div></footer>\n<script src=\"/static/js/journey.js?v=1\" defer></script>\n</body>\n</html>\n")
 
 
 def _fmt_date(d: str) -> str:

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Hành trình khách trên web FITMAN</title>
+  <link rel="icon" type="image/png" href="/static/brand/logo_icon.png" />
+  <style>
+    :root {
+      --bg: #f6f6f4; --card: #ffffff; --text: #1a1a1a; --sub: #6b6b6b; --line: #e6e4df;
+      --primary: #ff7a1a; --bar: #e8670c; --track: #f1ede7;
+      --danger: #b42318; --danger-bg: #fdecea; --ok: #12805c; --ok-bg: #e7f6ef;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121212; --card: #1c1c1c; --text: #f1f1f1; --sub: #a3a3a3; --line: #2c2c2c;
+        --bar: #ff8f3d; --track: #262422; --danger: #ff8a80; --danger-bg: #3a1c1a; --ok: #4ad19a; --ok-bg: #12352a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+    header h1 { font-size: 17px; margin: 0; }
+    header h1 span { color: var(--primary); }
+    main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+    h2 { font-size: 15px; margin: 26px 0 10px; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    select, input, button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 8px 12px; }
+    button { cursor: pointer; }
+    button.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 16px 0; }
+    .tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    .tile .label { font-size: 12px; color: var(--sub); }
+    .tile .value { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .tile .hint { font-size: 12px; color: var(--sub); margin-top: 2px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .funnel { display: grid; grid-template-columns: minmax(110px, 160px) 1fr minmax(120px, auto); gap: 10px 12px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .funnel .track { background: var(--track); height: 18px; border-radius: 0 4px 4px 0; position: relative; }
+    .funnel .fill { background: var(--bar); height: 18px; border-radius: 0 4px 4px 0; min-width: 2px; }
+    .funnel .num b { font-size: 14px; }
+    .funnel .num span { color: var(--sub); }
+    .tip { position: fixed; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 8px; border-radius: 6px; display: none; z-index: 5; }
+    .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+    th, td { text-align: left; padding: 9px 12px; border-top: 1px solid var(--line); white-space: nowrap; }
+    th { border-top: 0; color: var(--sub); font-weight: 600; font-size: 12px; }
+    td.n, th.n { text-align: right; }
+    .msg { display: none; padding: 10px 12px; border-radius: 8px; margin: 10px 0; font-size: 14px; }
+    .msg.err { display: block; background: var(--danger-bg); color: var(--danger); }
+    .msg.info { display: block; background: var(--ok-bg); color: var(--ok); }
+    .login { max-width: 360px; margin: 12vh auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
+    .login h1 { font-size: 18px; margin: 0 0 14px; }
+    .login input, .login button { width: 100%; margin-bottom: 10px; }
+    .muted { color: var(--sub); font-size: 13px; }
+    .hidden { display: none !important; }
+    ul.drops { margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login">
+    <h1>Hành trình khách <span style="color:var(--primary)">FITMAN</span></h1>
+    <form id="loginForm">
+      <input id="pwInput" type="password" placeholder="Mật khẩu quản trị" autocomplete="current-password" required />
+      <button class="primary" type="submit">Vào trang</button>
+    </form>
+    <div id="loginMsg" class="msg"></div>
+    <p class="muted">Mật khẩu là ADMIN_PASSWORD trên Render (giống trang /admin/ads).</p>
+  </div>
+
+  <div id="appView" class="hidden">
+    <header>
+      <h1>Hành trình khách trên web <span>FITMAN</span></h1>
+      <div class="row">
+        <select id="daysSelect" aria-label="Khoảng thời gian">
+          <option value="1">24 giờ qua</option>
+          <option value="7" selected>7 ngày qua</option>
+          <option value="30">30 ngày qua</option>
+        </select>
+        <button id="refreshBtn">Làm mới</button>
+        <a href="/admin/ads"><button type="button">Quảng cáo</button></a>
+        <button id="logoutBtn">Thoát</button>
+      </div>
+    </header>
+    <main>
+      <div id="mainMsg" class="msg"></div>
+      <div class="tiles">
+        <div class="tile"><div class="label">Lượt vào web</div><div class="value" id="tSessions">–</div><div class="hint" id="tVisitors"></div></div>
+        <div class="tile"><div class="label">Thoát ngay</div><div class="value" id="tBounce">–</div><div class="hint">Vào rồi đi, không kéo xuống</div></div>
+        <div class="tile"><div class="label">Ở lại trung bình</div><div class="value" id="tDur">–</div></div>
+        <div class="tile"><div class="label">Đơn đặt trên web</div><div class="value" id="tOrders">–</div><div class="hint" id="tConv"></div></div>
+        <div class="tile"><div class="label">Bấm Messenger</div><div class="value" id="tMsgr">–</div><div class="hint">Khách chuyển qua nhắn tin</div></div>
+      </div>
+
+      <h2>Phễu: khách rơi ở bước nào</h2>
+      <div class="card"><div id="funnel" class="funnel"></div></div>
+      <div class="card" style="margin-top:10px"><ul id="drops" class="drops"></ul></div>
+
+      <h2>Theo nguồn khách</h2>
+      <div class="table-wrap"><table id="srcTable"></table></div>
+
+      <h2>Theo từng quảng cáo (link có utm / fm_aid)</h2>
+      <div class="table-wrap"><table id="adTable"></table></div>
+
+      <h2>Khách kéo tới mục nào của trang chủ</h2>
+      <div class="card"><div id="sections" class="funnel"></div></div>
+
+      <h2>Mẫu được xem / thêm giỏ / mua</h2>
+      <div class="table-wrap"><table id="prodTable"></table></div>
+
+      <h2>Thiết bị và trang đầu tiên</h2>
+      <div class="table-wrap"><table id="devTable"></table></div>
+      <p class="muted" id="since"></p>
+    </main>
+  </div>
+  <div id="tip" class="tip"></div>
+
+<script>
+const PW_KEY = 'fitman_admin_pw';
+let password = '';
+try { password = sessionStorage.getItem(PW_KEY) || ''; } catch (e) {}
+const $ = id => document.getElementById(id);
+const num = n => (n || n === 0) ? Number(n).toLocaleString('vi-VN') : '–';
+const money = n => num(n) + 'đ';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = (a, b) => b ? (Math.round(1000 * a / b) / 10) + '%' : '–';
+const STEPS = [['sessions', 'Vào web'], ['product_view', 'Xem mẫu'], ['add_to_cart', 'Thêm giỏ'],
+               ['begin_checkout', 'Bắt đầu đặt'], ['purchase', 'Đặt xong']];
+const SECTIONS = {'catalog': 'Danh sách mẫu', 'pricing-calc': 'Bảng giá combo', 'size-finder': 'Tư vấn size',
+                  'fabric-specs': 'Chất liệu', 'feedbacks': 'Feedback khách', 'faq': 'Hỏi đáp'};
+const DEV = {m: 'Điện thoại', d: 'Máy tính', t: 'Máy tính bảng', '?': 'Không rõ'};
+
+async function api(path) {
+  const res = await fetch(path, { headers: { 'X-Admin-Password': password } });
+  let data = {};
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) { const err = new Error(data.detail || `Lỗi ${res.status}`); err.status = res.status; throw err; }
+  return data;
+}
+
+function bars(el, rows) {
+  // rows: [label, value, max, note]
+  el.innerHTML = rows.map(([label, v, max, note]) => {
+    const w = max ? Math.max(0.5, 100 * v / max) : 0;
+    return `<div>${esc(label)}</div><div class="track" data-tip="${esc(label + ': ' + num(v) + (note ? ' (' + note + ')' : ''))}">` +
+      `<div class="fill" style="width:${w}%"></div></div><div class="num"><b>${num(v)}</b> <span>${esc(note || '')}</span></div>`;
+  }).join('');
+}
+
+function table(el, head, rows, numericFrom) {
+  if (!rows.length) { el.innerHTML = '<tr><td class="muted">Chưa có số liệu.</td></tr>'; return; }
+  el.innerHTML = '<tr>' + head.map((h, i) => `<th class="${i >= numericFrom ? 'n' : ''}">${esc(h)}</th>`).join('') + '</tr>' +
+    rows.map(r => '<tr>' + r.map((c, i) => `<td class="${i >= numericFrom ? 'n' : ''}">${esc(c)}</td>`).join('') + '</tr>').join('');
+}
+
+function funnelRow(r) {
+  return [num(r.sessions), num(r.product_view), num(r.add_to_cart), num(r.begin_checkout), num(r.purchase),
+          pct(r.purchase, r.sessions), num(r.messenger_click), money(r.revenue), r.bounce_pct + '%', r.avg_dur + 's'];
+}
+const FUNNEL_HEAD = ['Lượt vào', 'Xem mẫu', 'Thêm giỏ', 'Bắt đầu đặt', 'Đặt xong', 'Tỉ lệ đặt', 'Messenger', 'Doanh thu', 'Thoát ngay', 'Ở lại TB'];
+
+async function load() {
+  const days = $('daysSelect').value;
+  const s = await api('/api/admin/journey/summary?days=' + days);
+  const t = s.total;
+  $('tSessions').textContent = num(t.sessions);
+  $('tVisitors').textContent = num(t.visitors) + ' người';
+  $('tBounce').textContent = t.sessions ? t.bounce_pct + '%' : '–';
+  $('tDur').textContent = t.sessions ? t.avg_dur + ' giây' : '–';
+  $('tOrders').textContent = num(t.purchase);
+  $('tConv').textContent = t.sessions ? `${t.conv_pct}% lượt vào • ${money(t.revenue)}` : '';
+  $('tMsgr').textContent = num(t.messenger_click);
+  $('mainMsg').className = 'msg';
+  if (!t.sessions) {
+    $('mainMsg').textContent = 'Chưa có lượt vào nào được ghi. Số liệu bắt đầu có khi khách vào web (quảng cáo cần trỏ về web, link có utm).';
+    $('mainMsg').className = 'msg info';
+  }
+  bars($('funnel'), STEPS.map(([k, label], i) => {
+    const prev = i ? t[STEPS[i - 1][0]] : 0;
+    return [label, t[k] || 0, t.sessions, i ? pct(t[k] || 0, prev) + ' bước trước' : ''];
+  }));
+  $('drops').innerHTML = (s.drops || []).map(x => `<li>${esc(x)}</li>`).join('') || '<li class="muted">Chưa có số liệu.</li>';
+  table($('srcTable'), ['Nguồn', ...FUNNEL_HEAD], s.sources.map(r => [r.source, ...funnelRow(r)]), 1);
+  table($('adTable'), ['Chiến dịch', 'Quảng cáo', 'Ad ID', ...FUNNEL_HEAD],
+        s.ads.map(r => [r.campaign, r.ad, r.ad_id, ...funnelRow(r)]), 3);
+  bars($('sections'), Object.keys(SECTIONS).map(k => [SECTIONS[k], s.sections[k] || 0, 100, 'lượt vào có thấy mục này']));
+  document.querySelectorAll('#sections .num b').forEach(b => { b.textContent = b.textContent + '%'; });
+  table($('prodTable'), ['Mẫu', 'Lượt xem', 'Lượt thêm giỏ', 'Đã mua'],
+        s.products.map(p => [p.pid, num(p.sessions_viewed), num(p.sessions_added), num(p.bought)]), 1);
+  const devRows = Object.entries(s.devices).map(([k, v]) => ['Thiết bị', DEV[k] || k, num(v)]);
+  const landRows = Object.entries(s.landing).map(([k, v]) => ['Trang đầu', k || '/', num(v)]);
+  table($('devTable'), ['Loại', 'Giá trị', 'Lượt vào'], [...devRows, ...landRows], 2);
+  $('since').textContent = s.first_event_ms
+    ? 'Số liệu trên web tính từ ' + new Date(s.first_event_ms).toLocaleString('vi-VN') + ' (máy chủ xoá khi cập nhật web; bot trên máy anh giữ bản đầy đủ, gõ /web trong Telegram).'
+    : '';
+}
+
+async function login(pw) {
+  password = pw;
+  try {
+    await load();
+    try { sessionStorage.setItem(PW_KEY, pw); } catch (e) {}
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+  } catch (e) {
+    try { sessionStorage.removeItem(PW_KEY); } catch (_) {}
+    $('loginView').classList.remove('hidden');
+    $('appView').classList.add('hidden');
+    $('loginMsg').textContent = e.message;
+    $('loginMsg').className = 'msg err';
+  }
+}
+
+$('loginForm').addEventListener('submit', e => { e.preventDefault(); login($('pwInput').value); });
+$('refreshBtn').addEventListener('click', () => load().catch(e => { $('mainMsg').textContent = e.message; $('mainMsg').className = 'msg err'; }));
+$('daysSelect').addEventListener('change', () => $('refreshBtn').click());
+$('logoutBtn').addEventListener('click', () => { try { sessionStorage.removeItem(PW_KEY); } catch (e) {} location.reload(); });
+const tip = $('tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest && e.target.closest('[data-tip]');
+  if (!t) { tip.style.display = 'none'; return; }
+  tip.textContent = t.getAttribute('data-tip');
+  tip.style.display = 'block';
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = (e.clientY + 14) + 'px';
+});
+if (password) login(password);
+</script>
+</body>
+</html>

@@ -1260,6 +1260,12 @@ def register(app) -> None:
         application.create_task(scheduler_loop(application.bot))
 
     app.post_init = _post_init
+    # Hành trình khách trên web (/web, kéo số liệu 15 phút): bật cùng bot blog
+    try:
+        import web_journey
+        web_journey.register(app)
+    except Exception:
+        logger.warning("Không bật được web_journey", exc_info=True)
 
 
 if __name__ == "__main__":

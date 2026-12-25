@@ -9,7 +9,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from contextlib import asynccontextmanager
 from typing import List, Dict, Any, Optional
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -200,6 +200,8 @@ app.mount("/media", StaticFiles(directory=str(get_media_dir())), name="media")
 # Đăng ký router Facebook Webhook
 app.include_router(webhook_router)
 app.include_router(admin_ads_router)
+from app import journey as web_journey
+app.include_router(web_journey.router)
 
 
 @app.get("/admin/ads")
@@ -209,6 +211,15 @@ async def admin_ads_page():
     if os.path.exists(page_path):
         return FileResponse(page_path, headers={"Cache-Control": "no-store"})
     return {"error": "Chưa có file static/admin-ads.html"}
+
+
+@app.get("/admin/journey")
+async def admin_journey_page():
+    """Báo cáo hành trình khách trên web: phễu theo nguồn / quảng cáo (cần ADMIN_PASSWORD)."""
+    page_path = os.path.join(static_dir, "admin-journey.html")
+    if os.path.exists(page_path):
+        return FileResponse(page_path, headers={"Cache-Control": "no-store"})
+    return {"error": "Chưa có file static/admin-journey.html"}
 
 class ChatRequest(BaseModel):
     message: str
@@ -523,9 +534,10 @@ class QuickOrderRequest(BaseModel):
     total_amount: int = 0
     note: Optional[str] = ""
     ad_source: Optional[Dict[str, Any]] = None
+    journey: Optional[Dict[str, Any]] = None  # vid/sid/fbc/fbp của static/js/journey.js
 
 @app.post("/api/quick-order")
-async def create_quick_order(order_req: QuickOrderRequest):
+async def create_quick_order(order_req: QuickOrderRequest, request: Request):
     """
     Tiếp nhận đơn hàng nhanh trực tiếp từ website không cần chuyển qua Facebook.
     Chỉ cần: Họ tên người nhận, Số điện thoại và Địa chỉ giao hàng.
@@ -599,6 +611,8 @@ async def create_quick_order(order_req: QuickOrderRequest):
         if not saved_order:
             return {"success": False, "error": "Thông tin đặt hàng không hợp lệ. Vui lòng kiểm tra lại số điện thoại hoặc địa chỉ."}
 
+        web_journey.record_purchase(order_req.journey, saved_order, order_req.ad_source,
+                                    request.headers.get("user-agent", ""))
         await send_new_order_notification(saved_order)
         return {
             "success": True,
